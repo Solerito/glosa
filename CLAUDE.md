@@ -15,9 +15,9 @@ Responde siempre en español. Interfaz y textos en español; identificadores en 
 - `fixtures`: proyectos de referencia, código roto y archivos hostiles.
 
 ## Comandos
-Se crean en las tareas 0.2 y 0.3. Hasta entonces no existen.
-- `pnpm check`, `pnpm typecheck`, `pnpm test`, `pnpm build`, `pnpm e2e`
-- `pnpm verify`: todo lo anterior
+- `pnpm check` (Biome, con avisos como error), `pnpm typecheck` y `pnpm test` existen desde la 0.2.
+- `pnpm verify`: ejecuta `check`, `typecheck` y `test` en ese orden y para en el primer fallo.
+- `pnpm build` y `pnpm e2e` llegan en la tarea 0.3 y se sumarán a `verify`. Hasta entonces no existen.
 
 ## Reglas que no se negocian
 - El código analizado nunca se ejecuta y no sale del navegador, salvo la explicación con IA tras el aviso.

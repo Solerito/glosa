@@ -1,0 +1,32 @@
+# Dependencias
+node_modules/
+
+# Salidas de build
+/packages/*/dist/
+/apps/*/dist/
+/apps/*/.next/
+/apps/*/out/
+*.tsbuildinfo
+
+# Cobertura e informes de pruebas
+/coverage/
+/packages/*/coverage/
+/apps/*/coverage/
+/apps/*/playwright-report/
+/apps/*/test-results/
+/apps/*/blob-report/
+
+# Variables de entorno
+.env*
+!.env.example
+
+# Ajustes y enlaces locales
+/.claude/settings.local.json
+.vercel/
+
+# Generado por scripts/copy-grammars.mjs
+/apps/web/public/grammars/
+
+# Los proyectos de prueba se guardan enteros: solo llevan secretos falsos.
+!/fixtures/**/.env*
+!/fixtures/**/node_modules/

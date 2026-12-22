@@ -2,17 +2,14 @@
 
 El detalle de cada tarea (archivos, dependencias, criterios y verificación) está en la sección 10 de `PLAN.md`.
 
-**Siguiente: 0.2**
+**Siguiente: 0.3** (la 0.4 también está desbloqueada: solo depende de la 0.2)
 
 Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `implementador-web`.
-
-## Antes de la 0.2, a mano (Unai)
-- Reiniciar Claude Code en esta carpeta y aceptar que es de confianza; si no, los hooks de los subagentes no se ejecutan.
 
 ## Fase 0: preparación y prueba de lo arriesgado
 
 - **0.1** Plan y subagentes (sesión principal). Depende de: aprobación. Estado: `hecha`
-- **0.2** Monorepo, motor vacío y CI (M). Depende de: 0.1 y pnpm instalado. Estado: `pendiente`
+- **0.2** Monorepo, motor vacío y CI (M). Depende de: 0.1 y pnpm instalado. Estado: `hecha`
 - **0.3** Web vacía con CSP (W). Depende de: 0.2. Estado: `pendiente`
 - **0.4** Gramáticas en Node (M). Depende de: 0.2. Estado: `pendiente`
 - **0.5** Prueba en el worker con proyectos reales (W). Depende de: 0.3 y 0.4. Estado: `pendiente`
@@ -75,3 +72,22 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
 - Hecho: `PLAN.md`, `CLAUDE.md`, los cinco subagentes, el hook `limit-paths.mjs` y `.claude/settings.json`.
 - Comprobado: el hook a mano, con ruta permitida, prohibida, con `../` y entrada vacía. `pnpm verify` aún no existe.
 - Queda para el principio de la 0.2: ver que los subagentes arrancan con su modelo y que el hook impide al `probador` editar `README.md`.
+
+### 0.2 Monorepo, motor vacío y CI (2026-12-23)
+- Rama: `tarea/0.2-monorepo`.
+- Hecho: monorepo pnpm (`pnpm-workspace.yaml`, `package.json`), Biome, `tsconfig.base.json`, `.gitignore`, `.gitattributes`, paquete `packages/engine` con `src/index.ts` vacío, prueba de arquitectura, CI en `.github/workflows/ci.yml` y `.github/dependabot.yml`. Documentación: `README.md` y `docs/arquitectura.md`.
+- Comprobado, en local y en Windows: `pnpm verify` en verde, con 2 archivos de prueba y 79 pruebas. Instalación limpia de 42 paquetes, sin scripts de instalación ni de compilación.
+- No comprobado: la CI de GitHub aún no se ha ejecutado. Se mira en el pull request; no está en verde hasta entonces.
+- Comprobado de la 0.1: el hook bloqueó al `probador` cuando intentó crear `README.md`, y los subagentes arrancan con el modelo de su archivo.
+- Decisiones (baratas de deshacer):
+  - Biome 2.6.11 y no 2.6.12, como dice el plan: la 2.6.12 se publicó el 2026-12-22 y la bloquea `minimumReleaseAge`. El plan ya prevé usar la anterior.
+  - Dos dependencias de desarrollo fuera de `PLAN.md` 3.1: `vite` 8.4.4 (`peerDependency` obligatoria de Vitest 5, con `autoInstallPeers` apagado) y `@types/node` 24.19.5 (tipos solo para las pruebas). Pendiente: Unai decide si se añaden a esa sección.
+  - Pureza del motor con dos barreras (configuración de TypeScript y prueba de arquitectura); ver `docs/arquitectura.md`.
+- Hallazgo del `probador`, ya corregido (medio): una directiva `/// <reference>` en `src` anulaba la barrera del compilador. Ahora el detector la señala. Se retiraron 9 pruebas de casos leves del detector; sus límites están en la cabecera de `packages/engine/test/architecture.ts`.
+- Queda:
+  - Fusionar el pull request y mirar el resultado de la CI.
+  - Mirar la primera ejecución de Dependabot tras fusionar: no se ha podido comprobar que entienda el lockfile de pnpm 12.
+  - Decisión de Unai sobre `vite` y `@types/node` en `PLAN.md` 3.1.
+- Para las tareas siguientes (propuestas, no hechas):
+  - 0.3: añadir `build` y `e2e` a `verify` y su job a la CI; `apps/web` declara su propio `typescript`; el primer `.tsx` en pruebas necesitará la opción `jsx`.
+  - 0.4: al añadir `web-tree-sitter`, comprobar que `process` y `fetch` siguen sin compilar en `src`, porque los tipos de una dependencia pueden traer su propia directiva. Propuesta sin aprobar: pasar la prueba de arquitectura a tree-sitter y borrar el tokenizador hecho a mano.
