@@ -104,8 +104,8 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
   - Sin `upgrade-insecure-requests`: WebKit lo aplica en `http://localhost` y rompe la página.
   - Tres dependencias de desarrollo fuera del plan original, ya anotadas en `PLAN.md` 3.1: `@types/react`, `@types/react-dom` y `playwright-core`. Pendientes del visto bueno de Unai al revisar el pull request.
 - Queda:
-  - Que Unai revise y fusione el pull request 3.
-  - Unai: no fusionar el pull request 2 de Dependabot, porque sube `@types/node` a la 26 y el proyecto usa Node 24. Propuesta sin aprobar: que Dependabot ignore las versiones mayores de `@types/node`.
+  - Propuesta sin aprobar: que Dependabot ignore las versiones mayores de `@types/node`; el proyecto usa Node 24.
+- Después de fusionar: los pull requests 2 (`@types/node` 26 en el motor) y 3 (`@types/node` 24 en la web) se fusionaron seguidos y Git mezcló mal `pnpm-lock.yaml`. La CI de `main` falló con `ERR_PNPM_LOCKFILE_MISSING_DEPENDENCY`. Se arregla volviendo a la 24 en el motor.
 - Para las tareas siguientes (no hecho):
   - `next dev` muestra violaciones de `style-src` por los estilos que Next inyecta en desarrollo. La página funciona y en producción no ocurre.
   - 1.7: favicon (hoy `/favicon.ico` renderiza el 404 completo) y `global-error.tsx` en español. Un 500 real podría seguir enseñando la página interna de Next en inglés; no se ha encontrado forma de provocarlo desde fuera.
