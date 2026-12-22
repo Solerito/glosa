@@ -76,7 +76,7 @@ La web añade `@axe-core/playwright` 4.14.1, `@playwright/test` y `playwright-co
 `.github/workflows/ci.yml`, en pull requests y en push a `main`, con permisos de solo lectura y acciones fijadas por hash. Tres jobs en `ubuntu-latest` con Node 24:
 - `calidad`: `pnpm install --frozen-lockfile`, `pnpm check` y `pnpm typecheck`.
 - `pruebas`: `pnpm install --frozen-lockfile` y `pnpm test`.
-- `build-e2e` (15 minutos): instala los navegadores con `playwright install --with-deps chromium webkit`, y ejecuta `pnpm build` y `pnpm e2e`. Aún no se ha ejecutado en Linux: falta abrir el pull request de la 0.3.
+- `build-e2e` (15 minutos): instala los navegadores con `playwright install --with-deps chromium webkit`, y ejecuta `pnpm build` y `pnpm e2e`.
 
 `.github/dependabot.yml` revisa npm y GitHub Actions cada semana, con espera de 3 días y agrupando menores y parches.
 

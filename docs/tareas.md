@@ -96,6 +96,7 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
   - Pruebas: Vitest en `test/` y Playwright en `e2e/` (Chromium, WebKit y móvil de 360 px).
   - `pnpm build` y `pnpm e2e` en la raíz, ya dentro de `verify`; job `build-e2e` en la CI.
 - Comprobado por la sesión principal, en local y en Windows, el 2026-12-23: `pnpm verify` en verde. 10 pruebas en web y 79 en el motor. E2E: 70 en verde y 11 saltadas con motivo (HTTP puro fuera de Chromium y foco con tabulador en WebKit).
+- CI de GitHub en verde en el pull request 3 (`calidad`, `pruebas` y `build-e2e`, en Linux), con los mismos números de E2E. `build-e2e` tardó 7 minutos, casi todos antes de compilar; las pruebas, 16 segundos.
 - Visto además a mano en Brave, a petición de Unai: la página hidrata, el 404 y su enlace con teclado funcionan, y un estilo, un `onerror` y una petición externa inyectados se bloquean. En Brave no se comprobaron 360 px, el modo claro ni las violaciones durante la carga; eso lo cubre Playwright.
 - Hallazgo del `probador`, ya corregido (grave por criterio incumplido, impacto real bajo): Next prerenderiza un `_global-error` interno, sin nonce, en inglés y cacheable un año, y lo servía en `/_global-error`. Un `global-error.tsx` propio no lo sustituye. El proxy reescribe esa ruta a una inexistente y sale nuestro 404. Se usa una ruta inexistente y no `/_not-found`, porque esta respondía 200 con la cabecera `rsc: 1`.
 - Decisiones (baratas de deshacer):
@@ -103,8 +104,7 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
   - Sin `upgrade-insecure-requests`: WebKit lo aplica en `http://localhost` y rompe la página.
   - Tres dependencias de desarrollo fuera del plan original, ya anotadas en `PLAN.md` 3.1: `@types/react`, `@types/react-dom` y `playwright-core`. Pendientes del visto bueno de Unai al revisar el pull request.
 - Queda:
-  - La CI en Linux (`build-e2e`) no se ha ejecutado: falta abrir el pull request.
-  - Que Unai revise y fusione el pull request de la 0.3.
+  - Que Unai revise y fusione el pull request 3.
   - Unai: no fusionar el pull request 2 de Dependabot, porque sube `@types/node` a la 26 y el proyecto usa Node 24. Propuesta sin aprobar: que Dependabot ignore las versiones mayores de `@types/node`.
 - Para las tareas siguientes (no hecho):
   - `next dev` muestra violaciones de `style-src` por los estilos que Next inyecta en desarrollo. La página funciona y en producción no ocurre.
