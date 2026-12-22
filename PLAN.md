@@ -66,6 +66,7 @@ Tampoco entran: cuentas, colaboración, edición del código, análisis de binar
 | `idb`, `minisearch` | 8.0.4, 7.2.0 | IndexedDB y buscador |
 | `markdown-it`, `dompurify` | 15.2.0, 3.5.2 | Vista previa saneada |
 | `@biomejs/biome`, `vitest`, `fast-check` | 2.6.12, 5.1.2, 5.0.1 | Vitest admite Node 24 |
+| `vite`, `@types/node` | 8.4.4, 24.19.5 | Solo desarrollo. Añadidas el 2026-12-23: Vitest exige `vite` como `peerDependency`; los tipos de Node son solo para las pruebas |
 | `@playwright/test`, `@axe-core/playwright` | 1.66.1, 4.14.1 | |
 | `happy-dom`, `@testing-library/react` | 21.0.4, 16.3.3 | Más `@testing-library/dom` y `user-event` |
 | `mermaid` | 13.0.0 | Solo desarrollo: comprobar que lo exportado es válido |

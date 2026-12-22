@@ -81,13 +81,12 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
 - Comprobado de la 0.1: el hook bloqueó al `probador` cuando intentó crear `README.md`, y los subagentes arrancan con el modelo de su archivo.
 - Decisiones (baratas de deshacer):
   - Biome 2.6.11 y no 2.6.12, como dice el plan: la 2.6.12 se publicó el 2026-12-22 y la bloquea `minimumReleaseAge`. El plan ya prevé usar la anterior.
-  - Dos dependencias de desarrollo fuera de `PLAN.md` 3.1: `vite` 8.4.4 (`peerDependency` obligatoria de Vitest 5, con `autoInstallPeers` apagado) y `@types/node` 24.19.5 (tipos solo para las pruebas). Pendiente: Unai decide si se añaden a esa sección.
+  - Dos dependencias de desarrollo fuera de `PLAN.md` 3.1: `vite` 8.4.4 (`peerDependency` obligatoria de Vitest 5, con `autoInstallPeers` apagado) y `@types/node` 24.19.5 (tipos solo para las pruebas). Añadidas a esa sección el 2026-12-23, con el visto bueno de Unai.
   - Pureza del motor con dos barreras (configuración de TypeScript y prueba de arquitectura); ver `docs/arquitectura.md`.
 - Hallazgo del `probador`, ya corregido (medio): una directiva `/// <reference>` en `src` anulaba la barrera del compilador. Ahora el detector la señala. Se retiraron 9 pruebas de casos leves del detector; sus límites están en la cabecera de `packages/engine/test/architecture.ts`.
 - Queda:
   - Que Unai revise y fusione el pull request 1.
   - Mirar la primera ejecución de Dependabot tras fusionar: no se ha podido comprobar que entienda el lockfile de pnpm 12.
-  - Decisión de Unai sobre `vite` y `@types/node` en `PLAN.md` 3.1.
 - Para las tareas siguientes (propuestas, no hechas):
   - 0.3: añadir `build` y `e2e` a `verify` y su job a la CI; `apps/web` declara su propio `typescript`; el primer `.tsx` en pruebas necesitará la opción `jsx`.
   - 0.4: al añadir `web-tree-sitter`, comprobar que `process` y `fetch` siguen sin compilar en `src`, porque los tipos de una dependencia pueden traer su propia directiva. Propuesta sin aprobar: pasar la prueba de arquitectura a tree-sitter y borrar el tokenizador hecho a mano.

@@ -38,7 +38,7 @@ En `pnpm-workspace.yaml`:
 - `strictDepBuilds`, `allowBuilds: {}` y `dangerouslyAllowAllBuilds: false`: ningún script de instalación ni compilación.
 - `autoInstallPeers: false` y `saveExact: true`: versiones exactas, sin peers automáticos.
 
-Dependencias de desarrollo del motor: `typescript` 7.1.2, `vitest` 5.1.2, `vite` 8.4.4 y `@types/node` 24.19.5. Biome 2.6.11 va en la raíz. `vite` y `@types/node` no figuran en la sección 3.1 de `PLAN.md`; la decisión de añadirlas está pendiente de Unai.
+Dependencias de desarrollo del motor: `typescript` 7.1.2, `vitest` 5.1.2, `vite` 8.4.4 y `@types/node` 24.19.5. Biome 2.6.11 va en la raíz.
 
 ## CI
 `.github/workflows/ci.yml`, en pull requests y en push a `main`, con permisos de solo lectura y acciones fijadas por hash. Dos jobs en `ubuntu-latest` con Node 24:
