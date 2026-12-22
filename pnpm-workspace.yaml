@@ -1,0 +1,16 @@
+packages:
+  - "packages/*"
+  - "apps/*"
+
+# Solo versiones publicadas hace al menos 3 días (en minutos).
+minimumReleaseAge: 4320
+minimumReleaseAgeStrict: true
+
+autoInstallPeers: false
+
+# Ningún script de instalación: allowBuilds vacío y la instalación falla si alguno lo pide.
+strictDepBuilds: true
+dangerouslyAllowAllBuilds: false
+allowBuilds: {}
+
+saveExact: true
