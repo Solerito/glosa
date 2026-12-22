@@ -67,7 +67,8 @@ Tampoco entran: cuentas, colaboración, edición del código, análisis de binar
 | `markdown-it`, `dompurify` | 15.2.0, 3.5.2 | Vista previa saneada |
 | `@biomejs/biome`, `vitest`, `fast-check` | 2.6.12, 5.1.2, 5.0.1 | Vitest admite Node 24 |
 | `vite`, `@types/node` | 8.4.4, 24.19.5 | Solo desarrollo. Añadidas el 2026-12-23: Vitest exige `vite` como `peerDependency`; los tipos de Node son solo para las pruebas |
-| `@playwright/test`, `@axe-core/playwright` | 1.66.1, 4.14.1 | |
+| `@types/react`, `@types/react-dom` | 19.3.4, 19.3.0 | Solo desarrollo. Añadidas el 2026-12-23: React no trae sus tipos y sin ellos `tsc` no comprueba los `.tsx` |
+| `@playwright/test`, `@axe-core/playwright` | 1.66.1, 4.14.1 | `playwright-core` 1.66.1, añadida el 2026-12-23: es `peerDependency` obligatoria de `@axe-core/playwright` |
 | `happy-dom`, `@testing-library/react` | 21.0.4, 16.3.3 | Más `@testing-library/dom` y `user-event` |
 | `mermaid` | 13.0.0 | Solo desarrollo: comprobar que lo exportado es válido |
 | `pnpm` | 12.30.1 | Vercel admite pnpm 12. No está instalado en el portátil |

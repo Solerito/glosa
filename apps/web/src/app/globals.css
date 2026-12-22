@@ -1,0 +1,35 @@
+@import "tailwindcss";
+
+/* Solo existen los tokens de la sección 5.1 del plan que ya se usan. */
+@theme {
+  --color-*: initial;
+  --color-paper: #f3f6f5;
+  --color-ink: #1c2b3a;
+  --color-faded: #4f6070;
+  --color-verdigris: #1b6e62;
+}
+
+:root {
+  color-scheme: light dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-paper: #14201f;
+    --color-ink: #e3ecea;
+    --color-faded: #9db0ae;
+    --color-verdigris: #63c2b1;
+  }
+}
+
+@layer base {
+  body {
+    background-color: var(--color-paper);
+    color: var(--color-ink);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-verdigris);
+    outline-offset: 2px;
+  }
+}
