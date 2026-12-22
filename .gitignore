@@ -6,6 +6,7 @@ node_modules/
 /apps/*/dist/
 /apps/*/.next/
 /apps/*/out/
+/apps/*/next-env.d.ts
 *.tsbuildinfo
 
 # Cobertura e informes de pruebas

@@ -15,9 +15,10 @@ Responde siempre en español. Interfaz y textos en español; identificadores en 
 - `fixtures`: proyectos de referencia, código roto y archivos hostiles.
 
 ## Comandos
-- `pnpm check` (Biome, con avisos como error), `pnpm typecheck` y `pnpm test` existen desde la 0.2.
-- `pnpm verify`: ejecuta `check`, `typecheck` y `test` en ese orden y para en el primer fallo.
-- `pnpm build` y `pnpm e2e` llegan en la tarea 0.3 y se sumarán a `verify`. Hasta entonces no existen.
+- `pnpm check` (Biome, con avisos como error), `pnpm typecheck`, `pnpm test`, `pnpm build` y `pnpm e2e`.
+- `pnpm verify`: ejecuta `check`, `typecheck`, `test`, `build` y `e2e` en ese orden y para en el primer fallo.
+- Los E2E usan el puerto 3100 y necesitan un build previo si se lanzan sueltos.
+- Navegadores de los E2E: `pnpm --filter @glosa/web exec playwright install chromium webkit`.
 
 ## Reglas que no se negocian
 - El código analizado nunca se ejecuta y no sale del navegador, salvo la explicación con IA tras el aviso.

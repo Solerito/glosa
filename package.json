@@ -13,7 +13,9 @@
     "check": "biome check --error-on-warnings",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",
-    "verify": "pnpm check && pnpm typecheck && pnpm test"
+    "build": "pnpm -r build",
+    "e2e": "pnpm -r e2e",
+    "verify": "pnpm check && pnpm typecheck && pnpm test && pnpm build && pnpm e2e"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.11"

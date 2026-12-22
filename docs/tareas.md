@@ -2,7 +2,7 @@
 
 El detalle de cada tarea (archivos, dependencias, criterios y verificación) está en la sección 10 de `PLAN.md`.
 
-**Siguiente: 0.3** (la 0.4 también está desbloqueada: solo depende de la 0.2)
+**Siguiente: 0.4** (la 1.7 también está desbloqueada: solo depende de la 0.3)
 
 Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `implementador-web`.
 
@@ -10,7 +10,7 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
 
 - **0.1** Plan y subagentes (sesión principal). Depende de: aprobación. Estado: `hecha`
 - **0.2** Monorepo, motor vacío y CI (M). Depende de: 0.1 y pnpm instalado. Estado: `hecha`
-- **0.3** Web vacía con CSP (W). Depende de: 0.2. Estado: `pendiente`
+- **0.3** Web vacía con CSP (W). Depende de: 0.2. Estado: `hecha`
 - **0.4** Gramáticas en Node (M). Depende de: 0.2. Estado: `pendiente`
 - **0.5** Prueba en el worker con proyectos reales (W). Depende de: 0.3 y 0.4. Estado: `pendiente`
 
@@ -84,9 +84,29 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
   - Dos dependencias de desarrollo fuera de `PLAN.md` 3.1: `vite` 8.4.4 (`peerDependency` obligatoria de Vitest 5, con `autoInstallPeers` apagado) y `@types/node` 24.19.5 (tipos solo para las pruebas). Añadidas a esa sección el 2026-12-23, con el visto bueno de Unai.
   - Pureza del motor con dos barreras (configuración de TypeScript y prueba de arquitectura); ver `docs/arquitectura.md`.
 - Hallazgo del `probador`, ya corregido (medio): una directiva `/// <reference>` en `src` anulaba la barrera del compilador. Ahora el detector la señala. Se retiraron 9 pruebas de casos leves del detector; sus límites están en la cabecera de `packages/engine/test/architecture.ts`.
-- Queda:
-  - Que Unai revise y fusione el pull request 1.
-  - Mirar la primera ejecución de Dependabot tras fusionar: no se ha podido comprobar que entienda el lockfile de pnpm 12.
+- Resuelto después: el pull request 1 está fusionado y Dependabot entiende el lockfile de pnpm 12 (abrió el pull request 2 con la CI en verde).
 - Para las tareas siguientes (propuestas, no hechas):
-  - 0.3: añadir `build` y `e2e` a `verify` y su job a la CI; `apps/web` declara su propio `typescript`; el primer `.tsx` en pruebas necesitará la opción `jsx`.
   - 0.4: al añadir `web-tree-sitter`, comprobar que `process` y `fetch` siguen sin compilar en `src`, porque los tipos de una dependencia pueden traer su propia directiva. Propuesta sin aprobar: pasar la prueba de arquitectura a tree-sitter y borrar el tokenizador hecho a mano.
+
+### 0.3 Web vacía con CSP (2026-12-23)
+- Rama: `tarea/0.3-web-vacia-csp`.
+- Hecho:
+  - `apps/web` (`@glosa/web`): Next.js 16.5.3, página de inicio y página 404 en español, Tailwind, textos en `src/texts/es.ts`.
+  - CSP con nonce por petición en `src/proxy.ts`; la política está en `src/server/csp.ts`. Detalle en `docs/arquitectura.md`.
+  - Pruebas: Vitest en `test/` y Playwright en `e2e/` (Chromium, WebKit y móvil de 360 px).
+  - `pnpm build` y `pnpm e2e` en la raíz, ya dentro de `verify`; job `build-e2e` en la CI.
+- Comprobado por la sesión principal, en local y en Windows, el 2026-12-23: `pnpm verify` en verde. 10 pruebas en web y 79 en el motor. E2E: 70 en verde y 11 saltadas con motivo (HTTP puro fuera de Chromium y foco con tabulador en WebKit).
+- CI de GitHub en verde en el pull request 3 (`calidad`, `pruebas` y `build-e2e`, en Linux), con los mismos números de E2E. `build-e2e` tardó 7 minutos, casi todos antes de compilar; las pruebas, 16 segundos.
+- Visto además a mano en Brave, a petición de Unai: la página hidrata, el 404 y su enlace con teclado funcionan, y un estilo, un `onerror` y una petición externa inyectados se bloquean. En Brave no se comprobaron 360 px, el modo claro ni las violaciones durante la carga; eso lo cubre Playwright.
+- Hallazgo del `probador`, ya corregido (grave por criterio incumplido, impacto real bajo): Next prerenderiza un `_global-error` interno, sin nonce, en inglés y cacheable un año, y lo servía en `/_global-error`. Un `global-error.tsx` propio no lo sustituye. El proxy reescribe esa ruta a una inexistente y sale nuestro 404. Se usa una ruta inexistente y no `/_not-found`, porque esta respondía 200 con la cabecera `rsc: 1`.
+- Decisiones (baratas de deshacer):
+  - Todo se renderiza por petición (`connection()` en el layout), también el 404: una página prerenderizada no lleva nonce.
+  - Sin `upgrade-insecure-requests`: WebKit lo aplica en `http://localhost` y rompe la página.
+  - Tres dependencias de desarrollo fuera del plan original, ya anotadas en `PLAN.md` 3.1: `@types/react`, `@types/react-dom` y `playwright-core`. Pendientes del visto bueno de Unai al revisar el pull request.
+- Queda:
+  - Que Unai revise y fusione el pull request 3.
+  - Unai: no fusionar el pull request 2 de Dependabot, porque sube `@types/node` a la 26 y el proyecto usa Node 24. Propuesta sin aprobar: que Dependabot ignore las versiones mayores de `@types/node`.
+- Para las tareas siguientes (no hecho):
+  - `next dev` muestra violaciones de `style-src` por los estilos que Next inyecta en desarrollo. La página funciona y en producción no ocurre.
+  - 1.7: favicon (hoy `/favicon.ico` renderiza el 404 completo) y `global-error.tsx` en español. Un 500 real podría seguir enseñando la página interna de Next en inglés; no se ha encontrado forma de provocarlo desde fuera.
+  - 1.12: comprobar la CSP en Vercel; la barra de las vistas previas quedará bloqueada por ella.
