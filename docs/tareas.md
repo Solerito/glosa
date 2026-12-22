@@ -77,7 +77,7 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
 - Rama: `tarea/0.2-monorepo`.
 - Hecho: monorepo pnpm (`pnpm-workspace.yaml`, `package.json`), Biome, `tsconfig.base.json`, `.gitignore`, `.gitattributes`, paquete `packages/engine` con `src/index.ts` vacío, prueba de arquitectura, CI en `.github/workflows/ci.yml` y `.github/dependabot.yml`. Documentación: `README.md` y `docs/arquitectura.md`.
 - Comprobado, en local y en Windows: `pnpm verify` en verde, con 2 archivos de prueba y 79 pruebas. Instalación limpia de 42 paquetes, sin scripts de instalación ni de compilación.
-- No comprobado: la CI de GitHub aún no se ha ejecutado. Se mira en el pull request; no está en verde hasta entonces.
+- CI de GitHub en verde en el pull request 1 (`calidad` y `pruebas`, en Linux).
 - Comprobado de la 0.1: el hook bloqueó al `probador` cuando intentó crear `README.md`, y los subagentes arrancan con el modelo de su archivo.
 - Decisiones (baratas de deshacer):
   - Biome 2.6.11 y no 2.6.12, como dice el plan: la 2.6.12 se publicó el 2026-12-22 y la bloquea `minimumReleaseAge`. El plan ya prevé usar la anterior.
@@ -85,7 +85,7 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
   - Pureza del motor con dos barreras (configuración de TypeScript y prueba de arquitectura); ver `docs/arquitectura.md`.
 - Hallazgo del `probador`, ya corregido (medio): una directiva `/// <reference>` en `src` anulaba la barrera del compilador. Ahora el detector la señala. Se retiraron 9 pruebas de casos leves del detector; sus límites están en la cabecera de `packages/engine/test/architecture.ts`.
 - Queda:
-  - Fusionar el pull request y mirar el resultado de la CI.
+  - Que Unai revise y fusione el pull request 1.
   - Mirar la primera ejecución de Dependabot tras fusionar: no se ha podido comprobar que entienda el lockfile de pnpm 12.
   - Decisión de Unai sobre `vite` y `@types/node` en `PLAN.md` 3.1.
 - Para las tareas siguientes (propuestas, no hechas):
