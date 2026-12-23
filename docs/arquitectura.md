@@ -1,6 +1,6 @@
 # Arquitectura
 
-Describe lo que hay hoy (tarea 0.5). Lo planeado está en `PLAN.md`.
+Describe lo que hay hoy (tarea 1.1). Lo planeado está en `PLAN.md`.
 
 ## Monorepo
 - Gestor: pnpm 12.30.1. `pnpm-workspace.yaml` declara `packages/*` y `apps/*`; hoy existen `packages/engine` y `apps/web`.
@@ -9,19 +9,74 @@ Describe lo que hay hoy (tarea 0.5). Lo planeado está en `PLAN.md`.
 - `tsconfig.base.json` es estricto (`strict`, `noUncheckedIndexedAccess`, `verbatimModuleSyntax`, entre otros), con `lib: ["es2024"]` y `types: []`.
 
 ## Paquete del motor
-`packages/engine` (`@glosa/engine`, privado). Su `index.ts` exporta solo el análisis (ver «Análisis»): `createCodeParser`, los errores y los tipos.
+`packages/engine` (`@glosa/engine`, privado). Su `index.ts` exporta:
+- El análisis: `createCodeParser`, los errores, `GrammarHost`, `HighlightHost` y sus tipos.
+- El modelo: sus tipos, `MODEL_VERSION`, `moduleId`, `symbolId` y `readStoredProject`.
+- Los tipos del protocolo y de los adaptadores.
+
+Carpetas y archivos:
+- `src/model`: tipos compartidos y lectura de proyectos guardados (ver «Modelo»).
+- `src/protocol.ts`: tipos de los mensajes con el worker (ver «Contratos»).
+- `src/adapters/types.ts`: el contrato de un adaptador. Todavía no hay ningún adaptador.
 - `src/parsing`: `code-parser.ts`, `runtime.ts`, `grammar-loader.ts` y `grammar-host.ts`.
 - `src`: código del motor. Su `tsconfig.json` hereda la base y añade `skipLibCheck`.
 - `test`: pruebas con Vitest. Su `tsconfig.json` añade `types: ["node"]` y `skipLibCheck`.
 - `vitest.config.ts` lleva `fsModuleCache: false`: con la caché, los archivos nuevos no se prueban y no avisa. Lleva también `server.deps.inline: ["web-tree-sitter"]`, para que `vi.resetModules` arranque un runtime nuevo.
-- Dependencia: `web-tree-sitter` 0.27.3.
+- Dependencias: `web-tree-sitter` 0.27.3 y `zod` 4.6.7.
+
+## Modelo
+Los tipos y sus requisitos están en `docs/specs/1.1-modelo-y-contratos.md` y en el código de `packages/engine/src/model`.
+
+| Archivo | Qué hay |
+|---|---|
+| `project.ts` | `ProjectModel` y lo que contiene, y `MODEL_VERSION` (1). JSON sin código fuente. Lo que falta es `null`. |
+| `input.ts` | La entrada (`ProjectInput`, `BinarySource`) y el inventario previo al análisis. |
+| `output.ts` | `StoredProject` (modelo y texto de los archivos), `SourceStore`, comentarios, grafos, colocación y opciones de exportación. |
+| `ids.ts` | `moduleId` y `symbolId`. |
+| `paths.ts` | `isSafePath`: qué ruta es relativa y segura. |
+| `schema.ts` | Esquema de `zod` del proyecto guardado. |
+| `references.ts` | Comprobaciones entre datos que el esquema no ve. |
+| `stored-project.ts` | `readStoredProject`. |
+
+Son contratos. Hoy nada construye un modelo desde un proyecto.
+
+### Identificadores
+- Módulo: `m:ruta`. Símbolo: `s:ruta#nombreCualificado~n`.
+- `n` empieza en 0 y cuenta los símbolos del archivo con el mismo `qualifiedName`, en orden de aparición. Quien llama calcula `n`.
+- En la ruta y el nombre, `%`, `#` y `~` se escriben `%25`, `%23` y `%7E`.
+- Un identificador se compara. No se trocea para sacar la ruta.
+
+### Proyecto guardado
+`readStoredProject(value: unknown)` no lanza. Devuelve `{ ok: true, project }`, con una copia comprobada, o `{ ok: false, reason }`:
+- `version`: `model.modelVersion` es un número distinto del actual. Se mira antes que el resto.
+- `invalid`: cualquier otro fallo. El motivo no lleva datos del proyecto.
+
+Comprueba:
+- Forma exacta: ningún campo de más ni de menos, tipos correctos y listas sin huecos.
+- Los campos de ruta son relativos, con `/` y sin unidad de Windows, NUL ni tramos vacíos, `.` o `..`.
+- Sin repetidos: rutas de archivos, de textos y de módulos, e identificadores de módulos y símbolos.
+- Las rutas citadas (textos, módulos, orígenes, diagnósticos y README existente) están en `model.files`.
+- Todo lo referido existe: módulos, símbolos, padres y destinos.
+- Un símbolo y su padre son del mismo módulo, y `symbolIds` solo tiene símbolos propios. `exports` puede apuntar a otro módulo.
+- Ningún símbolo es antepasado de sí mismo.
+- Una relación tiene un destino, o varios si es `ambiguous`.
+- Un dato `found` tiene al menos un origen y un `conflict`, al menos dos opciones.
+
+`schema.ts` compara en los tipos lo que infiere `zod` con `StoredProject`. Si dejan de coincidir, falla `pnpm typecheck`.
+
+### `zod` sin JIT
+La CSP del worker no permite `eval`, y `zod` lo prueba para compilar sus esquemas. `schema.ts` llama a `z.config({ jitless: true })` antes de crear ninguno, porque `zod` lo decide al crearlos. `test/no-eval.test.ts` lo comprueba.
+
+## Contratos
+- `protocol.ts`: `EngineRequest`, `EngineEvent`, `EngineResult` y `EngineErrorCode`. Son solo tipos: el motor no tiene worker. **La web todavía usa su protocolo provisional** (`apps/web/src/worker/protocol.ts`) y adoptará el del motor en la 1.8.
+- `adapters/types.ts`: `LanguageAdapter` y lo que entrega sin enlazar (`FileExtraction`, `RawImport`, `RawReference`, `RawMount`, `ProjectIndex`, `ImportResolution`).
 
 ## Análisis
 Ocurre en `packages/engine/src/parsing`. Usa `web-tree-sitter` y no ejecuta el código analizado.
 
 ### Uso
 `createCodeParser(host).parse(request, use)`:
-- El motor no lee disco ni red. `GrammarHost` (`loadRuntime()` y `loadGrammar(id)`) le da los `.wasm` como bytes. `GrammarId` es un texto: añadir un lenguaje no toca el motor.
+- El motor no lee disco ni red. `GrammarHost` (`loadRuntime()` y `loadGrammar(id)`) le da los `.wasm` como bytes. `GrammarId` (en `model/project.ts`) es un texto: añadir un lenguaje no toca el análisis. `HighlightHost` (`loadHighlights(id)`) está definido aparte y todavía no se usa.
 - Cada gramática se carga cuando se pide y una sola vez. El runtime arranca una vez por proceso.
 - `ParseRequest` lleva el texto, la gramática, `timeLimitMs`, una señal (`CancelSignal`; vale un `AbortSignal`) y un reloj `now`. El motor no lee la hora.
 - El árbol solo vive dentro de `use`, que es síncrono. Se libera al volver, aunque `use` lance. No se puede guardar. El código con errores de sintaxis no lanza.
@@ -109,7 +164,7 @@ Está en `apps/web/src/worker`. El análisis corre en un Web Worker y un supervi
 | `browser.ts` | El supervisor con el `Worker` y los temporizadores del navegador. |
 | `parse.worker.ts` | Entrada del worker. Crea el único `createCodeParser`. |
 | `job.ts` | Lo que hace el worker con un trabajo: carga gramáticas, lee, analiza y recorre el árbol. |
-| `protocol.ts` | Mensajes entre los dos. Provisional hasta la 1.1. |
+| `protocol.ts` | Mensajes entre los dos. Provisional hasta la 1.8, que adopta el del motor. |
 | `grammar-host.ts` | Pide los `.wasm` a `/grammars` en el mismo origen. |
 | `files.ts` | Gramática según la extensión y carpetas ignoradas. |
 | `limits.ts` | Límites y plazos. |
@@ -172,12 +227,27 @@ El motor no debe importar React, Next ni módulos de Node, ni usar red ni DOM. H
 
    No usa la API del compilador de TypeScript. `architecture-limits.test.ts` cubre entradas límite y tiempos.
 
+### Capas del motor
+`test/architecture-layers.test.ts` usa `findLayerViolations` (en `test/architecture.ts`) para comprobar quién importa a quién (R13). Cada carpeta puede importar lo suyo y además esto:
+
+| Carpeta | Puede importar |
+|---|---|
+| `model` | `zod` |
+| `parsing` | `model`, `web-tree-sitter` |
+| `input`, `analysis`, `security`, `generators` | `model` |
+| `adapters` | `model`, `parsing` |
+| `linking` | `model` y `adapters/types` |
+| `explain` | `model`, `security`, `zod` |
+| `protocol.ts` | `model` |
+
+`index.ts` y `analyze.ts` no tienen restricción, porque unen piezas. Una carpeta o archivo que no esté en la tabla falla. Un `import()` con nombre calculado también. De estas carpetas, hoy existen `model`, `parsing` y `adapters`; `analyze.ts` no existe todavía.
+
 ### Límites aceptados del detector
 No es un analizador sintáctico. Los detalles están en la cabecera de `test/architecture.ts`.
 - Una expresión regular tras `)` se lee como división. Si lleva un acento grave, se puede perder el resto del archivo; `fetch` lo sigue parando el compilador.
 - Un miembro propio llamado `fetch`, `window` o `document` puede dar un falso positivo. Se renombra.
 - Con muchas `=/[` sin cerrar el tiempo es cuadrático. Solo se analiza nuestro `src`.
-- No ve `import()` con nombre calculado ni el acceso indirecto a `globalThis`.
+- `findViolations` no ve `import()` con nombre calculado (lo señala la comprobación de capas) ni el acceso indirecto a `globalThis`.
 
 ## Cadena de suministro
 En `pnpm-workspace.yaml`:
@@ -185,7 +255,7 @@ En `pnpm-workspace.yaml`:
 - `strictDepBuilds`, `dangerouslyAllowAllBuilds: false` y `allowBuilds` con las cuatro gramáticas en `false`: ningún script de instalación ni compilación. Las gramáticas traen `node-gyp-build` para un enlace nativo que no se usa; solo se leen sus `.wasm`.
 - `autoInstallPeers: false` y `saveExact: true`: versiones exactas, sin peers automáticos.
 
-Dependencia del motor: `web-tree-sitter` 0.27.3. Dependencias de desarrollo del motor: `typescript` 7.1.2, `vitest` 5.1.2, `vite` 8.4.4, `@types/node` 24.19.5 y las gramáticas `tree-sitter-typescript` 0.23.2, `tree-sitter-javascript` 0.25.0, `tree-sitter-python` 0.25.0 y `tree-sitter-c-sharp` 0.25.0. Biome 2.6.11 va en la raíz.
+Dependencias del motor: `web-tree-sitter` 0.27.3 y `zod` 4.6.7. Dependencias de desarrollo del motor: `fast-check` 5.0.1, `typescript` 7.1.2, `vitest` 5.1.2, `vite` 8.4.4, `@types/node` 24.19.5 y las gramáticas `tree-sitter-typescript` 0.23.2, `tree-sitter-javascript` 0.25.0, `tree-sitter-python` 0.25.0 y `tree-sitter-c-sharp` 0.25.0. Biome 2.6.11 va en la raíz.
 
 La web añade `@axe-core/playwright` 4.14.1, `@playwright/test` y `playwright-core` 1.66.1, `@types/react` 19.3.4 y `@types/react-dom` 19.3.0. `@types/react`, `@types/react-dom` y `playwright-core` están fuera del `PLAN.md` 3.1 original, anotados después y pendientes del visto bueno de Unai.
 

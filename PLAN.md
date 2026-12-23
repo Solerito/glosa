@@ -166,6 +166,8 @@ documentation-generator/
 
 ### 4.2 Modelo intermedio
 
+> **2026-12-23, aprobado por Unai:** la tarea 1.1 cerró este contrato y el de 4.3 con cambios. Mandan `docs/specs/1.1-modelo-y-contratos.md` y el código de `packages/engine/src`. Los tipos de aquí abajo son el diseño de partida.
+
 Es JSON puro, con versión y sin código fuente dentro. El texto vive aparte, en `SourceStore`, y se une por ruta.
 
 ```ts

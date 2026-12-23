@@ -11,6 +11,7 @@
 // - Con muchas `=/[` sin cerrar el tiempo es cuadrático: solo se analiza nuestro `src`.
 // - No ve `import()` con nombre calculado ni el acceso indirecto a `globalThis`.
 import { isBuiltin } from "node:module";
+import { posix } from "node:path";
 
 export interface Violation {
   kind: "import" | "global" | "reference";
@@ -76,18 +77,112 @@ export function findViolations(source: string): Violation[] {
   return violations;
 }
 
+/** Qué puede importar cada carpeta de `src`, además de a sí misma. */
+interface Layer {
+  folders: string[];
+  /** Un archivo suelto de otra carpeta, sin abrir la carpeta entera. */
+  modules?: string[];
+  packages: string[];
+}
+const ONLY_MODEL: Layer = { folders: ["model"], packages: [] };
+// `Map`: una carpeta llamada `constructor` tampoco está en la tabla.
+const LAYERS = new Map<string, Layer>([
+  ["model", { folders: [], packages: ["zod"] }],
+  ["parsing", { folders: ["model"], packages: ["web-tree-sitter"] }],
+  ["input", ONLY_MODEL],
+  ["analysis", ONLY_MODEL],
+  ["security", ONLY_MODEL],
+  ["generators", ONLY_MODEL],
+  ["adapters", { folders: ["model", "parsing"], packages: [] }],
+  ["linking", { folders: ["model"], modules: ["adapters/types"], packages: [] }],
+  ["explain", { folders: ["model", "security"], packages: ["zod"] }],
+  ["protocol.ts", ONLY_MODEL],
+]);
+/** Los archivos de la raíz que unen piezas. */
+const UNRESTRICTED = new Set(["index.ts", "analyze.ts"]);
+
+interface ImportRef {
+  specifier: string | null;
+  line: number;
+}
+
+export interface LayerViolation {
+  name: string;
+  line: number;
+}
+
+/** `file` es la ruta dentro de `src`, con `/`. */
+export function findLayerViolations(file: string, source: string): LayerViolation[] {
+  if (UNRESTRICTED.has(file)) return [];
+  const area = file.split("/")[0] ?? file;
+  const layer = LAYERS.get(area);
+  if (!layer) return [{ name: `${area} no está en la tabla`, line: 1 }];
+
+  return findImports(source).flatMap(({ specifier, line }) => {
+    if (specifier === null) return [{ name: "import calculado", line }];
+    return mayImport(file, area, layer, specifier) ? [] : [{ name: specifier, line }];
+  });
+}
+
+function mayImport(file: string, area: string, layer: Layer, specifier: string): boolean {
+  if (isUnreadable(specifier)) return false;
+  if (!/^\.\.?(\/|$)/.test(specifier)) {
+    const parts = specifier.split("/");
+    const name = parts.slice(0, specifier.startsWith("@") ? 2 : 1).join("/");
+    return layer.packages.includes(name);
+  }
+  const target = posix.join(posix.dirname(file), specifier).replace(/\.[cm]?[jt]sx?$|\/$/, "");
+  // Lo que se sale de `src` empieza por `..`, que no es ninguna carpeta de la tabla.
+  const folder = target.split("/")[0] ?? target;
+  return folder === area || layer.folders.includes(folder) || !!layer.modules?.includes(target);
+}
+
+/** Todo lo que carga otro módulo; `null` si su nombre se calcula y no se puede comprobar. */
+function findImports(source: string): ImportRef[] {
+  const { tokens } = tokenize(source);
+  return tokens.flatMap((token, i): ImportRef[] => {
+    if (isComputedImport(tokens, i)) return [{ specifier: null, line: token.line }];
+    // El texto con que empieza un nombre calculado (`"../" + name`) no es un módulo.
+    const isName = token.type === "string" && isSpecifier(tokens, i);
+    return isName && !isComputedImport(tokens, calleeIndex(tokens, i))
+      ? [{ specifier: token.value, line: token.line }]
+      : [];
+  });
+}
+
+/** `import(name)`, `import("a" + b)` y las plantillas con `${}`. */
+function isComputedImport(tokens: Token[], i: number): boolean {
+  const word = tokens[i]?.value;
+  if (word !== "import" && word !== "require") return false;
+  const previous = tokens[i - 1]?.value;
+  if (previous === "." || previous === "?.") return false;
+  const open = tokens[i + 1]?.value === "?." ? i + 2 : i + 1;
+  if (tokens[open]?.value !== "(") return false;
+  const after = tokens[open + 2]?.value;
+  return !(tokens[open + 1]?.type === "string" && (after === ")" || after === ","));
+}
+
+/** Con escapes no se sabe qué módulo es sin descodificarlo: no se admite. */
+const isUnreadable = (specifier: string) => specifier.includes("\\");
+
 function isForbiddenModule(specifier: string): boolean {
+  if (isUnreadable(specifier)) return true;
   if (specifier.startsWith("node:") || isBuiltin(specifier)) return true;
   return FORBIDDEN_PACKAGES.some((name) => specifier === name || specifier.startsWith(`${name}/`));
 }
 
-/** `from "x"`, `import "x"`, `import("x")` y `require("x")`. */
+/** `from "x"`, `import "x"`, `import("x")`, `require("x")` y `require?.("x")`. */
 function isSpecifier(tokens: Token[], i: number): boolean {
   const previous = tokens[i - 1];
   if (previous?.type === "word") return previous.value === "from" || previous.value === "import";
-  if (previous?.value !== "(") return false;
-  const callee = tokens[i - 2];
+  const callee = tokens[calleeIndex(tokens, i)];
   return callee?.type === "word" && (callee.value === "import" || callee.value === "require");
+}
+
+/** Dónde está lo que se llama con `tokens[i]` de primer argumento; -1 si no es un argumento. */
+function calleeIndex(tokens: Token[], i: number): number {
+  if (tokens[i - 1]?.value !== "(") return -1;
+  return tokens[i - 2]?.value === "?." ? i - 3 : i - 2;
 }
 
 function isForbiddenGlobal(tokens: Token[], i: number): boolean {

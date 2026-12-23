@@ -1,5 +1,6 @@
 import { Language } from "web-tree-sitter";
-import type { GrammarHost, GrammarId } from "./grammar-host";
+import type { GrammarId } from "../model/project";
+import type { GrammarHost } from "./grammar-host";
 import { assertRuntimeAlive, initRuntime, isWasmRuntimeError, markRuntimeCrashed } from "./runtime";
 
 export class GrammarLoadError extends Error {
