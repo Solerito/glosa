@@ -1,0 +1,228 @@
+{
+  "files": {
+    "apps/web/src/format/index.ts": {
+      "imports": ["reexport ./money.js money>money"],
+      "references": [],
+      "functions": []
+    },
+    "apps/web/src/format/money.ts": {
+      "imports": [],
+      "references": ["formatter instantiates Intl.NumberFormat", "money calls formatter.format"],
+      "functions": ["money 1"]
+    },
+    "apps/web/src/main.tsx": {
+      "imports": [
+        "static @shop/ui Button>Button",
+        "static @shop/ui/icons/Spinner Spinner>Spinner",
+        "static @/orders/order Order>Order",
+        "static @/orders/order-repository OrderRepository>OrderRepository",
+        "static @/format *>format",
+        "static ./styles.css",
+        "dynamic ./settings"
+      ],
+      "references": [
+        "orders instantiates OrderRepository",
+        "App calls Order.create",
+        "App calls orders.store",
+        "App calls format.money",
+        "App calls ?.total",
+        "App calls Button",
+        "App calls Spinner"
+      ],
+      "functions": ["App 1", "loadSettings 1"]
+    },
+    "apps/web/src/orders/customer.ts": {
+      "imports": ["static ./order Order>Order"],
+      "references": ["Customer.discount calls this.isRegular"],
+      "functions": ["Customer.constructor 1", "Customer.discount 3", "Customer.isRegular 1"]
+    },
+    "apps/web/src/orders/order-repository.ts": {
+      "imports": [
+        "static @shop/core Reader>Reader Repository>Repository",
+        "static ./order Order>Order type"
+      ],
+      "references": [
+        "OrderRepository extends Repository",
+        "OrderRepository implements Reader",
+        "OrderRepository.store calls super.store",
+        "OrderRepository.store calls this.log",
+        "OrderRepository.validate calls ?.total",
+        "OrderRepository.validate instantiates RangeError",
+        "OrderRepository.validate calls super.validate",
+        "OrderRepository.log calls console.log",
+        "OrderRepository.log calls this.load"
+      ],
+      "functions": [
+        "OrderRepository.store 1",
+        "OrderRepository.validate 2 throws RangeError",
+        "OrderRepository.log 1"
+      ]
+    },
+    "apps/web/src/orders/order.ts": {
+      "imports": ["static @shop/core Entity>Entity", "static ./customer Customer>Customer"],
+      "references": [
+        "Order extends Entity",
+        "Order.total calls ?.discount",
+        "Order.assign instantiates Customer"
+      ],
+      "functions": ["Order.total 2", "Order.assign 1", "Order.kind 1"]
+    },
+    "packages/core/src/entity.ts": {
+      "imports": ["static node:crypto randomUUID>randomUUID"],
+      "references": [
+        "Entity.create calls randomUUID",
+        "Entity.equals calls this.kind",
+        "Entity.equals calls ?.kind",
+        "sameEntity calls ?.equals"
+      ],
+      "functions": [
+        "Entity.create 1",
+        "Entity.constructor 1",
+        "Entity.equals 2",
+        "Entity.kind 1",
+        "sameEntity 1"
+      ]
+    },
+    "packages/core/src/index.ts": {
+      "imports": [
+        "reexport ./entity.js *>*",
+        "reexport ./repository.js MemoryRepository>Repository NotFoundError>NotFoundError",
+        "reexport ./repository.js Reader>Reader type"
+      ],
+      "references": [],
+      "functions": []
+    },
+    "packages/core/src/repository.ts": {
+      "imports": ["static ./entity.js Entity>Entity type"],
+      "references": [
+        "NotFoundError extends Error",
+        "NotFoundError.constructor calls super.constructor",
+        "MemoryRepository implements Reader",
+        "MemoryRepository.#items instantiates Map",
+        "MemoryRepository.load instantiates NotFoundError",
+        "MemoryRepository.store calls this.validate",
+        "MemoryRepository.validate instantiates RangeError"
+      ],
+      "functions": [
+        "Reader.load 1",
+        "NotFoundError.constructor 1",
+        "MemoryRepository.load 2 throws NotFoundError",
+        "MemoryRepository.store 1",
+        "MemoryRepository.validate 3 throws RangeError"
+      ]
+    },
+    "packages/ui/src/Button.tsx": {
+      "imports": [
+        "static react ReactNode>ReactNode type",
+        "static ./icons/Spinner Spinner>Spinner"
+      ],
+      "references": ["Button calls Spinner"],
+      "functions": ["Button 2"]
+    },
+    "packages/ui/src/icons/Spinner.tsx": {
+      "imports": [],
+      "references": [],
+      "functions": ["Spinner 1"]
+    },
+    "packages/ui/src/index.ts": {
+      "imports": ["reexport ./Button Button>Button"],
+      "references": [],
+      "functions": []
+    }
+  },
+  "exports": {
+    "apps/web/src/format/index.ts": ["money = apps/web/src/format/money.ts#money"],
+    "apps/web/src/format/money.ts": ["money = apps/web/src/format/money.ts#money"],
+    "apps/web/src/main.tsx": [
+      "App = apps/web/src/main.tsx#App",
+      "loadSettings = apps/web/src/main.tsx#loadSettings"
+    ],
+    "apps/web/src/orders/customer.ts": ["Customer = apps/web/src/orders/customer.ts#Customer"],
+    "apps/web/src/orders/order-repository.ts": [
+      "OrderRepository = apps/web/src/orders/order-repository.ts#OrderRepository"
+    ],
+    "apps/web/src/orders/order.ts": ["Order = apps/web/src/orders/order.ts#Order"],
+    "packages/core/src/entity.ts": [
+      "Entity = packages/core/src/entity.ts#Entity",
+      "sameEntity = packages/core/src/entity.ts#sameEntity"
+    ],
+    "packages/core/src/index.ts": [
+      "* = null",
+      "Repository = packages/core/src/repository.ts#MemoryRepository",
+      "NotFoundError = packages/core/src/repository.ts#NotFoundError",
+      "Reader = packages/core/src/repository.ts#Reader"
+    ],
+    "packages/core/src/repository.ts": [
+      "Reader = packages/core/src/repository.ts#Reader",
+      "NotFoundError = packages/core/src/repository.ts#NotFoundError",
+      "MemoryRepository = packages/core/src/repository.ts#MemoryRepository"
+    ],
+    "packages/ui/src/Button.tsx": ["Button = packages/ui/src/Button.tsx#Button"],
+    "packages/ui/src/icons/Spinner.tsx": ["Spinner = packages/ui/src/icons/Spinner.tsx#Spinner"],
+    "packages/ui/src/index.ts": ["Button = packages/ui/src/Button.tsx#Button"]
+  },
+  "relations": [
+    "apps/web/src/format/index.ts imports apps/web/src/format/money.ts (1:0)",
+    "apps/web/src/main.tsx imports packages/ui/src/index.ts (1:0)",
+    "apps/web/src/main.tsx imports packages/ui/src/icons/Spinner.tsx (2:0)",
+    "apps/web/src/main.tsx imports apps/web/src/orders/order.ts (3:0)",
+    "apps/web/src/main.tsx imports apps/web/src/orders/order-repository.ts (4:0)",
+    "apps/web/src/main.tsx imports apps/web/src/format/index.ts (5:0)",
+    "apps/web/src/orders/customer.ts imports apps/web/src/orders/order.ts (1:0)",
+    "apps/web/src/orders/order-repository.ts imports packages/core/src/index.ts (1:0)",
+    "apps/web/src/orders/order-repository.ts imports apps/web/src/orders/order.ts (2:0)",
+    "apps/web/src/orders/order.ts imports packages/core/src/index.ts (1:0)",
+    "apps/web/src/orders/order.ts imports apps/web/src/orders/customer.ts (2:0)",
+    "packages/core/src/entity.ts imports <node:crypto null> (1:0)",
+    "packages/core/src/index.ts imports packages/core/src/entity.ts (1:0)",
+    "packages/core/src/index.ts imports packages/core/src/repository.ts (2:0)",
+    "packages/core/src/repository.ts imports packages/core/src/entity.ts (1:0)",
+    "packages/ui/src/Button.tsx imports <react react> (1:0)",
+    "packages/ui/src/Button.tsx imports packages/ui/src/icons/Spinner.tsx (2:0)",
+    "packages/ui/src/index.ts imports packages/ui/src/Button.tsx (1:0)",
+    "apps/web/src/main.tsx#orders instantiates apps/web/src/orders/order-repository.ts#OrderRepository (8:19)",
+    "apps/web/src/main.tsx#App calls packages/core/src/entity.ts#Entity.create (11:22)",
+    "apps/web/src/main.tsx#App calls apps/web/src/orders/order-repository.ts#OrderRepository.store|packages/core/src/repository.ts#MemoryRepository.store ambiguous (12:9)",
+    "apps/web/src/main.tsx#App calls apps/web/src/format/money.ts#money (14:24)",
+    "apps/web/src/main.tsx#App calls apps/web/src/orders/order.ts#Order.total inferred (14:36)",
+    "apps/web/src/main.tsx#App calls packages/ui/src/Button.tsx#Button (15:7)",
+    "apps/web/src/main.tsx#App calls packages/ui/src/icons/Spinner.tsx#Spinner (16:7)",
+    "apps/web/src/orders/customer.ts#Customer.discount calls apps/web/src/orders/customer.ts#Customer.isRegular (10:31)",
+    "apps/web/src/orders/order-repository.ts#OrderRepository extends packages/core/src/repository.ts#MemoryRepository (4:37)",
+    "apps/web/src/orders/order-repository.ts#OrderRepository implements packages/core/src/repository.ts#Reader (4:66)",
+    "apps/web/src/orders/order-repository.ts#OrderRepository.store calls packages/core/src/repository.ts#MemoryRepository.store (6:10)",
+    "apps/web/src/orders/order-repository.ts#OrderRepository.store calls apps/web/src/orders/order-repository.ts#OrderRepository.log (7:9)",
+    "apps/web/src/orders/order-repository.ts#OrderRepository.validate calls apps/web/src/orders/order.ts#Order.total inferred (11:14)",
+    "apps/web/src/orders/order-repository.ts#OrderRepository.validate calls packages/core/src/repository.ts#MemoryRepository.validate (12:10)",
+    "apps/web/src/orders/order-repository.ts#OrderRepository.log calls packages/core/src/repository.ts#MemoryRepository.load (16:31)",
+    "apps/web/src/orders/order.ts#Order extends packages/core/src/entity.ts#Entity (4:27)",
+    "apps/web/src/orders/order.ts#Order.total calls apps/web/src/orders/customer.ts#Customer.discount inferred (10:26)",
+    "apps/web/src/orders/order.ts#Order.assign instantiates apps/web/src/orders/customer.ts#Customer (14:24)",
+    "packages/core/src/entity.ts#Entity.equals calls packages/core/src/entity.ts#Entity.kind (11:40)",
+    "packages/core/src/entity.ts#Entity.equals calls apps/web/src/orders/order.ts#Order.kind|packages/core/src/entity.ts#Entity.kind ambiguous (11:57)",
+    "packages/core/src/entity.ts#sameEntity calls packages/core/src/entity.ts#Entity.equals inferred (17:54)",
+    "packages/core/src/repository.ts#NotFoundError extends <Error null> inferred (7:35)",
+    "packages/core/src/repository.ts#MemoryRepository implements packages/core/src/repository.ts#Reader (13:59)",
+    "packages/core/src/repository.ts#MemoryRepository.load instantiates packages/core/src/repository.ts#NotFoundError (18:26)",
+    "packages/core/src/repository.ts#MemoryRepository.store calls packages/core/src/repository.ts#MemoryRepository.validate (23:9)",
+    "packages/ui/src/Button.tsx#Button calls packages/ui/src/icons/Spinner.tsx#Spinner (5:40)"
+  ],
+  "diagnostics": [
+    {
+      "severity": "warning",
+      "code": "unresolved-import",
+      "params": { "specifier": "./settings" },
+      "at": {
+        "path": "apps/web/src/main.tsx",
+        "span": {
+          "startLine": 21,
+          "startColumn": 34,
+          "endLine": 21,
+          "endColumn": 54,
+          "startOffset": 536,
+          "endOffset": 556
+        }
+      }
+    }
+  ]
+}

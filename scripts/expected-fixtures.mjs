@@ -2,10 +2,13 @@
  * Escribe `expected.json` de los proyectos de referencia con lo que el motor saca hoy.
  * Uso: node scripts/expected-fixtures.mjs. El resultado se revisa a mano contra el código.
  */
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 
-const PROJECTS = ["ts-basic", "js-basic"];
+/** De estos se guarda todo lo que da cada archivo. */
+const EXTRACTED = ["ts-basic", "js-basic"];
+/** De estos, lo enlazado, en líneas. */
+const LINKED = ["ts-workspace"];
 const WIDTH = 100;
 
 // Node quita los tipos, pero no completa las extensiones que omite `src`.
@@ -21,24 +24,9 @@ registerHooks({
   },
 });
 
-const { createCodeParser, languageAdapters } = await import("../packages/engine/src/index.ts");
-const { nodeHost } = await import("../packages/engine/test/node-host.ts");
-const parser = createCodeParser(nodeHost);
-const signal = { aborted: false };
-
-async function extract(path, source) {
-  const lower = path.toLowerCase();
-  const adapter = languageAdapters.find((candidate) =>
-    candidate.extensions.some((extension) => lower.endsWith(`.${extension}`)),
-  );
-  if (!adapter) return null;
-  const request = { source, grammar: adapter.grammarFor(path), timeLimitMs: 60_000, signal };
-  const result = await parser.parse({ ...request, now: () => 0 }, (tree) =>
-    adapter.extract({ path, source, tree, signal }),
-  );
-  if (result.status !== "parsed") throw new Error(`${path}: ${result.status}`);
-  return result.value;
-}
+const { extract } = await import("../packages/engine/test/adapter-helpers.ts");
+const { FIXTURES, readFolder } = await import("../packages/engine/test/fixture-files.ts");
+const { describeProject } = await import("../packages/engine/test/linking-helpers.ts");
 
 /** Como `JSON.stringify` con sangría, pero en una línea lo que cabe: se revisa mucho mejor. */
 function format(value, indent = "", used = 0) {
@@ -57,14 +45,19 @@ function format(value, indent = "", used = 0) {
   return `${open}\n${inner}${parts.join(`,\n${inner}`)}\n${indent}${close}`;
 }
 
-for (const project of PROJECTS) {
-  const folder = new URL(`../fixtures/projects/${project}/`, import.meta.url);
+function write(project, expected, count) {
+  writeFileSync(new URL(`projects/${project}/expected.json`, FIXTURES), `${format(expected)}\n`);
+  console.log(`${project}: ${count} archivos`);
+}
+
+for (const project of EXTRACTED) {
   const expected = {};
-  for (const file of readdirSync(folder).sort()) {
-    if (file === "expected.json") continue;
-    const result = await extract(file, readFileSync(new URL(file, folder), "utf8"));
-    if (result) expected[file] = result;
+  for (const [path, source] of Object.entries(readFolder(`projects/${project}`))) {
+    expected[path] = await extract(source, path);
   }
-  writeFileSync(new URL("expected.json", folder), `${format(expected)}\n`);
-  console.log(`${project}: ${Object.keys(expected).length} archivos`);
+  write(project, expected, Object.keys(expected).length);
+}
+for (const project of LINKED) {
+  const expected = await describeProject(readFolder(`projects/${project}`));
+  write(project, expected, Object.keys(expected.files).length);
 }

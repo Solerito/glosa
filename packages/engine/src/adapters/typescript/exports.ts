@@ -1,22 +1,22 @@
 // Las formas de exportar (R14) y a qué apunta cada una (R15).
 import type { SymbolKind } from "../../model/project";
-import type { Context, Draft, Item, PendingExport } from "./context";
+import type { Binding, Context, Draft, Item, PendingExport } from "./context";
 import {
   declare,
   declareDefault,
   isClass,
   isFunction,
   type Statement,
-  unwrap,
   wrapperOf,
 } from "./declarations";
 import { headerBroken } from "./errors";
-import { hasToken, namedChildren, nameSpanOf, requiredPath, type SyntaxNode } from "./source";
+import { importClause, requiredPath } from "./imports";
+import { hasToken, namedChildren, nameSpanOf, type SyntaxNode, unwrap } from "./source";
 
 /** `a = b = c = …` sin tope repetiría el identificador de un símbolo miles de veces. */
 const MAX_CHAIN = 32;
 
-type Target = Omit<PendingExport, "at" | "name">;
+type Target = Omit<PendingExport, "at" | "name" | "node">;
 
 const nameText = (context: Context, node: SyntaxNode) => {
   const span = nameSpanOf(node);
@@ -31,30 +31,18 @@ function push(context: Context, at: SyntaxNode, name: string, target: Partial<Ta
     local: null,
     draft: null,
     declared: false,
+    required: false,
+    typeOnly: false,
+    node: at,
     ...target,
   });
 }
 
 /** `import`: de dónde sale cada nombre, por si luego se exporta. */
 export function recordImport(context: Context, node: SyntaxNode): void {
-  const clause = node.children.find((child) => child.type === "import_clause");
-  const requireClause = node.children.find((child) => child.type === "import_require_clause");
-  const source = (requireClause ?? node).childForFieldName("source");
-  if (!source) return;
-  const from = nameText(context, source);
-  const add = (name: SyntaxNode | null | undefined) => {
-    if (name) context.imports.set(context.text(name), from);
-  };
-
-  if (requireClause) add(namedChildren(requireClause)[0]);
-  for (const part of clause ? namedChildren(clause) : []) {
-    if (part.type === "identifier") add(part);
-    else if (part.type === "namespace_import") add(namedChildren(part)[0]);
-    else {
-      for (const specifier of namedChildren(part)) {
-        add(specifier.childForFieldName("alias") ?? specifier.childForFieldName("name"));
-      }
-    }
+  const clause = importClause(context.source, node);
+  for (const { imported, local, typeOnly } of clause?.names ?? []) {
+    context.imports.set(local, { from: clause?.specifier ?? "", imported, typeOnly });
   }
 }
 
@@ -70,7 +58,7 @@ function exportedValue(
   const value = unwrap(written);
   if (value.type === "identifier") return { local: context.text(value) };
   const from = requiredPath(context.source, value);
-  if (from !== null) return { from };
+  if (from !== null) return { from, required: true };
   // Otra referencia, como `a.b`: no declara nada.
   if (value.type === "member_expression") return {};
 
@@ -112,7 +100,9 @@ export function exportStatement(context: Context, item: Item): void {
       const local = specifier.childForFieldName("name");
       if (!local) continue;
       const name = nameText(context, specifier.childForFieldName("alias") ?? local);
-      out(specifier, name, from === null ? { local: nameText(context, local) } : { from });
+      const typeOnly = hasToken(node, "type") || hasToken(specifier, "type");
+      const target = from === null ? { local: nameText(context, local), typeOnly } : { from };
+      out(specifier, name, target);
     }
     const namespaced = node.children.find((child) => child.type === "namespace_export");
     const alias = namespaced && namedChildren(namespaced)[0];
@@ -174,7 +164,7 @@ function objectEntries(context: Context, object: SyntaxNode): void {
       const value = unwrap(written);
       let target: Partial<Target> = {};
       if (value.type === "identifier") target = { local: context.text(value) };
-      else target = { from: requiredPath(context.source, value) };
+      else target = { from: requiredPath(context.source, value), required: true };
       push(context, child, nameText(context, key), target);
     } else if (child.type === "method_definition") {
       const name = child.childForFieldName("name");
@@ -182,7 +172,7 @@ function objectEntries(context: Context, object: SyntaxNode): void {
     } else if (child.type === "spread_element") {
       const [spread] = namedChildren(child);
       const from = spread ? requiredPath(context.source, spread) : null;
-      if (from !== null) push(context, child, "*", { from });
+      if (from !== null) push(context, child, "*", { from, required: true });
     }
   }
 }
@@ -307,16 +297,20 @@ export function resolveExports(context: Context): Resolved[] {
     return found;
   };
   const seen = new Set<string>();
-  const add = (entry: Resolved) => {
+  const add = (entry: Resolved): boolean => {
     const key = `${numberOf(entry.draft)} ${numberOf(entry.from)} ${entry.name}`;
-    if (seen.has(key)) return;
+    if (seen.has(key)) return false;
     seen.add(key);
     entries.push(entry);
+    return true;
   };
 
   for (const pending of context.exports.sort((a, b) => a.at - b.at)) {
     const { name, local, declared } = pending;
     let { draft, from } = pending;
+    /** Lo importado que se exporta aquí. Un `export … from` ya es un import él mismo. */
+    let binding: Binding | null = null;
+    if (pending.required && from !== null) binding = { from, imported: "*", typeOnly: false };
     if (declared) {
       const found = draft && byKind.get(draft.kind)?.get(draft.name);
       if (found) {
@@ -336,7 +330,8 @@ export function resolveExports(context: Context): Resolved[] {
     }
     if (!draft && local !== null) {
       // Lo que viene de un `require` se enlaza como lo importado: la constante no se exporta.
-      from = context.imports.get(local) ?? null;
+      binding = context.imports.get(local) ?? null;
+      from = binding?.from ?? null;
       const found = from === null ? byName.get(local) : undefined;
       if (found) {
         mark(found);
@@ -344,7 +339,18 @@ export function resolveExports(context: Context): Resolved[] {
       }
     }
     if (draft) draft.exportedByName = true;
-    add({ name, draft, from });
+    const isNew = add({ name, draft, from });
+    if (isNew && binding && binding.imported !== null) {
+      const typeOnly = binding.typeOnly || pending.typeOnly;
+      const { from: specifier, imported } = binding;
+      context.reexports.push({
+        from: specifier,
+        imported,
+        local: name,
+        typeOnly,
+        node: pending.node,
+      });
+    }
   }
   return entries;
 }

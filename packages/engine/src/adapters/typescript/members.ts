@@ -116,6 +116,8 @@ function method(
       valueType,
     },
   });
+  const draft = context.drafts.at(-1);
+  if (draft?.callable) context.owners.set(node.id, draft);
   // TypeScript solo deja declarar campos en el constructor que tiene cuerpo.
   if (isConstructor && body) parameterProperties(context, node, owner);
 }

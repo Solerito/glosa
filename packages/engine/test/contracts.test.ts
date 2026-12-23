@@ -178,8 +178,16 @@ const extraction: FileExtraction = {
       name: "g",
       span,
       receiver: { kind: "name", name: "cart" },
+      builtinName: false,
     },
-    { kind: "extends", from: "m:a.ts", name: "B", span, receiver: { kind: "none" } },
+    {
+      kind: "extends",
+      from: "m:a.ts",
+      name: "B",
+      span,
+      receiver: { kind: "none" },
+      builtinName: false,
+    },
   ],
   endpoints: [
     { ...endpoint, router: "router", handler: { name: "list", receiver: { kind: "self" } } },

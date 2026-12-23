@@ -4,15 +4,16 @@ import { callableOf, modifiersOf, typeParameters, typeText } from "./callable";
 import type { Comment } from "./comments";
 import type { Context, Draft, SymbolInput } from "./context";
 import { contaminated, headerBroken } from "./errors";
+import { requiredPath, requireNames } from "./imports";
 import { classMembers, enumMembers, typeMembers } from "./members";
 import {
   namedChildren,
   nameSpanOf,
   type Range,
   rangeOf,
-  requiredPath,
   type SyntaxNode,
   trimSignature,
+  unwrap,
   withoutHalfPair,
 } from "./source";
 
@@ -46,28 +47,9 @@ const FUNCTIONS = new Set([
   "arrow_function",
 ]);
 const CLASSES = new Set(["class_declaration", "abstract_class_declaration", "class"]);
-/** Envoltorios que no cambian el valor: `(f) as Fn` sigue siendo una función. */
-const WRAPPERS = new Set([
-  "parenthesized_expression",
-  "as_expression",
-  "satisfies_expression",
-  "non_null_expression",
-  "type_assertion",
-]);
 
 export const isFunction = (node: SyntaxNode) => FUNCTIONS.has(node.type);
 export const isClass = (node: SyntaxNode) => CLASSES.has(node.type);
-
-export function unwrap(node: SyntaxNode): SyntaxNode {
-  let current = node;
-  while (WRAPPERS.has(current.type)) {
-    const inner = namedChildren(current);
-    const next = current.type === "type_assertion" ? inner.at(-1) : inner[0];
-    if (!next) break;
-    current = next;
-  }
-  return current;
-}
 
 /** El trozo que hay que quitar para que `value` quede sin lo que lo envuelve. */
 export const wrapperOf = (written: SyntaxNode, value: SyntaxNode): Range | undefined =>
@@ -171,18 +153,18 @@ export function declare(
   if (broken) return names;
 
   if (FUNCTIONS.has(type)) {
-    return declared(
-      addStatement(context, statement, node, {
-        kind: "function",
-        name,
-        headerEnd: headerEndOf(node, body),
-        extra: {
-          modifiers: modifiersOf(node),
-          typeParameters: typeParameters(context.source, node),
-          callable: callableOf(context.source, node),
-        },
-      }),
-    );
+    const added = addStatement(context, statement, node, {
+      kind: "function",
+      name,
+      headerEnd: headerEndOf(node, body),
+      extra: {
+        modifiers: modifiersOf(node),
+        typeParameters: typeParameters(context.source, node),
+        callable: callableOf(context.source, node),
+      },
+    });
+    if (added.draft) context.owners.set(node.id, added.draft);
+    return declared(added);
   }
 
   if (CLASSES.has(type)) {
@@ -195,6 +177,7 @@ export function declare(
         typeParameters: typeParameters(context.source, node),
       },
     });
+    if (added.draft) context.owners.set(node.id, added.draft);
     if (added.draft && body) classMembers(context, body, added.draft);
     return declared(added);
   }
@@ -241,6 +224,7 @@ export function declare(
  * delante de una declaración no cambia las demás.
  */
 function namespace(context: Context, body: SyntaxNode, draft: Draft, declared: boolean): void {
+  context.owners.set(body.id, draft);
   if (declared || (draft.parent && context.ambient.has(draft.parent))) {
     context.ambient.add(draft);
     const closed = body.children.some(
@@ -356,7 +340,7 @@ export function queue(context: Context, block: SyntaxNode, parent: Draft | null)
 }
 
 /** Los nombres que declara un patrón, en orden. */
-function bindings(pattern: SyntaxNode): SyntaxNode[] {
+export function bindings(pattern: SyntaxNode): SyntaxNode[] {
   const found: SyntaxNode[] = [];
   const stack = [pattern];
   for (let node = stack.pop(); node; node = stack.pop()) {
@@ -453,7 +437,12 @@ function declareVariable(context: Context, statement: Statement, input: Declarat
   // `const { a } = require("./x")` es como importar `a`.
   const from = !parent && !broken && value ? requiredPath(context.source, value) : null;
   if (from !== null) {
-    for (const binding of names) context.imports.set(context.text(binding), from);
+    const known = new Map(requireNames(context.source, name).map((item) => [item.local, item]));
+    for (const binding of names) {
+      const local = context.text(binding);
+      const imported = known.get(local)?.imported ?? null;
+      context.imports.set(local, { from, imported, typeOnly: false });
+    }
   }
   const source = fn ?? cls;
   // `const A = @x class {}`.
@@ -510,6 +499,7 @@ function declareVariable(context: Context, statement: Statement, input: Declarat
     entry.draft = context.add(symbol, comment);
     // El `@type` de un desestructurado es el del objeto entero, no el de cada nombre.
     if (!simple) entry.draft.valueType = null;
+    if (source) context.owners.set(source.id, entry.draft);
     if (cls && body) classMembers(context, body, entry.draft);
   }
 }

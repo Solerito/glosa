@@ -1,6 +1,6 @@
 # Arquitectura
 
-Describe lo que hay hoy (tarea 1.3). Lo planeado está en `PLAN.md`.
+Describe lo que hay hoy (tarea 1.4). Lo planeado está en `PLAN.md`.
 
 ## Monorepo
 - Gestor: pnpm 12.30.1. `pnpm-workspace.yaml` declara `packages/*` y `apps/*`; hoy existen `packages/engine` y `apps/web`.
@@ -14,6 +14,7 @@ Describe lo que hay hoy (tarea 1.3). Lo planeado está en `PLAN.md`.
 - El análisis: `createCodeParser`, los errores, `GrammarHost`, `HighlightHost` y sus tipos.
 - El modelo: sus tipos, `MODEL_VERSION`, `moduleId`, `symbolId`, `createSymbolIds` y `readStoredProject`.
 - Los adaptadores: `languageAdapters` y `SymbolAdapter` (ver «Adaptadores»).
+- El enlazador: `linkProject` y los tipos `LinkInput` y `LinkResult` (ver «Enlazador»).
 - Los tipos del protocolo y de los adaptadores.
 
 Carpetas y archivos:
@@ -21,6 +22,7 @@ Carpetas y archivos:
 - `src/input`: abre un zip o una carpeta y hace el inventario (ver «Entrada e inventario»).
 - `src/protocol.ts`: tipos de los mensajes con el worker (ver «Contratos»).
 - `src/adapters`: el contrato (`types.ts`), el registro (`registry.ts`) y el adaptador de TypeScript y JavaScript (ver «Adaptadores»).
+- `src/linking`: une lo que ha dado cada archivo (ver «Enlazador»).
 - `src/parsing`: `code-parser.ts`, `runtime.ts`, `grammar-loader.ts` y `grammar-host.ts`.
 - `src`: código del motor. Su `tsconfig.json` hereda la base y añade `skipLibCheck`.
 - `test`: pruebas con Vitest. Su `tsconfig.json` añade `types: ["node"]` y `skipLibCheck`.
@@ -41,7 +43,7 @@ Los tipos y sus requisitos están en `docs/specs/1.1-modelo-y-contratos.md` y en
 | `references.ts` | Comprobaciones entre datos que el esquema no ve. |
 | `stored-project.ts` | `readStoredProject`. |
 
-Son contratos. El adaptador saca la parte de cada archivo (`FileExtraction`), pero todavía nada construye un `ProjectModel` completo.
+Son contratos. El adaptador saca la parte de cada archivo (`FileExtraction`) y el enlazador las une (`LinkResult`), pero todavía nada construye un `ProjectModel` completo.
 
 ### Identificadores
 - Módulo: `m:ruta`. Símbolo: `s:ruta#nombreCualificado~n`.
@@ -73,12 +75,15 @@ La CSP del worker no permite `eval`, y `zod` lo prueba para compilar sus esquema
 ## Contratos
 - `protocol.ts`: `EngineRequest`, `EngineEvent`, `EngineResult` y `EngineErrorCode`. Son solo tipos: el motor no tiene worker. **La web todavía usa su protocolo provisional** (`apps/web/src/worker/protocol.ts`) y adoptará el del motor en la 1.8.
 - `adapters/types.ts`: `LanguageAdapter` y lo que entrega sin enlazar (`FileExtraction`, `RawImport`, `RawReference`, `RawMount`, `ProjectIndex`, `ImportResolution`).
+  - `RawReference.builtinName`: el método se llama como uno de los tipos integrados (`map`, `get`…). Sin saber de quién es, el nombre no dice nada (R8 de la 1.4).
+  - `ImportResolution` puede ser `modules`, `external`, `unresolved` o `exhausted`. `exhausted` significa que se agotó el tope antes de saberlo.
+  - `ProjectIndex.has` dice si un archivo está en el proyecto, e `isAnalyzed`, si además se analiza. Con eso se prefiere la fuente a lo compilado.
 
 ## Adaptadores
-Sacan de un árbol lo que declara un archivo. Los requisitos están en `docs/specs/1.3-adaptador-typescript-simbolos.md`. Hoy la web no los usa.
+Sacan de un árbol lo que declara y usa un archivo, y dicen a qué apunta cada import. Los requisitos están en `docs/specs/1.3-adaptador-typescript-simbolos.md` y `docs/specs/1.4-enlazador-y-relaciones.md`. Hoy la web no los usa.
 
 ### Registro
-- `registry.ts` define `SymbolAdapter`: `LanguageAdapter` sin `resolveImport` (planeado en la 1.4) ni `renderDoc` (4.4). Tiene `id`, `label`, `extensions`, `grammarFor` y `extract`.
+- `registry.ts` define `SymbolAdapter`: `LanguageAdapter` sin `renderDoc` (planeado en la 4.4). Tiene `id`, `label`, `extensions`, `grammarFor`, `extract` y `resolveImport`.
 - `languageAdapters` es la lista: `typescript` y `javascript`. Sirve como `SourceLanguage[]` en `openInput`. Añadir un lenguaje es añadir una línea.
 - `typescript` cubre `.ts`, `.tsx`, `.mts` y `.cts` (`.tsx` usa la gramática `tsx`). `javascript` cubre `.js`, `.jsx`, `.mjs` y `.cjs`.
 - Comparten el código. Solo `javascript` entiende CommonJS y usa los tipos del JSDoc cuando el código no los escribe.
@@ -99,20 +104,43 @@ Sacan de un árbol lo que declara un archivo. Los requisitos están en `docs/spe
 | `hash-text.ts` | Calcula `hashText`. |
 | `size.ts` | Bytes UTF-8 del JSON y cuántos elementos caben. |
 | `source.ts` | Posiciones, nombres y firmas en una línea. |
+| `usage.ts` | Una pasada con cursor y sin recursión: imports, llamadas, herencia, ámbitos, complejidad y errores. |
+| `imports.ts` | Qué trae cada `import`, `export … from` y `require`, y con qué nombres. |
+| `callee.ts` | El nombre y el receptor de una llamada, un `new` o un `extends`. |
+| `scopes.ts` | `ScopeLog`: apunta ámbitos y usos, y al final dice qué nombres son locales. |
+| `references.ts` | Da la forma final a imports y referencias: quita lo local y lo repetido y pone el origen. |
+| `builtins.ts` | La lista fija de métodos de los tipos integrados. |
+| `resolution/` | `resolveImport`: a qué archivo o paquete apunta un import. |
+
+Dentro de `resolution/`:
+
+| Archivo | Qué hace |
+|---|---|
+| `resolve-import.ts` | Entrada. Ruta relativa, alias, paquete propio, `#` o paquete de fuera. |
+| `project-files.ts` | A qué archivo lleva una ruta: extensiones, `index` y código fuente. |
+| `project-config.ts` | Lee la configuración una vez por índice y lleva su tope de trabajo. |
+| `config-json.ts` | Lee `package.json` y `tsconfig.json` como datos hostiles. |
+| `aliases.ts` | `paths`, `baseUrl` y `extends`. |
+| `packages.ts` | Paquetes del proyecto: `exports`, `main` y carpetas de salida. |
+| `patterns.ts` | Patrones con un `*`. Gana el más concreto. |
+| `package-name.ts` | De qué paquete es un import y cuáles son módulos de Node. |
 
 ### De un árbol a `FileExtraction`
 1. `collectComments` recoge los comentarios del árbol y se elige el del módulo.
 2. Las sentencias de primer nivel se miran en orden, desde una pila. No hay recorridos recursivos sobre sentencias anidadas en `namespace`, `declare` o errores. Si la señal se cancela, se para.
 3. Cada declaración crea borradores de símbolo, y cada `export` queda anotado.
-4. Los borradores se ordenan por posición y `createSymbolIds` les da identificador.
-5. `resolveExports` enlaza cada exportación con su símbolo y marca lo exportado.
-6. Se completan visibilidad, `exported` y `hashText`.
-7. Se meten los símbolos y las exportaciones que caben en el tope de salida.
+4. Los borradores se ordenan por posición.
+5. `readUsage` recorre el árbol entero una vez. Apunta imports, usos y ámbitos, y suma a cada función su complejidad y lo que lanza.
+6. `createSymbolIds` da identificador a los borradores.
+7. `resolveExports` enlaza cada exportación con su símbolo y marca lo exportado.
+8. Se completan visibilidad, `exported` y `hashText`.
+9. Se meten los símbolos y las exportaciones que caben en el tope de salida.
+10. En el sitio que queda entran los imports y después las referencias (`rawImports` y `rawReferences`).
 
 El módulo se llama como el archivo sin la última extensión y su `namespace` es `null`. Las exportaciones de dentro de un `namespace` o `declare module` no salen en `module.exports`.
 
 ### Lo que queda vacío
-Hasta la 1.4: `imports` y `references` van vacíos, `complexity` vale 1 y `throws` va vacío. Hasta la 1.5: `endpoints` y `mounts` van vacíos. Los `import` solo se anotan por dentro, para saber el `from` de lo que se reexporta. `bodyHash` no lo pone el adaptador: entrega `hashText`.
+Hasta la 1.5: `endpoints` y `mounts` van vacíos. `bodyHash` no lo pone el adaptador: entrega `hashText`.
 
 ### Topes
 | Constante | Valor | Al pasarse |
@@ -123,8 +151,20 @@ Hasta la 1.4: `imports` y `references` van vacíos, `complexity` vale 1 y `throw
 | `MAX_QUALIFIED_NAME` (`context.ts`) | 500 caracteres | Se recorta y acaba en `…` y un resumen del nombre entero |
 | `MAX_SIGNATURE` (`source.ts`) | 1.000 caracteres | Se recorta con `…` |
 | `MAX_CHAIN` (`exports.ts`) | 32 asignaciones en `a = b = …` de CommonJS | La asignación no exporta nada, sin aviso |
+| `MAX_REFERENCES` (`extract.ts`) | 10.000 imports y referencias por archivo, entre todos | `limit-reached`, `params.limit: "references"` |
+| `MAX_THROWS` (`usage.ts`) | 100 por función | El resto no sale, sin aviso |
 
-En el tope de salida, las exportaciones tienen reservada hasta la mitad del sitio.
+En el tope de salida, las exportaciones tienen reservada hasta la mitad del sitio. Los símbolos van antes que los imports y las referencias. Si estos no caben, el aviso es `references`.
+
+`resolveImport` tiene sus topes:
+
+| Constante | Valor |
+|---|---|
+| `MAX_STEPS` (`project-config.ts`) | 100.000.000 pasos en alias y paquetes por proyecto. Al agotarse responde `exhausted` |
+| `MAX_PATH` (`project-files.ts`) | 1.024 caracteres |
+| `MAX_EXTENDS` (`aliases.ts`) | 32 archivos siguiendo `extends` |
+| `MAX_TARGETS` y `MAX_NODES` (`packages.ts`) | 100 destinos y 1.000 nodos por entrada de `exports` |
+| `MAX_OUTPUTS` (`packages.ts`) | 4 carpetas de salida probadas en una ruta |
 
 ### `hashText`
 Es el texto que se resumirá para caducar las explicaciones.
@@ -140,6 +180,49 @@ Es el texto que se resumirá para caducar las explicaciones.
 - Un símbolo con la cabecera rota no sale. Se da por rota también la de lo que va pegado en la misma línea a un trozo que no se entiende.
 - Lo que va detrás de un `{`, `(` o `[` sin cerrar puede ser local de una función: de ahí solo valen los `export` y los `import`.
 - Los `export` atrapados dentro de una sentencia con errores se tratan como de primer nivel.
+
+## Enlazador
+Está en `packages/engine/src/linking`. Une lo que cada archivo ha dado por separado. No conoce ningún lenguaje: a qué apunta un import se lo pregunta al adaptador. Los requisitos son R17 a R29 de `docs/specs/1.4-enlazador-y-relaciones.md`. Hoy la web no lo usa.
+
+| Archivo | Qué hace |
+|---|---|
+| `link.ts` | `linkProject`. Lleva el orden, junta relaciones y avisos. |
+| `tables.ts` | Prepara lo extraído para buscar por nombre. Ordena por ruta y pregunta por los imports. |
+| `names.ts` | A qué lleva un nombre: exportaciones, imports, `namespace`, miembros y herencia. |
+| `references.ts` | A qué apunta cada llamada o herencia. |
+| `steps.ts` | El tope de trabajo. |
+
+### Orden de `link.ts`
+1. Los imports de todos los módulos. Van primero por si luego se agota un tope.
+2. La herencia de todos, porque las llamadas la necesitan.
+3. Las reexportaciones: cada exportación con `from` recibe su `symbolId`.
+4. Las referencias: llamadas, `new` y las relaciones de herencia.
+5. Los endpoints: se rellena `handlerId`.
+6. Los avisos.
+
+### Resultado
+`linkProject` recibe las extracciones, los adaptadores, todas las rutas del inventario y el texto de manifiestos y configuración. No modifica lo que recibe. Devuelve `modules`, `relations`, `endpoints` (sin aplicar los montajes, planeado en la 1.5) y `diagnostics`, solo los del enlazado.
+
+### `Confidence` en la práctica
+| Valor | Cuándo sale |
+|---|---|
+| `exact` | Un solo destino hallado por un import, un nombre visible, un miembro o `this` y `super`. También heredar de algo importado de fuera. |
+| `inferred` | Se busca por el nombre del método y hay uno solo. También heredar de un global, como `Error`. |
+| `ambiguous` | Varios destinos: de 2 a 10 métodos con ese nombre, o un nombre que lleva a varios símbolos o módulos. |
+
+Las relaciones con el mismo tipo, origen y destinos se juntan y queda la más segura.
+
+### Topes del enlazador
+| Constante | Valor | Al pasarse |
+|---|---|---|
+| `MAX_RELATIONS` (`link.ts`) | 300.000 relaciones | `limit-reached`, `params.limit: "relations"` |
+| `MAX_UNRESOLVED` (`link.ts`) | 10.000 avisos `unresolved-import` | `params.limit: "unresolved-imports"` |
+| `MAX_STEPS` (`steps.ts`) | 50.000.000 pasos | `params.limit: "link-steps"`. Sale lo que se tenga |
+| `MAX_CANDIDATES` (`references.ts`) | 10 candidatos por nombre de método | La relación no sale. Un aviso `call-targets` con `count` |
+| `MAX_TEXT` (`link.ts`) | 200 caracteres del texto de un import o de un nombre externo | Se recorta |
+| `MAX_PARTS` (`references.ts`) | 64 tramos en un receptor | La referencia no sale, sin aviso |
+
+El aviso `link-steps` sale también si `resolveImport` responde `exhausted`.
 
 ## Entrada e inventario
 Está en `packages/engine/src/input`. Los requisitos, los motivos para saltar un archivo y las listas de carpetas están en `docs/specs/1.2-entrada-e-inventario.md`. Hoy la web no lo usa.
@@ -245,7 +328,11 @@ Ejecuta `scripts/copy-grammars.mjs [destino]`. Por defecto copia a `apps/web/pub
 Lee todo antes de escribir, para no dejar una copia a medias. Falla con un mensaje si falta algo o el destino está vacío. Los scripts `dev` y `build` de la web lo ejecutan antes de Next.
 
 ### Proyectos de prueba
-`fixtures/projects/` tiene `ts-basic`, `js-basic`, `py-basic` y `cs-basic`, que usan las pruebas del análisis. `ts-basic` y `js-basic` llevan un `expected.json` con lo que debe sacar el adaptador. `node scripts/expected-fixtures.mjs` lo reescribe con lo que sale hoy, así que hay que revisarlo a mano. `fixtures/broken/` tiene código roto: llave sin cerrar, archivo cortado, conflicto de Git, vacío, codificación mala y Flow.
+`fixtures/projects/` tiene `ts-basic`, `js-basic`, `py-basic` y `cs-basic`, que usan las pruebas del análisis. `ts-basic` y `js-basic` llevan un `expected.json` con lo que debe sacar el adaptador. `node scripts/expected-fixtures.mjs` lo reescribe con lo que sale hoy, así que hay que revisarlo a mano.
+
+`ts-workspace` es un proyecto con varios paquetes para probar el enlazador. Su `expected.json` tiene otro formato, resumido en líneas: `files` (imports, referencias y funciones de cada archivo), `exports`, `relations` y `diagnostics`. El mismo script lo reescribe.
+
+`fixtures/broken/` tiene código roto: llave sin cerrar, archivo cortado, conflicto de Git, vacío, codificación mala y Flow.
 
 Las pruebas cargan los `.wasm` desde `node_modules` con un host propio en `packages/engine/test/node-host.ts`.
 
@@ -370,7 +457,7 @@ El motor no debe importar React, Next ni módulos de Node, ni usar red ni DOM. H
 | `explain` | `model`, `security`, `zod` |
 | `protocol.ts` | `model` |
 
-`index.ts` y `analyze.ts` no tienen restricción, porque unen piezas. Una carpeta o archivo que no esté en la tabla falla. Un `import()` con nombre calculado también. De estas carpetas, hoy existen `model`, `input`, `parsing` y `adapters`; `analyze.ts` no existe todavía.
+`index.ts` y `analyze.ts` no tienen restricción, porque unen piezas. Una carpeta o archivo que no esté en la tabla falla. Un `import()` con nombre calculado también. De estas carpetas, hoy existen `model`, `input`, `parsing`, `adapters` y `linking`; `analyze.ts` no existe todavía.
 
 ### Límites aceptados del detector
 No es un analizador sintáctico. Los detalles están en la cabecera de `test/architecture.ts`.

@@ -1,6 +1,6 @@
 // La batería de contrato de los adaptadores (R2, R12, R19). Se aplica sola a todo el registro, sobre
 // los archivos de `fixtures/projects` y `fixtures/broken` que tengan sus extensiones.
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import {
@@ -12,23 +12,19 @@ import {
   type SymbolAdapter,
 } from "../src";
 import { extract } from "./adapter-helpers";
+import { FIXTURES, readFolder } from "./fixture-files";
+import { describeProject } from "./linking-helpers";
 import { sampleProject } from "./sample-project";
 
-const FIXTURES = new URL("../../../fixtures/", import.meta.url);
-
 const files = [
-  "projects/ts-basic/",
-  "projects/js-basic/",
-  "projects/py-basic/",
-  "projects/cs-basic/",
-  "broken/",
+  "projects/ts-basic",
+  "projects/js-basic",
+  "projects/ts-workspace",
+  "projects/py-basic",
+  "projects/cs-basic",
+  "broken",
 ].flatMap((folder) =>
-  readdirSync(new URL(folder, FIXTURES))
-    .filter((name) => name !== "expected.json")
-    .map((name) => ({
-      path: name,
-      source: readFileSync(new URL(folder + name, FIXTURES), "utf8"),
-    })),
+  Object.entries(readFolder(folder)).map(([path, source]) => ({ path, source })),
 );
 
 const filesOf = (adapter: SymbolAdapter) =>
@@ -74,6 +70,11 @@ function check(path: string, source: string, result: FileExtraction) {
     if (symbolId !== null) expect(byId.has(symbolId)).toBe(true);
   }
   if (module.doc) checkSpan(source, lines, module.doc.span);
+  for (const { span } of result.imports) checkSpan(source, lines, span);
+  for (const { from, span } of result.references) {
+    checkSpan(source, lines, span);
+    if (from !== module.id) expect(byId.has(from)).toBe(true);
+  }
   for (const { at } of result.diagnostics) if (at?.span) checkSpan(source, lines, at.span);
 
   // El lector de proyectos guardados es más estricto que los tipos.
@@ -137,21 +138,23 @@ describe.each(languageAdapters)("contrato del adaptador $id", (adapter) => {
   }, 60_000);
 });
 
+const expectedOf = (project: string) =>
+  JSON.parse(readFileSync(new URL(`projects/${project}/expected.json`, FIXTURES), "utf8"));
+
 describe.each(["ts-basic", "js-basic"])("expected.json de %s", (project) => {
-  const folder = `projects/${project}/`;
-  const expected: Record<string, unknown> = JSON.parse(
-    readFileSync(new URL(`${folder}expected.json`, FIXTURES), "utf8"),
-  );
+  const sources = readFolder(`projects/${project}`);
+  const expected: Record<string, unknown> = expectedOf(project);
 
   it("cubre todos los archivos del proyecto", () => {
-    const listed = readdirSync(new URL(folder, FIXTURES)).filter(
-      (name) => name !== "expected.json",
-    );
-    expect(Object.keys(expected).sort()).toEqual(listed.sort());
+    expect(Object.keys(expected).sort()).toEqual(Object.keys(sources).sort());
   });
 
-  it.each(Object.keys(expected))("%s", async (file) => {
-    const source = readFileSync(new URL(folder + file, FIXTURES), "utf8");
+  it.each(Object.entries(sources))("%s", async (file, source) => {
     expect(JSON.parse(JSON.stringify(await extract(source, file)))).toEqual(expected[file]);
   });
+});
+
+it("expected.json de ts-workspace, enlazado", async () => {
+  const described = await describeProject(readFolder("projects/ts-workspace"));
+  expect(JSON.parse(JSON.stringify(described))).toEqual(expectedOf("ts-workspace"));
 });

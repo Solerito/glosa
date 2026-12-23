@@ -84,7 +84,36 @@
         "hashText": "export default function ({ label, ...props }) {\n  return <span {...props}>{label}</span>;\n}"
       }
     ],
-    "imports": [],
+    "imports": [
+      {
+        "specifier": "./slug",
+        "kind": "reexport",
+        "typeOnly": false,
+        "names": [{ "imported": "slugify", "local": "slugify" }],
+        "span": {
+          "startLine": 1,
+          "startColumn": 0,
+          "endLine": 1,
+          "endColumn": 33,
+          "startOffset": 0,
+          "endOffset": 33
+        }
+      },
+      {
+        "specifier": "./store.cjs",
+        "kind": "reexport",
+        "typeOnly": false,
+        "names": [{ "imported": "*", "local": "*" }],
+        "span": {
+          "startLine": 2,
+          "startColumn": 0,
+          "endLine": 2,
+          "endColumn": 28,
+          "startOffset": 34,
+          "endOffset": 62
+        }
+      }
+    ],
     "references": [],
     "endpoints": [],
     "mounts": [],
@@ -139,7 +168,36 @@
         "hashText": "const createServer = require(\"./server\")"
       }
     ],
-    "imports": [],
+    "imports": [
+      {
+        "specifier": "./server",
+        "kind": "static",
+        "typeOnly": false,
+        "names": [{ "imported": "*", "local": "createServer" }],
+        "span": {
+          "startLine": 1,
+          "startColumn": 21,
+          "endLine": 1,
+          "endColumn": 40,
+          "startOffset": 21,
+          "endOffset": 40
+        }
+      },
+      {
+        "specifier": "./server",
+        "kind": "reexport",
+        "typeOnly": false,
+        "names": [{ "imported": "*", "local": "default" }],
+        "span": {
+          "startLine": 3,
+          "startColumn": 0,
+          "endLine": 3,
+          "endColumn": 14,
+          "startOffset": 43,
+          "endOffset": 57
+        }
+      }
+    ],
     "references": [],
     "endpoints": [],
     "mounts": [],
@@ -359,7 +417,7 @@
           ],
           "returnType": null,
           "throws": [],
-          "complexity": 1,
+          "complexity": 2,
           "lineCount": 7
         },
         "valueType": null,
@@ -384,7 +442,38 @@
       }
     ],
     "imports": [],
-    "references": [],
+    "references": [
+      {
+        "kind": "instantiates",
+        "from": "s:slug.js#SlugRegistry.%23used~0",
+        "name": "Set",
+        "span": {
+          "startLine": 19,
+          "startColumn": 14,
+          "endLine": 19,
+          "endColumn": 17,
+          "startOffset": 388,
+          "endOffset": 391
+        },
+        "receiver": { "kind": "none" },
+        "builtinName": false
+      },
+      {
+        "kind": "calls",
+        "from": "s:slug.js#SlugRegistry.unique~0",
+        "name": "slugify",
+        "span": {
+          "startLine": 22,
+          "startColumn": 17,
+          "endLine": 22,
+          "endColumn": 24,
+          "startOffset": 431,
+          "endOffset": 438
+        },
+        "receiver": { "kind": "none" },
+        "builtinName": false
+      }
+    ],
     "endpoints": [],
     "mounts": [],
     "diagnostics": []
@@ -894,8 +983,82 @@
         "hashText": "get size() {\n    return this.#items.length;\n  }"
       }
     ],
-    "imports": [],
-    "references": [],
+    "imports": [
+      {
+        "specifier": "./slug",
+        "kind": "static",
+        "typeOnly": false,
+        "names": [{ "imported": "slugify", "local": "slugify" }],
+        "span": {
+          "startLine": 3,
+          "startColumn": 20,
+          "endLine": 3,
+          "endColumn": 37,
+          "startOffset": 35,
+          "endOffset": 52
+        }
+      },
+      {
+        "specifier": "./config",
+        "kind": "static",
+        "typeOnly": false,
+        "names": [{ "imported": "*", "local": "config" }],
+        "span": {
+          "startLine": 4,
+          "startColumn": 15,
+          "endLine": 4,
+          "endColumn": 34,
+          "startOffset": 69,
+          "endOffset": 88
+        }
+      },
+      {
+        "specifier": "./config",
+        "kind": "reexport",
+        "typeOnly": false,
+        "names": [{ "imported": "*", "local": "config" }],
+        "span": {
+          "startLine": 26,
+          "startColumn": 40,
+          "endLine": 26,
+          "endColumn": 46,
+          "startOffset": 538,
+          "endOffset": 544
+        }
+      }
+    ],
+    "references": [
+      {
+        "kind": "calls",
+        "from": "s:store.cjs#save~0",
+        "name": "slugify",
+        "span": {
+          "startLine": 17,
+          "startColumn": 9,
+          "endLine": 17,
+          "endColumn": 16,
+          "startOffset": 368,
+          "endOffset": 375
+        },
+        "receiver": { "kind": "none" },
+        "builtinName": false
+      },
+      {
+        "kind": "instantiates",
+        "from": "s:store.cjs#prices~0",
+        "name": "Map",
+        "span": {
+          "startLine": 21,
+          "startColumn": 17,
+          "endLine": 21,
+          "endColumn": 20,
+          "startOffset": 438,
+          "endOffset": 441
+        },
+        "receiver": { "kind": "none" },
+        "builtinName": false
+      }
+    ],
     "endpoints": [],
     "mounts": [],
     "diagnostics": []

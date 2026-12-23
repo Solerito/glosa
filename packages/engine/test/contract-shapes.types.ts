@@ -116,9 +116,11 @@ interface SpecRawReference {
   name: string;
   span: Span;
   receiver: { kind: "none" | "self" | "super" | "expression" } | { kind: "name"; name: string };
+  builtinName: boolean;
 }
 interface SpecProjectIndex {
   has(path: FilePath): boolean;
+  isAnalyzed(path: FilePath): boolean;
   configPaths(): readonly FilePath[];
   readConfig(path: FilePath): string | null;
   modulesIn(namespace: string): readonly ModuleId[];
@@ -126,7 +128,8 @@ interface SpecProjectIndex {
 type SpecImportResolution =
   | { kind: "modules"; ids: ModuleId[] }
   | { kind: "external"; packageName: string | null }
-  | { kind: "unresolved" };
+  | { kind: "unresolved" }
+  | { kind: "exhausted" };
 interface SpecDocDraft {
   summary: string;
   params: { name: string; text: string }[];

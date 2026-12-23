@@ -4,12 +4,14 @@ import type { Diagnostic, DocComment, ExportEntry, FilePath, SymbolId } from "..
 import type { ExtractedSymbol, ExtractInput, FileExtraction } from "../types";
 import { type Comment, collectComments } from "./comments";
 import { Context, type Draft, type Item, type LanguageRules, lineStartsOf } from "./context";
-import { declare, isClass, isFunction, queue, type Statement, unwrap } from "./declarations";
+import { declare, isClass, isFunction, queue, type Statement } from "./declarations";
 import { headerBroken, lostExports, syntaxErrors } from "./errors";
 import { commonJs, exportStatement, recordImport, resolveExports } from "./exports";
 import { hashTexts } from "./hash-text";
+import { type Kept, rawImports, rawReferences } from "./references";
 import { jsonBytes, whatFits } from "./size";
-import { namedChildren, type SyntaxNode, spanOf } from "./source";
+import { namedChildren, type SyntaxNode, spanOf, unwrap } from "./source";
+import { readUsage, type Usage } from "./usage";
 
 const DECLARATIONS = new Set([
   "function_declaration",
@@ -155,6 +157,9 @@ function lineCount(source: string): number {
  */
 const MAX_RESULT_BYTES = 50 * 1024 * 1024;
 
+/** Imports y referencias de un archivo, entre todos (R28 de la 1.4). */
+const MAX_REFERENCES = 10_000;
+
 /** Lo que se exporta y lo público de cada uno. Los padres van antes que sus hijos. */
 function toSymbols(
   context: Context,
@@ -217,15 +222,17 @@ const limitWarning = (path: FilePath, limit: string): Diagnostic => ({
 
 /**
  * Mete en `result`, que llega sin símbolos ni exportaciones, los que caben. Las exportaciones tienen
- * reservada hasta la mitad del sitio: unos símbolos enormes no las dejan fuera.
+ * reservada hasta la mitad del sitio: unos símbolos enormes no las dejan fuera. Devuelve lo que
+ * queda libre.
  */
-function fill(
+function fillSymbols(
   result: FileExtraction,
   symbols: ExtractedSymbol[],
   resolved: readonly ExportEntry[],
-): boolean {
+): { complete: boolean; free: number } {
   const { path } = result.module;
-  const room = MAX_RESULT_BYTES - jsonBytes(result) - jsonBytes(limitWarning(path, "symbols")) - 1;
+  const warnings = ["symbols", "references"].map((limit) => limitWarning(path, limit));
+  const room = MAX_RESULT_BYTES - jsonBytes(result) - jsonBytes(warnings);
   const reserved = whatFits(resolved, Math.floor(room / 2)).bytes;
   // Los de primer nivel salen además en `module.symbolIds`.
   const fitted = whatFits(symbols, room - reserved, ({ id, parentId }) =>
@@ -239,8 +246,44 @@ function fill(
   result.module.symbolIds = fitted.kept
     .filter((symbol) => symbol.parentId === null)
     .map((symbol) => symbol.id);
-  result.module.exports = whatFits(entries, room - fitted.bytes).kept;
-  return fitted.kept.length === symbols.length && result.module.exports.length === entries.length;
+  const exported = whatFits(entries, room - fitted.bytes);
+  result.module.exports = exported.kept;
+  return {
+    complete: fitted.kept.length === symbols.length && exported.kept.length === entries.length,
+    free: room - fitted.bytes - exported.bytes,
+  };
+}
+
+/**
+ * Mete en `result`, que ya tiene sus símbolos, los imports y las referencias que caben. Los imports
+ * van antes: sin ellos no se enlaza lo demás.
+ */
+function fillReferences(
+  result: FileExtraction,
+  context: Context,
+  usage: Usage,
+  ids: ReadonlyMap<Draft, SymbolId>,
+  free: number,
+): boolean {
+  const ownIds = new Set(result.symbols.map((symbol) => symbol.id));
+  const kept: Kept = {
+    moduleId: result.module.id,
+    idOf: (draft) => {
+      const id = ids.get(draft);
+      return id !== undefined && ownIds.has(id) ? id : null;
+    },
+  };
+  const imports = rawImports(context, usage);
+  const fitted = whatFits(imports.slice(0, MAX_REFERENCES), free);
+  result.imports = fitted.kept;
+  const room = MAX_REFERENCES - fitted.kept.length;
+  const { references, complete } = rawReferences(context, usage, kept, room);
+  result.references = whatFits(references, free - fitted.bytes).kept;
+  return (
+    complete &&
+    result.imports.length === imports.length &&
+    result.references.length === references.length
+  );
 }
 
 export function extractFile(input: ExtractInput, rules: LanguageRules): FileExtraction {
@@ -268,6 +311,8 @@ export function extractFile(input: ExtractInput, rules: LanguageRules): FileExtr
     (a, b) =>
       a.span.startOffset - b.span.startOffset || a.nameSpan.startOffset - b.nameSpan.startOffset,
   );
+  // Antes de pasar los borradores a símbolos: aquí se les suma la complejidad y lo que lanzan.
+  const usage = readUsage(context, tree, signal);
   const nextId = createSymbolIds(path);
   const ids = new Map(context.drafts.map((draft) => [draft, nextId(draft.qualifiedName)]));
   const entries: ExportEntry[] = resolveExports(context).map(({ name, draft, from }) => ({
@@ -294,14 +339,16 @@ export function extractFile(input: ExtractInput, rules: LanguageRules): FileExtr
       lineCount: lineCount(source),
     },
     symbols: [],
-    // Los imports, las llamadas y la herencia son de la 1.4 y los endpoints, de la 1.5.
     imports: [],
     references: [],
+    // De la 1.5.
     endpoints: [],
     mounts: [],
     diagnostics: warnings(),
   };
-  if (!fill(result, toSymbols(context, path, ids), entries)) context.limits.add("symbols");
+  const { complete, free } = fillSymbols(result, toSymbols(context, path, ids), entries);
+  if (!complete) context.limits.add("symbols");
+  if (!fillReferences(result, context, usage, ids, free)) context.limits.add("references");
   result.diagnostics = warnings();
   return result;
 }

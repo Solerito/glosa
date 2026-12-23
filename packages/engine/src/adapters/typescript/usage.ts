@@ -1,0 +1,696 @@
+// Una sola pasada por el árbol, para todo lo que no es una declaración: imports, llamadas, herencia,
+// ámbitos, complejidad y errores (R1 a R11 de la 1.4). Con un cursor y sin recursión: hay archivos
+// con miles de niveles, y pedir los nodos uno a uno costaría varias veces más.
+import type { CancelSignal, SyntaxTree } from "../../parsing/code-parser";
+import type { RawImport, RawReference } from "../types";
+import { isBuiltinMethod } from "./builtins";
+import { type Callee, calleeOf } from "./callee";
+import type { Context, Draft } from "./context";
+import { bindings } from "./declarations";
+import {
+  callPath,
+  type ImportClause,
+  type ImportedName,
+  importClause,
+  reexportClause,
+  requireCall,
+  requireNames,
+} from "./imports";
+import { type Container, declareName, IMPORTED, type Scope, ScopeLog, TYPE, VALUE } from "./scopes";
+import { namedChildren, type SyntaxNode, unwrap } from "./source";
+
+const MAX_THROWS = 100;
+/** Cada cuántos nodos se mira si se ha cancelado. */
+const CHECK_EVERY = 4096;
+
+export interface FoundImport extends ImportClause {
+  kind: RawImport["kind"];
+  start: number;
+  end: number;
+  /** Dentro de una función o de un bloque: sus nombres no son del módulo. */
+  nested: boolean;
+}
+
+export interface Usage {
+  scopes: ScopeLog;
+  moduleScope: Scope;
+  imports: FoundImport[];
+}
+
+/** Qué es el nodo que ha abierto un marco, si a sus hijos les importa. */
+type FrameKind = "function" | "class" | "class-body" | "object" | "as" | "other";
+
+/** Lo que vale mientras se está dentro de un nodo. */
+interface Frame {
+  kind: FrameKind;
+  depth: number;
+  /** Ha abierto un ámbito, que se cierra con él. */
+  opened: boolean;
+  scope: Scope;
+  /** Adónde va un `var`. */
+  hoist: Scope;
+  /** `this` es la clase, y la clase es un símbolo. */
+  self: boolean;
+  /** La función declara su propio `this`, como `m(this: Other)`: no es la clase, aunque `super` sí. */
+  otherThis: boolean;
+  /** La clase del marco. `null` si no es un símbolo. */
+  owner: Draft | null;
+  /** La clase en cuyo cuerpo se está. */
+  inside: Draft | null;
+  /** La función de la que son los `throw`. `null` si es local. */
+  fn: Draft | null;
+  /** Un `catch` de la misma función recoge lo que se lance. */
+  caught: boolean;
+  /** Decoradores y firmas: sus decisiones no son de la función. */
+  muted: boolean;
+  inType: boolean;
+}
+
+/** Un trozo del archivo que es de un símbolo. */
+interface Piece {
+  start: number;
+  end: number;
+  draft: Draft;
+}
+
+/** Devuelve `true` si hay que mirar dentro del nodo. */
+type Handler = (walk: Walk) => boolean;
+
+class Walk {
+  readonly context: Context;
+  readonly source: string;
+  readonly cursor: ReturnType<SyntaxTree["walk"]>;
+  readonly scopes = new ScopeLog();
+  readonly imports: FoundImport[] = [];
+  /** Los nombres que recibe cada `require("…")`, por su nodo. */
+  readonly required = new Map<number, ImportedName[]>();
+  readonly hasRequire: boolean;
+  top: Frame;
+  depth = 0;
+  /** El próximo bloque es el de un `try` con `catch`. */
+  nextCaught = false;
+  private readonly frames: Frame[];
+  private readonly pieces: Piece[];
+  private readonly around: Piece[] = [];
+  private nextPiece = 0;
+  private nextImportWord: number;
+
+  constructor(context: Context, tree: SyntaxTree) {
+    this.context = context;
+    this.source = context.source;
+    this.hasRequire = /\brequire\b/.test(context.source);
+    this.nextImportWord = context.source.indexOf("import");
+    this.pieces = context.drafts
+      .map((draft) => ({ ...draft.hash.range, draft }))
+      .sort((a, b) => a.start - b.start || b.end - a.end);
+    const scope = this.scopes.open({ draft: null, lost: false });
+    this.top = {
+      kind: "other",
+      depth: -1,
+      opened: true,
+      scope,
+      hoist: scope,
+      self: false,
+      otherThis: false,
+      owner: null,
+      inside: null,
+      fn: null,
+      caught: false,
+      muted: false,
+      inType: false,
+    };
+    this.frames = [this.top];
+    this.cursor = tree.walk();
+  }
+
+  get moduleScope(): Scope {
+    return (this.frames[0] as Frame).scope;
+  }
+
+  /** Un marco nuevo, igual que el de fuera salvo lo que cambie quien lo pide. */
+  enter(kind: FrameKind): Frame {
+    const frame = { ...this.top, kind, depth: this.depth, opened: false };
+    this.frames.push(frame);
+    this.top = frame;
+    return frame;
+  }
+
+  enterScope(kind: FrameKind, container: Container | null = null): Frame {
+    const frame = this.enter(kind);
+    frame.opened = true;
+    frame.scope = this.scopes.open(container);
+    return frame;
+  }
+
+  /** Cierra el marco del nodo que se deja, si lo tiene. */
+  leave(): void {
+    if (this.top.depth !== this.depth) return;
+    if (this.top.opened) this.scopes.close();
+    this.frames.pop();
+    this.top = this.frames[this.frames.length - 1] as Frame;
+  }
+
+  /** El símbolo más interno que contiene la posición. Se pregunta siempre hacia delante. */
+  ownerAt(position: number): Draft | null {
+    const { pieces, around } = this;
+    for (let next = pieces[this.nextPiece]; next && next.start <= position; ) {
+      while ((around[around.length - 1]?.end ?? Infinity) <= next.start) around.pop();
+      const last = around[around.length - 1];
+      // Varios nombres de un mismo patrón comparten trozo: es del primero.
+      if (last?.start !== next.start || last.end !== next.end) around.push(next);
+      this.nextPiece += 1;
+      next = pieces[this.nextPiece];
+    }
+    while ((around[around.length - 1]?.end ?? Infinity) <= position) around.pop();
+    return around[around.length - 1]?.draft ?? null;
+  }
+
+  /** ¿Hay un `import` escrito dentro del nodo? En un tipo es lo único que interesa. */
+  holdsImport(): boolean {
+    if (this.nextImportWord < 0) return false;
+    const { startIndex } = this.cursor;
+    while (this.nextImportWord >= 0 && this.nextImportWord < startIndex) {
+      this.nextImportWord = this.source.indexOf("import", this.nextImportWord + 1);
+    }
+    return this.nextImportWord >= 0 && this.nextImportWord < this.cursor.endIndex;
+  }
+
+  /** Declara lo que haya en un patrón. */
+  declare(scope: Scope, pattern: SyntaxNode | null, flags: number = VALUE): void {
+    if (!pattern) return;
+    if (pattern.type === "identifier" || pattern.type === "type_identifier") {
+      declareName(scope, this.context.text(pattern), flags);
+      return;
+    }
+    for (const name of bindings(pattern)) declareName(scope, this.context.text(name), flags);
+  }
+
+  /** Una decisión más para la función que la contiene. */
+  decide(): void {
+    if (this.top.muted) return;
+    const callable = this.ownerAt(this.cursor.startIndex)?.callable;
+    if (callable) callable.complexity += 1;
+  }
+
+  callee(written: SyntaxNode): Callee | null {
+    const { self, otherThis } = this.top;
+    return calleeOf(this.source, written, { this: self && !otherThis, super: self });
+  }
+
+  use(kind: RawReference["kind"], written: SyntaxNode | null, role: Use["role"] = VALUE): void {
+    if (!written || this.top.inType) return;
+    const callee = this.callee(written);
+    if (!callee) return;
+    const { name, receiver, root, node } = callee;
+    if (receiver.kind === "expression" && isBuiltinMethod(name)) return;
+    const owner = this.ownerAt(this.cursor.startIndex);
+    const { startIndex: start, endIndex: end } = node;
+    this.scopes.use({ kind, role, name, receiver, root, owner, start, end });
+  }
+
+  addImport(kind: RawImport["kind"], clause: ImportClause, node: SyntaxNode): void {
+    const nested = this.top.scope.container === null;
+    this.imports.push({ ...clause, kind, start: node.startIndex, end: node.endIndex, nested });
+  }
+}
+
+type Use = Parameters<ScopeLog["use"]>[0];
+
+/** Un tipo solo se mira si dentro hay un `import("…")`. */
+const type: Handler = (walk) => {
+  if (!walk.holdsImport()) return false;
+  walk.enter("other").inType = true;
+  return true;
+};
+
+const decision: Handler = (walk) => {
+  walk.decide();
+  return true;
+};
+
+/** El `this` de una flecha es el de fuera; el de un método, el de su clase. */
+function enterFunction(walk: Walk, node: SyntaxNode, self: boolean): Frame {
+  const frame = walk.enterScope("function");
+  const owner = walk.context.owners.get(node.id);
+  frame.hoist = frame.scope;
+  frame.fn = owner?.callable ? owner : null;
+  frame.caught = false;
+  frame.self = self;
+  if (node.type !== "arrow_function") frame.otherThis = false;
+  return frame;
+}
+
+const functionDeclaration: Handler = (walk) => {
+  const node = walk.cursor.currentNode;
+  walk.declare(walk.top.scope, node.childForFieldName("name"));
+  enterFunction(walk, node, false);
+  return true;
+};
+
+/**
+ * ¿El nombre escrito es el del símbolo? Con código roto, una declaración llega como expresión. En
+ * `const f = function g() {}`, en cambio, `g` solo existe dentro.
+ */
+const namesSymbol = (walk: Walk, node: SyntaxNode, name: SyntaxNode) =>
+  walk.context.owners.get(node.id)?.nameSpan.startOffset === name.startIndex;
+
+const functionExpression: Handler = (walk) => {
+  const node = walk.cursor.currentNode;
+  const name = node.childForFieldName("name");
+  const outside = name && namesSymbol(walk, node, name) ? walk.top.scope : null;
+  const { scope } = enterFunction(walk, node, false);
+  walk.declare(outside ?? scope, name);
+  return true;
+};
+
+const arrow: Handler = (walk) => {
+  const node = walk.cursor.currentNode;
+  const { scope } = enterFunction(walk, node, walk.top.self);
+  walk.declare(scope, node.childForFieldName("parameter"));
+  return true;
+};
+
+const method: Handler = (walk) => {
+  const { kind, self } = walk.top;
+  enterFunction(walk, walk.cursor.currentNode, kind === "class-body" && self);
+  return true;
+};
+
+const signature: Handler = (walk) => {
+  const { cursor, top } = walk;
+  if (cursor.nodeType === "function_signature") {
+    walk.declare(top.scope, cursor.currentNode.childForFieldName("name"));
+  }
+  walk.enterScope("other").muted = true;
+  return true;
+};
+
+const parameters: Handler = (walk) => {
+  const { scope } = walk.top;
+  for (const parameter of namedChildren(walk.cursor.currentNode)) {
+    const { type } = parameter;
+    if (type === "required_parameter" || type === "optional_parameter") {
+      const pattern = parameter.childForFieldName("pattern");
+      if (pattern?.type === "this") walk.top.otherThis = true;
+      else walk.declare(scope, pattern);
+    } else walk.declare(scope, parameter);
+  }
+  return true;
+};
+
+const block: Handler = (walk) => {
+  const { context, cursor, top } = walk;
+  const { namespaceBodies, owners } = context;
+  let container: Container | null = null;
+  if (namespaceBodies.size > 0) {
+    const { id } = cursor.currentNode;
+    const draft = owners.get(id) ?? null;
+    if (namespaceBodies.has(id)) container = { draft, lost: draft === null };
+  }
+  const frame = walk.enterScope("other", container);
+  // Un `var` del cuerpo no tapa nada en los parámetros.
+  if (container || top.kind === "function") frame.hoist = frame.scope;
+  if (walk.nextCaught) frame.caught = true;
+  walk.nextCaught = false;
+  return true;
+};
+
+const scoped: Handler = (walk) => {
+  walk.enterScope("other");
+  return true;
+};
+
+const staticBlock: Handler = (walk) => {
+  const frame = walk.enterScope("function");
+  frame.hoist = frame.scope;
+  frame.fn = null;
+  frame.caught = false;
+  return true;
+};
+
+const classNode: Handler = (walk) => {
+  const node = walk.cursor.currentNode;
+  const name = node.childForFieldName("name");
+  const isLocal = node.type === "class" && name && !namesSymbol(walk, node, name);
+  const outside = walk.top.scope;
+  const frame = isLocal ? walk.enterScope("class") : walk.enter("class");
+  walk.declare(isLocal ? frame.scope : outside, name, VALUE | TYPE);
+  frame.owner = walk.context.owners.get(node.id) ?? null;
+  return true;
+};
+
+const classBody: Handler = (walk) => {
+  const { kind, owner } = walk.top;
+  const frame = walk.enter("class-body");
+  frame.inside = kind === "class" ? owner : null;
+  frame.self = frame.inside !== null;
+  frame.otherThis = false;
+  return true;
+};
+
+/** `extends` o `implements`. */
+function inherit(walk: Walk, kind: "extends" | "implements", value: SyntaxNode | null): void {
+  const { inside } = walk.top;
+  // Lo que hereda una clase local de un bloque `static` no lo hereda la clase que lo contiene.
+  if (inside && walk.ownerAt(walk.cursor.startIndex) === inside) return;
+  const isType = kind === "implements" || walk.cursor.nodeType === "extends_type_clause";
+  walk.use(kind, value, isType ? TYPE : VALUE);
+}
+
+/** En JavaScript la clase de la que se hereda va suelta; en TypeScript, en otro nodo. */
+const heritage: Handler = (walk) => {
+  const value = namedChildren(walk.cursor.currentNode)[0];
+  if (value && !value.type.endsWith("_clause")) inherit(walk, "extends", value);
+  return true;
+};
+
+const extendsClause: Handler = (walk) => {
+  inherit(walk, "extends", walk.cursor.currentNode.childForFieldName("value"));
+  return true;
+};
+
+const typeList =
+  (kind: "extends" | "implements"): Handler =>
+  (walk) => {
+    for (const item of namedChildren(walk.cursor.currentNode)) inherit(walk, kind, item);
+    return type(walk);
+  };
+
+const typeDeclaration: Handler = (walk) => {
+  walk.declare(walk.top.scope, walk.cursor.currentNode.childForFieldName("name"), TYPE);
+  return walk.cursor.nodeType === "type_alias_declaration" ? type(walk) : true;
+};
+
+const enumDeclaration: Handler = (walk) => {
+  walk.declare(walk.top.scope, walk.cursor.currentNode.childForFieldName("name"), VALUE | TYPE);
+  return true;
+};
+
+const moduleDeclaration: Handler = (walk) => {
+  const name = walk.cursor.currentNode.childForFieldName("name");
+  // De `namespace A.B` se ve `A`.
+  const [first = ""] = name && name.type !== "string" ? walk.context.text(name).split(".", 1) : [];
+  if (first !== "") declareName(walk.top.scope, first.trimEnd(), VALUE | TYPE);
+  return true;
+};
+
+const variables: Handler = (walk) => {
+  const { context, cursor, hasRequire, top } = walk;
+  const node = cursor.currentNode;
+  const scope = node.type === "variable_declaration" ? top.hoist : top.scope;
+  for (const declarator of namedChildren(node)) {
+    if (declarator.type !== "variable_declarator") continue;
+    const name = declarator.childForFieldName("name");
+    if (!name) continue;
+    walk.declare(scope, name);
+    if (!hasRequire) continue;
+    const call = requireCall(context.source, declarator.childForFieldName("value"));
+    if (!call) continue;
+    const names = requireNames(context.source, name);
+    walk.required.set(call.node.id, names);
+    if (!top.scope.container) continue;
+    for (const { local } of names) declareName(scope, local, VALUE | IMPORTED);
+  }
+  return true;
+};
+
+/** `using a = …`, que la gramática de TypeScript lee como una asignación. */
+const using: Handler = (walk) => {
+  const { cursor, source, top } = walk;
+  if (cursor.gotoNextSibling()) {
+    if (cursor.nodeType === "identifier") {
+      declareName(top.scope, source.slice(cursor.startIndex, cursor.endIndex), VALUE);
+    }
+  }
+  return false;
+};
+
+const forIn: Handler = (walk) => {
+  const node = walk.cursor.currentNode;
+  walk.decide();
+  const frame = walk.enterScope("other");
+  const kind = node.childForFieldName("kind");
+  if (kind)
+    walk.declare(kind.type === "var" ? frame.hoist : frame.scope, node.childForFieldName("left"));
+  return true;
+};
+
+const forLoop: Handler = (walk) => {
+  walk.decide();
+  walk.enterScope("other");
+  return true;
+};
+
+const catchClause: Handler = (walk) => {
+  walk.decide();
+  const { scope } = walk.enterScope("other");
+  walk.declare(scope, walk.cursor.currentNode.childForFieldName("parameter"));
+  return true;
+};
+
+const tryStatement: Handler = (walk) => {
+  walk.nextCaught = walk.cursor.currentNode.childForFieldName("handler") !== null;
+  return true;
+};
+
+const throwStatement: Handler = (walk) => {
+  const { context, cursor, top } = walk;
+  const throws = top.fn?.callable?.throws;
+  if (!throws || top.caught || throws.length >= MAX_THROWS) return true;
+  const node = cursor.currentNode;
+  const [written] = namedChildren(node);
+  const value = written && unwrap(written);
+  const thrown = value?.type === "new_expression" ? value.childForFieldName("constructor") : null;
+  const callee = thrown && walk.callee(thrown);
+  let type: string | null = null;
+  if (callee?.receiver.kind === "none") type = callee.name;
+  else if (callee?.receiver.kind === "name") type = `${callee.receiver.name}.${callee.name}`;
+  throws.push({ type, span: context.spanOf(node) });
+  return true;
+};
+
+const call: Handler = (walk) => {
+  const { source, top } = walk;
+  const node = walk.cursor.currentNode;
+  const callee = node.childForFieldName("function");
+  if (!callee) return true;
+  if (callee.type === "import") {
+    const specifier = callPath(source, node, false);
+    if (specifier === null) return true;
+    // `import("…").X` en un tipo no carga nada.
+    const { inType } = top;
+    walk.addImport(inType ? "static" : "dynamic", { specifier, typeOnly: inType, names: [] }, node);
+  } else if (callee.type === "super") {
+    if (!top.self) return true;
+    const { startIndex: start, endIndex: end } = callee;
+    const owner = walk.ownerAt(node.startIndex);
+    const receiver = { kind: "super" } as const;
+    const target = { name: "constructor", receiver, root: null };
+    walk.scopes.use({ kind: "calls", role: VALUE, ...target, owner, start, end });
+  } else {
+    const isRequire = walk.hasRequire && walk.context.text(callee) === "require";
+    const specifier = isRequire ? callPath(source, node, true) : null;
+    if (specifier === null) walk.use("calls", callee);
+    else {
+      const names = walk.required.get(node.id) ?? [];
+      walk.addImport("static", { specifier, typeOnly: false, names }, node);
+    }
+  }
+  return true;
+};
+
+const instantiation: Handler = (walk) => {
+  walk.use("instantiates", walk.cursor.currentNode.childForFieldName("constructor"));
+  return true;
+};
+
+const decorator: Handler = (walk) => {
+  const [written] = namedChildren(walk.cursor.currentNode);
+  // `@f()` ya es una llamada.
+  if (written && unwrap(written).type !== "call_expression") walk.use("calls", written);
+  walk.enter("other").muted = true;
+  return true;
+};
+
+const element: Handler = (walk) => {
+  const name = walk.cursor.currentNode.childForFieldName("name");
+  // En minúscula es una etiqueta HTML.
+  if (name && !(name.type === "identifier" && /^[a-z]|-/.test(walk.context.text(name)))) {
+    walk.use("calls", name);
+  }
+  return true;
+};
+
+const importStatement: Handler = (walk) => {
+  const node = walk.cursor.currentNode;
+  const clause = importClause(walk.source, node);
+  if (!clause) return false;
+  // Un `import` es del módulo aunque el código roto lo deje dentro de una función.
+  const { container } = walk.top.scope;
+  const scope = container ? walk.top.scope : walk.moduleScope;
+  for (const { local } of clause.names) declareName(scope, local, VALUE | TYPE | IMPORTED);
+  walk.addImport("static", clause, node);
+  (walk.imports[walk.imports.length - 1] as FoundImport).nested = false;
+  return false;
+};
+
+const exportStatement: Handler = (walk) => {
+  const node = walk.cursor.currentNode;
+  const clause = reexportClause(walk.source, node);
+  if (!clause) return true;
+  walk.addImport("reexport", clause, node);
+  return false;
+};
+
+const importAlias: Handler = (walk) => {
+  walk.declare(walk.top.scope, namedChildren(walk.cursor.currentNode)[0] ?? null, VALUE | TYPE);
+  return false;
+};
+
+const frameOf =
+  (kind: FrameKind): Handler =>
+  (walk) => {
+    walk.enter(kind);
+    return true;
+  };
+
+const skip: Handler = () => false;
+
+const HANDLERS = new Map<string, Handler>([
+  // Los tipos y lo que no lleva nada dentro.
+  ...[
+    ["string", "number", "regex", "comment", "identifier", "property_identifier", "this", "super"],
+    ["private_property_identifier", "type_identifier", "shorthand_property_identifier"],
+    ["shorthand_property_identifier_pattern", "statement_identifier", "predefined_type", "import"],
+    ["string_fragment", "escape_sequence", "jsx_text", "html_character_reference", "true", "false"],
+    ["null", "undefined", "empty_statement", "meta_property", "accessibility_modifier"],
+    ["export_clause", "jsx_closing_element", "hash_bang_line", "override_modifier"],
+  ].flatMap((names) => names.map((name): [string, Handler] => [name, skip])),
+  ...[
+    ["type_annotation", "type_arguments", "type_parameters", "asserts_annotation"],
+    ["type_predicate_annotation", "interface_body", "object_type", "union_type", "generic_type"],
+    ["intersection_type", "function_type", "constructor_type", "array_type", "tuple_type"],
+    ["conditional_type", "lookup_type", "index_type_query", "readonly_type", "literal_type"],
+    ["type_query", "parenthesized_type", "template_literal_type", "index_signature"],
+  ].flatMap((names) => names.map((name): [string, Handler] => [name, type])),
+
+  ["function_declaration", functionDeclaration],
+  ["generator_function_declaration", functionDeclaration],
+  ["function_expression", functionExpression],
+  ["generator_function", functionExpression],
+  ["arrow_function", arrow],
+  ["method_definition", method],
+  ["function_signature", signature],
+  ["method_signature", signature],
+  ["abstract_method_signature", signature],
+  ["formal_parameters", parameters],
+  ["object", frameOf("object")],
+
+  ["class_declaration", classNode],
+  ["abstract_class_declaration", classNode],
+  ["class", classNode],
+  ["class_body", classBody],
+  ["class_static_block", staticBlock],
+  ["class_heritage", heritage],
+  ["extends_clause", extendsClause],
+  ["implements_clause", typeList("implements")],
+  ["extends_type_clause", typeList("extends")],
+  ["interface_declaration", typeDeclaration],
+  ["type_alias_declaration", typeDeclaration],
+  ["enum_declaration", enumDeclaration],
+  ["internal_module", moduleDeclaration],
+  ["module", moduleDeclaration],
+
+  ["statement_block", block],
+  ["switch_body", scoped],
+  ["lexical_declaration", variables],
+  ["using_declaration", variables],
+  ["variable_declaration", variables],
+
+  ["if_statement", decision],
+  ["ternary_expression", decision],
+  ["while_statement", decision],
+  ["do_statement", decision],
+  ["switch_case", decision],
+  ["for_statement", forLoop],
+  ["for_in_statement", forIn],
+  ["catch_clause", catchClause],
+  ["try_statement", tryStatement],
+  ["throw_statement", throwStatement],
+
+  ["call_expression", call],
+  ["new_expression", instantiation],
+  ["decorator", decorator],
+  ["jsx_opening_element", element],
+  ["jsx_self_closing_element", element],
+  ["as_expression", frameOf("as")],
+  ["satisfies_expression", frameOf("as")],
+
+  ["import_statement", importStatement],
+  ["export_statement", exportStatement],
+  ["import_alias", importAlias],
+]);
+
+/** Lo que va detrás de `as` es un tipo. */
+const typeFollows: Handler = (walk) => {
+  if (walk.top.kind === "as") walk.top.inType = true;
+  return false;
+};
+const operator: Handler = (walk) => {
+  walk.decide();
+  return false;
+};
+
+/** Palabras y signos sueltos. */
+const TOKENS = new Map<string, Handler>([
+  ["as", typeFollows],
+  ["satisfies", typeFollows],
+  ["using", using],
+  ...["&&", "||", "??", "&&=", "||=", "??="].map((name): [string, Handler] => [name, operator]),
+]);
+
+const enter: Handler = () => true;
+
+/** Por el número de cada tipo de nodo: comparar textos en millones de nodos se nota. */
+const tables = new WeakMap<object, Handler[]>();
+
+function handlersOf({ language }: SyntaxTree): Handler[] {
+  let table = tables.get(language);
+  if (!table) {
+    table = language.types.map((name, id) =>
+      language.nodeTypeIsNamed(id) ? (HANDLERS.get(name) ?? enter) : (TOKENS.get(name) ?? skip),
+    );
+    tables.set(language, table);
+  }
+  return table;
+}
+
+/** Suma a cada función su complejidad y lo que lanza, y devuelve el resto por resolver. */
+export function readUsage(context: Context, tree: SyntaxTree, signal: CancelSignal): Usage {
+  const walk = new Walk(context, tree);
+  const { cursor, scopes, imports } = walk;
+  const handlers = handlersOf(tree);
+  try {
+    for (let count = 1; ; count += 1) {
+      if (count % CHECK_EVERY === 0 && signal.aborted) break;
+      // Un `ERROR` no está en la tabla: se mira dentro.
+      const handler = handlers[cursor.nodeTypeId] ?? enter;
+      if (handler(walk) && cursor.gotoFirstChild()) {
+        walk.depth += 1;
+        continue;
+      }
+      walk.leave();
+      let done = false;
+      while (!cursor.gotoNextSibling()) {
+        done = !cursor.gotoParent();
+        if (done) break;
+        walk.depth -= 1;
+        walk.leave();
+      }
+      if (done) break;
+    }
+  } finally {
+    cursor.delete();
+  }
+  return { scopes, moduleScope: walk.moduleScope, imports };
+}

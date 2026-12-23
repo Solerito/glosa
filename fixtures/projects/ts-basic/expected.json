@@ -143,7 +143,7 @@
           ],
           "returnType": null,
           "throws": [],
-          "complexity": 1,
+          "complexity": 2,
           "lineCount": 15
         },
         "valueType": null,
@@ -167,7 +167,22 @@
         "hashText": "export function CartView({ items, onRemove }: CartViewProps) {\n  if (items.length === 0) return <p>El carrito está vacío.</p>;\n  return (\n    <ul className=\"cart\">\n      {items.map((item) => (\n        <li key={item.name}>\n          {item.name}: {item.price.toFixed(2)} €\n          <button type=\"button\" onClick={() => onRemove(item.name)}>\n            Quitar\n          </button>\n        </li>\n      ))}\n    </ul>\n  );\n}"
       }
     ],
-    "imports": [],
+    "imports": [
+      {
+        "specifier": "./cart",
+        "kind": "static",
+        "typeOnly": true,
+        "names": [{ "imported": "Item", "local": "Item" }],
+        "span": {
+          "startLine": 1,
+          "startColumn": 0,
+          "endLine": 1,
+          "endColumn": 35,
+          "startOffset": 0,
+          "endOffset": 35
+        }
+      }
+    ],
     "references": [],
     "endpoints": [],
     "mounts": [],
@@ -484,7 +499,7 @@
           "parameters": [],
           "returnType": { "text": "number" },
           "throws": [],
-          "complexity": 1,
+          "complexity": 2,
           "lineCount": 3
         },
         "valueType": null,
@@ -1663,7 +1678,7 @@
           ],
           "returnType": { "text": "Item | null" },
           "throws": [],
-          "complexity": 1,
+          "complexity": 2,
           "lineCount": 3
         },
         "valueType": null,
@@ -2232,8 +2247,129 @@
         "hashText": "catalog?: Catalog"
       }
     ],
-    "imports": [],
-    "references": [],
+    "imports": [
+      {
+        "specifier": "./cart",
+        "kind": "static",
+        "typeOnly": true,
+        "names": [{ "imported": "Item", "local": "Item" }],
+        "span": {
+          "startLine": 5,
+          "startColumn": 0,
+          "endLine": 5,
+          "endColumn": 35,
+          "startOffset": 53,
+          "endOffset": 88
+        }
+      }
+    ],
+    "references": [
+      {
+        "kind": "instantiates",
+        "from": "s:catalog.ts#Repository.%23cache~0",
+        "name": "Map",
+        "span": {
+          "startLine": 32,
+          "startColumn": 15,
+          "endLine": 32,
+          "endColumn": 18,
+          "startOffset": 648,
+          "endOffset": 651
+        },
+        "receiver": { "kind": "none" },
+        "builtinName": false
+      },
+      {
+        "kind": "calls",
+        "from": "s:catalog.ts#Catalog~0",
+        "name": "sealed",
+        "span": {
+          "startLine": 51,
+          "startColumn": 1,
+          "endLine": 51,
+          "endColumn": 7,
+          "startOffset": 955,
+          "endOffset": 961
+        },
+        "receiver": { "kind": "none" },
+        "builtinName": false
+      },
+      {
+        "kind": "extends",
+        "from": "s:catalog.ts#Catalog~0",
+        "name": "Repository",
+        "span": {
+          "startLine": 52,
+          "startColumn": 29,
+          "endLine": 52,
+          "endColumn": 39,
+          "startOffset": 991,
+          "endOffset": 1001
+        },
+        "receiver": { "kind": "none" },
+        "builtinName": false
+      },
+      {
+        "kind": "implements",
+        "from": "s:catalog.ts#Catalog~0",
+        "name": "Searchable",
+        "span": {
+          "startLine": 52,
+          "startColumn": 57,
+          "endLine": 52,
+          "endColumn": 67,
+          "startOffset": 1019,
+          "endOffset": 1029
+        },
+        "receiver": { "kind": "none" },
+        "builtinName": false
+      },
+      {
+        "kind": "calls",
+        "from": "s:catalog.ts#Catalog.key~0",
+        "name": "Log",
+        "span": {
+          "startLine": 53,
+          "startColumn": 3,
+          "endLine": 53,
+          "endColumn": 6,
+          "startOffset": 1035,
+          "endOffset": 1038
+        },
+        "receiver": { "kind": "none" },
+        "builtinName": false
+      },
+      {
+        "kind": "calls",
+        "from": "s:catalog.ts#first~0",
+        "name": "split",
+        "span": {
+          "startLine": 73,
+          "startColumn": 39,
+          "endLine": 73,
+          "endColumn": 44,
+          "startOffset": 1529,
+          "endOffset": 1534
+        },
+        "receiver": { "kind": "none" },
+        "builtinName": true
+      },
+      {
+        "kind": "calls",
+        "from": "s:catalog.ts#Memo~0",
+        "name": "memo",
+        "span": {
+          "startLine": 74,
+          "startColumn": 20,
+          "endLine": 74,
+          "endColumn": 24,
+          "startOffset": 1558,
+          "endOffset": 1562
+        },
+        "receiver": { "kind": "none" },
+        "builtinName": false
+      }
+    ],
     "endpoints": [],
     "mounts": [],
     "diagnostics": []
@@ -2303,8 +2439,154 @@
         "hashText": "export default function () {\n  return new Cart();\n}"
       }
     ],
-    "imports": [],
-    "references": [],
+    "imports": [
+      {
+        "specifier": "./cart",
+        "kind": "static",
+        "typeOnly": false,
+        "names": [{ "imported": "Cart", "local": "Cart" }],
+        "span": {
+          "startLine": 1,
+          "startColumn": 0,
+          "endLine": 1,
+          "endColumn": 30,
+          "startOffset": 0,
+          "endOffset": 30
+        }
+      },
+      {
+        "specifier": "./CartView",
+        "kind": "static",
+        "typeOnly": false,
+        "names": [{ "imported": "*", "local": "views" }],
+        "span": {
+          "startLine": 2,
+          "startColumn": 0,
+          "endLine": 2,
+          "endColumn": 36,
+          "startOffset": 31,
+          "endOffset": 67
+        }
+      },
+      {
+        "specifier": "./catalog",
+        "kind": "static",
+        "typeOnly": false,
+        "names": [{ "imported": "createFilter", "local": "createFilter" }],
+        "span": {
+          "startLine": 3,
+          "startColumn": 0,
+          "endLine": 3,
+          "endColumn": 41,
+          "startOffset": 68,
+          "endOffset": 109
+        }
+      },
+      {
+        "specifier": "./cart",
+        "kind": "reexport",
+        "typeOnly": false,
+        "names": [{ "imported": "Cart", "local": "Cart" }],
+        "span": {
+          "startLine": 5,
+          "startColumn": 9,
+          "endLine": 5,
+          "endColumn": 13,
+          "startOffset": 120,
+          "endOffset": 124
+        }
+      },
+      {
+        "specifier": "./CartView",
+        "kind": "reexport",
+        "typeOnly": false,
+        "names": [{ "imported": "*", "local": "views" }],
+        "span": {
+          "startLine": 5,
+          "startColumn": 15,
+          "endLine": 5,
+          "endColumn": 20,
+          "startOffset": 126,
+          "endOffset": 131
+        }
+      },
+      {
+        "specifier": "./catalog",
+        "kind": "reexport",
+        "typeOnly": false,
+        "names": [{ "imported": "createFilter", "local": "filter" }],
+        "span": {
+          "startLine": 6,
+          "startColumn": 9,
+          "endLine": 6,
+          "endColumn": 31,
+          "startOffset": 144,
+          "endOffset": 166
+        }
+      },
+      {
+        "specifier": "./catalog",
+        "kind": "reexport",
+        "typeOnly": false,
+        "names": [
+          { "imported": "Catalog", "local": "Catalog" },
+          { "imported": "Status", "local": "CatalogStatus" }
+        ],
+        "span": {
+          "startLine": 7,
+          "startColumn": 0,
+          "endLine": 7,
+          "endColumn": 61,
+          "startOffset": 170,
+          "endOffset": 231
+        }
+      },
+      {
+        "specifier": "./cart",
+        "kind": "reexport",
+        "typeOnly": false,
+        "names": [{ "imported": "*", "local": "*" }],
+        "span": {
+          "startLine": 8,
+          "startColumn": 0,
+          "endLine": 8,
+          "endColumn": 23,
+          "startOffset": 232,
+          "endOffset": 255
+        }
+      },
+      {
+        "specifier": "./catalog",
+        "kind": "reexport",
+        "typeOnly": false,
+        "names": [{ "imported": "*", "local": "catalog" }],
+        "span": {
+          "startLine": 9,
+          "startColumn": 0,
+          "endLine": 9,
+          "endColumn": 37,
+          "startOffset": 256,
+          "endOffset": 293
+        }
+      }
+    ],
+    "references": [
+      {
+        "kind": "instantiates",
+        "from": "s:index.ts#default~0",
+        "name": "Cart",
+        "span": {
+          "startLine": 11,
+          "startColumn": 13,
+          "endLine": 11,
+          "endColumn": 17,
+          "startOffset": 336,
+          "endOffset": 340
+        },
+        "receiver": { "kind": "none" },
+        "builtinName": false
+      }
+    ],
     "endpoints": [],
     "mounts": [],
     "diagnostics": []

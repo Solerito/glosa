@@ -55,3 +55,26 @@ export const kinds = (result: FileExtraction) =>
 
 export const textAt = (source: string, span: { startOffset: number; endOffset: number }) =>
   source.slice(span.startOffset, span.endOffset);
+
+/** Un import en una línea: `static ./x a>b type`. */
+export const importLines = (result: FileExtraction) =>
+  result.imports.map(({ kind, specifier, names, typeOnly }) =>
+    [
+      kind,
+      specifier,
+      ...names.map(({ imported, local }) => `${imported}>${local}`),
+      ...(typeOnly ? ["type"] : []),
+    ].join(" "),
+  );
+
+const RECEIVERS = { none: "", self: "this.", super: "super.", expression: "?." };
+
+/** Una referencia en una línea: `A.m calls this.f`. El módulo es `-` y una expresión, `?`. */
+export const referenceLines = (result: FileExtraction) => {
+  const owners = new Map(result.symbols.map((symbol) => [symbol.id, symbol.qualifiedName]));
+  owners.set(result.module.id, "-");
+  return result.references.map(({ from, kind, name, receiver }) => {
+    const before = receiver.kind === "name" ? `${receiver.name}.` : RECEIVERS[receiver.kind];
+    return `${owners.get(from) ?? `¿${from}?`} ${kind} ${before}${name}`;
+  });
+};

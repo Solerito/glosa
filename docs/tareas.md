@@ -2,7 +2,7 @@
 
 El detalle de cada tarea (archivos, dependencias, criterios y verificación) está en la sección 10 de `PLAN.md`.
 
-**Siguiente: 1.4**; después, la 1.7, que ya tiene maqueta y especificación aprobadas. Desde la 1.1, primero la especificación aprobada por Unai.
+**Siguiente: 1.7**, que ya tiene maqueta y especificación aprobadas; después, la 1.5. Desde la 1.1, primero la especificación aprobada por Unai.
 
 Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `implementador-web`.
 
@@ -19,7 +19,7 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
 - **1.1** Modelo y contratos (M). Depende de: 0.5. Estado: `hecha`
 - **1.2** Entrada e inventario (M). Depende de: 1.1. Estado: `hecha`
 - **1.3** Adaptador TypeScript: símbolos (M). Depende de: 1.1. Estado: `hecha`
-- **1.4** Enlazador y relaciones (M). Depende de: 1.3. Estado: `pendiente`
+- **1.4** Enlazador y relaciones (M). Depende de: 1.3. Estado: `hecha`
 - **1.5** Endpoints, cobertura y secretos (M). Depende de: 1.4. Estado: `pendiente`
 - **1.6** Referencia y Markdown (M). Depende de: 1.5. Estado: `pendiente`
 - **1.7** Sistema visual (W). Depende de: 0.3. Estado: `pendiente`
@@ -227,3 +227,33 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
   - 1.5: tapar secretos en firmas, decoradores, `valueType` y valores por defecto.
   - 1.6: `@fileoverview Texto` deja vacío el resumen del módulo y el texto queda en `tags`; decidir qué se enseña.
   - 1.8: `limit-reached` con `params.limit` `symbols` y `depth` necesita texto.
+
+### 1.4 Enlazador y relaciones (2026-12-23)
+- Rama: `tarea/1.4-enlazador-y-relaciones`.
+- Especificación: `docs/specs/1.4-enlazador-y-relaciones.md`. No se paró a aprobarla porque Unai pidió hacer la tarea directamente; la revisa en el pull request.
+- Hecho: `linkProject` en `packages/engine/src/linking`; en el adaptador, imports, llamadas, herencia, complejidad, errores y `resolveImport`; `fixtures/projects/ts-workspace`. Detalle en `docs/arquitectura.md`.
+- Comprobado: 1.625 pruebas en el motor (antes 1.135) y 61 en web. Con StepScope, Navaja, finance-web y este repositorio no sale ningún import no encontrado que sea falso; los únicos tres son de `fixtures/`, a propósito. En Node, en el portátil, con 1.000 archivos y 8,6 MB: 9,8 s de análisis y extracción, de los que 4,9 s son extraer, y 0,3 s enlazar. La extracción de la 1.3 (2,6 s) se midió con otro corpus: no se comparan. `pnpm verify` en verde en Windows, con 142 E2E pasados y 11 saltados. CI de GitHub: pendiente.
+- Hallazgos corregidos, en dos rondas:
+  - Grave: un paquete propio con `dist` en la carpeta subida quedaba desconectado sin aviso.
+  - Grave: un destino de salida inexistente acababa en `src/index.ts`.
+  - Grave: `ITEMS.map()`, con `ITEMS` importado, enlazaba con cualquier método `map` del proyecto.
+  - Grave: configuraciones hostiles de 1 MB colgaban el enlazado o llenaban la memoria.
+  - Medio: avisos falsos de import no encontrado al agotarse los pasos.
+  - Medio: `handlerId` se rellenaba con una suposición.
+  - Medio: avisos sin tope.
+  - Medio: `add` de `Set` se tomaba por un método del proyecto.
+  - Medio: `@nestjs/common` se daba por no encontrado con un alias `@*`.
+  - Medio: un `lib/` escrito a mano se cambiaba por el archivo de `src` que se llamaba igual.
+  - Medio: con rutas muy hondas, el tope de pasos tardaba minutos en llegar.
+- Límites conocidos: los del final de la especificación.
+- Pendiente:
+  - 1.5: el enlazador no sabe si el nombre de un `handler`, un `router` o un `child` es de una variable local; el adaptador tiene que preguntárselo a sus ámbitos (`ScopeLog`) antes de entregarlo.
+  - 1.5: poner tope a los endpoints por archivo. `handlerId` solo se rellena si es `exact`. Aplicar los montajes.
+  - 1.6: `analyzeProject` pasa a `linkProject` todas las rutas del inventario, también las saltadas, y el texto de manifiestos y configuración.
+  - 1.8: `limit-reached` con `params.limit` `references`, `relations`, `unresolved-imports`, `link-steps` y `call-targets` necesita texto. También `unresolved-import`.
+  - 1.10: las llamadas `inferred` y `ambiguous` son las «posibles».
+  - 3.2 y 3.4: el enlazador no cubre lo propio de Python y C#, así que el criterio de `PLAN.md` «no toca nada fuera de su adaptador» no se podrá cumplir tal cual. Decidirlo con Unai al especificar la 3.2. Falta:
+    - Un namespace repartido en varios archivos (hoy sale `ambiguous` y son todos).
+    - `from x import *` y `using` como origen de nombres sueltos.
+    - `static` accesible desde `self` o sin receptor.
+    - Que un método buscado por nombre no salte de un lenguaje a otro.

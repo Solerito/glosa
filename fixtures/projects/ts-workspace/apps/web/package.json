@@ -1,0 +1,4 @@
+{
+  "name": "@shop/web",
+  "dependencies": { "@shop/core": "workspace:*", "@shop/ui": "workspace:*", "react": "19.0.0" }
+}

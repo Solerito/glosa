@@ -34,6 +34,11 @@ const FRAGMENTS = [
   "=",
   "module.exports = { f };",
   "exports.z = function () {};",
+  "class B extends A { constructor() { super(); this.m(); } m(f) { f(); a.b.c(); } }",
+  "const { r } = require('./r'), s = import('./s');",
+  "try { throw new E(); } catch (a) { a.f(); }",
+  "f(a => a && f(), new E);",
+  "module.exports = { r };",
 ];
 
 const program = fc
@@ -87,6 +92,16 @@ function checkInvariants(source: string, result: FileExtraction) {
     if (entry.symbolId !== null) expect(known.has(entry.symbolId)).toBe(true);
   }
   for (const id of result.module.symbolIds) expect(known.has(id)).toBe(true);
+  for (const { specifier, span } of result.imports) {
+    checkSpan(source, span);
+    expect(source).toContain(specifier);
+  }
+  for (const { from, name, span, receiver } of result.references) {
+    checkSpan(source, span);
+    expect(from === result.module.id || known.has(from)).toBe(true);
+    const written = source.slice(span.startOffset, span.endOffset);
+    expect(written).toBe(receiver.kind === "super" && written === "super" ? "super" : name);
+  }
 }
 
 describe("R2, R12, R19: propiedades sobre código sano y destrozado", () => {
