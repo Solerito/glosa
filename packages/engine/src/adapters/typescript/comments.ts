@@ -5,6 +5,8 @@ import { firstIndex, isSpace, type Range } from "./source";
 export interface Comment extends Range {
   /** `/** … *\/`, el único que documenta. */
   doc: boolean;
+  /** `// …`, el único que puede ir entre un `/** *\/` y lo que documenta. */
+  line: boolean;
 }
 
 /** Recorre solo las ramas donde hay un `//` o un `/*`: entrar en todas cuesta demasiado. */
@@ -29,7 +31,7 @@ export function collectComments(source: string, tree: SyntaxTree): Comment[] {
         if (cursor.nodeType === "comment") {
           const end = cursor.endIndex;
           const doc = source.startsWith("/**", start) && !source.startsWith("/**/", start);
-          comments.push({ start, end, doc });
+          comments.push({ start, end, doc, line: source.startsWith("//", start) });
         } else if (cursor.gotoFirstChild()) continue;
       }
       while (!cursor.gotoNextSibling()) {
@@ -49,6 +51,8 @@ export class Gaps {
   private readonly source: string;
   private readonly ends = new Map<Comment, number>();
   private readonly starts = new Map<Comment, number>();
+  /** El `/** *\/` al que llevan los `//` que acaban en cada uno. */
+  readonly docs = new Map<Comment, Comment | null>();
 
   constructor(source: string) {
     this.source = source;
@@ -77,14 +81,29 @@ export class Gaps {
   }
 }
 
-/** El `/** *\/` que precede a `position` con solo espacios en medio. */
+/** El `/** *\/` que precede a `position` con solo espacios y `//` en medio. */
 export function docBefore(
   gaps: Gaps,
   comments: readonly Comment[],
   position: number,
 ): Comment | null {
-  const comment = comments[firstIndex(comments, (item) => item.end > position) - 1];
-  return comment?.doc && gaps.after(comment) >= position ? comment : null;
+  let at = firstIndex(comments, (item) => item.end > position) - 1;
+  const last = comments[at];
+  if (!last || gaps.after(last) < position) return null;
+  // Se guarda: puede haber miles de `//` y preguntarlo miles de nombres de un patrón.
+  let found = gaps.docs.get(last);
+  if (found === undefined) {
+    let current = last;
+    while (current.line) {
+      const previous = comments[at - 1];
+      if (!previous || gaps.after(previous) < current.start) break;
+      current = previous;
+      at -= 1;
+    }
+    found = current.doc ? current : null;
+    gaps.docs.set(last, found);
+  }
+  return found;
 }
 
 /**

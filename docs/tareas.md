@@ -204,9 +204,9 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
 
 ### 1.3 Adaptador TypeScript: símbolos (2026-12-23)
 - Rama: `tarea/1.3-adaptador-typescript-simbolos`.
-- Especificación: `docs/specs/1.3-adaptador-typescript-simbolos.md`, aprobada por Unai. R16 y R23 cambiaron tras la revisión, también aprobados. Otras precisiones esperan su visto bueno en el pull request.
+- Especificación: `docs/specs/1.3-adaptador-typescript-simbolos.md`, aprobada por Unai. R16 y R23 cambiaron tras la revisión, también aprobados. También las precisiones que se añadieron en el pull request.
 - Hecho: `languageAdapters` (TypeScript y JavaScript) en `packages/engine/src/adapters`, `createSymbolIds`, `fixtures/broken`, `expected.json` en `ts-basic` y `js-basic` y `scripts/expected-fixtures.mjs`. Detalle en `docs/arquitectura.md`.
-- Comprobado, en local y en Windows: 1125 pruebas en el motor (antes 693) y 61 en web; 142 E2E pasados y 11 saltados. CI de GitHub: pendiente. En Node, en el portátil: 1.000 archivos y 10,1 MB, 6,7 s de análisis y 2,6 s de extracción.
+- Comprobado, en local y en Windows: 1135 pruebas en el motor (antes 693) y 61 en web; 142 E2E pasados y 11 saltados. CI de GitHub en verde en el pull request 9. En Node, en el portátil: 1.000 archivos y 10,1 MB, 6,7 s de análisis y 2,6 s de extracción.
 - Hallazgos corregidos, en una ronda y tres retoques de la sesión principal:
   - Grave: `declare` repetido desbordaba la pila con 24 KB.
   - Grave: el tope de salida contaba caracteres en vez de bytes.

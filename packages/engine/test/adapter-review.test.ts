@@ -61,6 +61,10 @@ describe("3. el coste crece como el archivo", () => {
       `/** x */${"\n".repeat(400_000)}${list(10_000, (i) => `const a${i}=1;`, "")}`,
     ],
     [
+      "un JSDoc, miles de `//` y un patrón con miles de nombres",
+      `/** x */\n${"//\n".repeat(200_000)}const {${names10k}} = x`,
+    ],
+    [
       "un patrón con miles de nombres y saltos dentro de su valor",
       `const {${names10k}} = f(/**/${"\n".repeat(700_000)}x)`,
     ],

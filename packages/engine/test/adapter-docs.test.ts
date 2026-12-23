@@ -25,13 +25,26 @@ describe("R16: qué comentario es de quién", () => {
     ["// d\nfunction f() {}", null],
     ["/* d */\nfunction f() {}", null],
     ["/**/\nfunction f() {}", null],
-    ["/** d */\n// l\nfunction f() {}", null],
+    ["/** d */\n// l\nfunction f() {}", "d"],
+    ["/** d */ // l\nfunction f() {}", "d"],
+    ["/** d */\r\n// l\r\n\r\n// m\r\nexport default function f() {}", "d"],
+    ["/** d */\n// l\n@a\nexport class f {}", "d"],
+    ["/** a */\n// l\n/** d */\n// m\nfunction f() {}", "d"],
+    ["/** d */\n// l\n/* b */\n// m\nfunction f() {}", null],
+    ["foo(); /** d */ // l\nfunction f() {}", null],
+    ["/** d */\nfoo(); // l\nfunction f() {}", null],
+    ["/** @typedef {A} B */\n// l\nfunction f() {}", null],
     ["/** d */\n/* b */\nfunction f() {}", null],
     ["/** d */\nfoo();\nfunction f() {}", null],
     ["@a({ /** d */ x: 1 }) class f {}", null],
   ])("%j", async (source, expected) => {
     const result = await extract(`const z = 1;\n${source}`);
     expect(result.symbols[1]?.doc?.summary ?? null).toBe(expected);
+  });
+
+  it("con un `//` en medio, también los miembros", async () => {
+    const source = "class A {\n  /** a */\n  // l\n  a = 1; // m\n  b = 2;\n}";
+    expect(await summaries(source)).toEqual({ A: null, "A.a": "a", "A.b": null });
   });
 
   it("un `/**` dentro de una cadena, plantilla o expresión regular no es un comentario", async () => {
