@@ -25,13 +25,13 @@ async function analyze(page: Page, run = 1) {
 }
 
 const projects = [
-  { name: "ts-basic", grammars: ["typescript", "tsx"], files: 2 },
-  { name: "js-basic", grammars: ["javascript"], files: 1 },
-  { name: "py-basic", grammars: ["python"], files: 1 },
-  { name: "cs-basic", grammars: ["csharp"], files: 1 },
+  { name: "ts-basic", grammars: ["typescript", "tsx"], files: 5, unsupported: 1 },
+  { name: "js-basic", grammars: ["javascript"], files: 4, unsupported: 1 },
+  { name: "py-basic", grammars: ["python"], files: 1, unsupported: 0 },
+  { name: "cs-basic", grammars: ["csharp"], files: 1, unsupported: 0 },
 ];
 
-for (const { name, grammars, files } of projects) {
+for (const { name, grammars, files, unsupported } of projects) {
   test(`analyzes ${name} under the policy`, async ({ page, watch, baseURL }) => {
     await open(page);
     await page.getByTestId("folder").setInputFiles(fixture(name));
@@ -40,7 +40,8 @@ for (const { name, grammars, files } of projects) {
 
     expect(report.status).toBe("done");
     expect(report.analyzed).toBe(files);
-    expect(report.skipped).toEqual({});
+    // Los `expected.json` del motor están en la misma carpeta y no son código.
+    expect(report.skipped).toEqual(unsupported ? { unsupported } : {});
     expect(report.filesWithErrors).toBe(0);
     expect(report.restarts).toBe(0);
     expect(report.nodes).toBeGreaterThan(20);
@@ -49,7 +50,8 @@ for (const { name, grammars, files } of projects) {
     expect(await watch.violations()).toEqual([]);
     // Ni fuera del origen ni con nombres de archivo.
     expect(watch.requests.filter((url) => new URL(url).origin !== baseURL)).toEqual([]);
-    const named = /cart|cartview|slug|inventory|library\.cs/i;
+    const named =
+      /cart|cartview|slug|inventory|library\.cs|catalog\.ts|legacy\.cts|badge\.jsx|(store|single)\.cjs/i;
     expect(watch.requests.filter((url) => named.test(url))).toEqual([]);
     expect(page.url()).toBe(`${baseURL}/laboratorio`);
   });

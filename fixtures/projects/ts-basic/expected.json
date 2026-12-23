@@ -1,0 +1,2391 @@
+{
+  "CartView.tsx": {
+    "module": {
+      "id": "m:CartView.tsx",
+      "path": "CartView.tsx",
+      "language": "typescript",
+      "name": "CartView",
+      "namespace": null,
+      "doc": null,
+      "symbolIds": ["s:CartView.tsx#CartViewProps~0", "s:CartView.tsx#CartView~0"],
+      "exports": [{ "name": "CartView", "symbolId": "s:CartView.tsx#CartView~0", "from": null }],
+      "lineCount": 22
+    },
+    "symbols": [
+      {
+        "id": "s:CartView.tsx#CartViewProps~0",
+        "moduleId": "m:CartView.tsx",
+        "parentId": null,
+        "kind": "interface",
+        "name": "CartViewProps",
+        "qualifiedName": "CartViewProps",
+        "language": "typescript",
+        "visibility": "internal",
+        "exported": false,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "interface CartViewProps",
+        "typeParameters": [],
+        "callable": null,
+        "valueType": null,
+        "doc": null,
+        "span": {
+          "startLine": 3,
+          "startColumn": 0,
+          "endLine": 6,
+          "endColumn": 1,
+          "startOffset": 37,
+          "endOffset": 126
+        },
+        "nameSpan": {
+          "startLine": 3,
+          "startColumn": 10,
+          "endLine": 3,
+          "endColumn": 23,
+          "startOffset": 47,
+          "endOffset": 60
+        },
+        "hashText": "interface CartViewProps {\n  \u000196d21366d5d90c91\u0001;\n  \u0001e99b066ecdd4efaf\u0001;\n}"
+      },
+      {
+        "id": "s:CartView.tsx#CartViewProps.items~0",
+        "moduleId": "m:CartView.tsx",
+        "parentId": "s:CartView.tsx#CartViewProps~0",
+        "kind": "property",
+        "name": "items",
+        "qualifiedName": "CartViewProps.items",
+        "language": "typescript",
+        "visibility": "public",
+        "exported": false,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "items: readonly Item[]",
+        "typeParameters": [],
+        "callable": null,
+        "valueType": { "text": "readonly Item[]" },
+        "doc": null,
+        "span": {
+          "startLine": 4,
+          "startColumn": 2,
+          "endLine": 4,
+          "endColumn": 24,
+          "startOffset": 65,
+          "endOffset": 87
+        },
+        "nameSpan": {
+          "startLine": 4,
+          "startColumn": 2,
+          "endLine": 4,
+          "endColumn": 7,
+          "startOffset": 65,
+          "endOffset": 70
+        },
+        "hashText": "items: readonly Item[]"
+      },
+      {
+        "id": "s:CartView.tsx#CartViewProps.onRemove~0",
+        "moduleId": "m:CartView.tsx",
+        "parentId": "s:CartView.tsx#CartViewProps~0",
+        "kind": "property",
+        "name": "onRemove",
+        "qualifiedName": "CartViewProps.onRemove",
+        "language": "typescript",
+        "visibility": "public",
+        "exported": false,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "onRemove: (name: string) => void",
+        "typeParameters": [],
+        "callable": null,
+        "valueType": { "text": "(name: string) => void" },
+        "doc": null,
+        "span": {
+          "startLine": 5,
+          "startColumn": 2,
+          "endLine": 5,
+          "endColumn": 34,
+          "startOffset": 91,
+          "endOffset": 123
+        },
+        "nameSpan": {
+          "startLine": 5,
+          "startColumn": 2,
+          "endLine": 5,
+          "endColumn": 10,
+          "startOffset": 91,
+          "endOffset": 99
+        },
+        "hashText": "onRemove: (name: string) => void"
+      },
+      {
+        "id": "s:CartView.tsx#CartView~0",
+        "moduleId": "m:CartView.tsx",
+        "parentId": null,
+        "kind": "function",
+        "name": "CartView",
+        "qualifiedName": "CartView",
+        "language": "typescript",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "export function CartView({ items, onRemove }: CartViewProps)",
+        "typeParameters": [],
+        "callable": {
+          "parameters": [
+            {
+              "name": "{ items, onRemove }",
+              "type": { "text": "CartViewProps" },
+              "optional": false,
+              "rest": false,
+              "defaultValue": null
+            }
+          ],
+          "returnType": null,
+          "throws": [],
+          "complexity": 1,
+          "lineCount": 15
+        },
+        "valueType": null,
+        "doc": null,
+        "span": {
+          "startLine": 8,
+          "startColumn": 0,
+          "endLine": 22,
+          "endColumn": 1,
+          "startOffset": 128,
+          "endOffset": 547
+        },
+        "nameSpan": {
+          "startLine": 8,
+          "startColumn": 16,
+          "endLine": 8,
+          "endColumn": 24,
+          "startOffset": 144,
+          "endOffset": 152
+        },
+        "hashText": "export function CartView({ items, onRemove }: CartViewProps) {\n  if (items.length === 0) return <p>El carrito está vacío.</p>;\n  return (\n    <ul className=\"cart\">\n      {items.map((item) => (\n        <li key={item.name}>\n          {item.name}: {item.price.toFixed(2)} €\n          <button type=\"button\" onClick={() => onRemove(item.name)}>\n            Quitar\n          </button>\n        </li>\n      ))}\n    </ul>\n  );\n}"
+      }
+    ],
+    "imports": [],
+    "references": [],
+    "endpoints": [],
+    "mounts": [],
+    "diagnostics": []
+  },
+  "cart.ts": {
+    "module": {
+      "id": "m:cart.ts",
+      "path": "cart.ts",
+      "language": "typescript",
+      "name": "cart",
+      "namespace": null,
+      "doc": null,
+      "symbolIds": ["s:cart.ts#Item~0", "s:cart.ts#Cart~0"],
+      "exports": [
+        { "name": "Item", "symbolId": "s:cart.ts#Item~0", "from": null },
+        { "name": "Cart", "symbolId": "s:cart.ts#Cart~0", "from": null }
+      ],
+      "lineCount": 18
+    },
+    "symbols": [
+      {
+        "id": "s:cart.ts#Item~0",
+        "moduleId": "m:cart.ts",
+        "parentId": null,
+        "kind": "interface",
+        "name": "Item",
+        "qualifiedName": "Item",
+        "language": "typescript",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "export interface Item",
+        "typeParameters": [],
+        "callable": null,
+        "valueType": null,
+        "doc": null,
+        "span": {
+          "startLine": 1,
+          "startColumn": 0,
+          "endLine": 5,
+          "endColumn": 1,
+          "startOffset": 0,
+          "endOffset": 79
+        },
+        "nameSpan": {
+          "startLine": 1,
+          "startColumn": 17,
+          "endLine": 1,
+          "endColumn": 21,
+          "startOffset": 17,
+          "endOffset": 21
+        },
+        "hashText": "export interface Item {\n  \u0001dada793d5c2c8a6c\u0001;\n  \u000128f16441786daf64\u0001;\n  \u000156112956771437c1\u0001;\n}"
+      },
+      {
+        "id": "s:cart.ts#Item.name~0",
+        "moduleId": "m:cart.ts",
+        "parentId": "s:cart.ts#Item~0",
+        "kind": "property",
+        "name": "name",
+        "qualifiedName": "Item.name",
+        "language": "typescript",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "name: string",
+        "typeParameters": [],
+        "callable": null,
+        "valueType": { "text": "string" },
+        "doc": null,
+        "span": {
+          "startLine": 2,
+          "startColumn": 2,
+          "endLine": 2,
+          "endColumn": 14,
+          "startOffset": 26,
+          "endOffset": 38
+        },
+        "nameSpan": {
+          "startLine": 2,
+          "startColumn": 2,
+          "endLine": 2,
+          "endColumn": 6,
+          "startOffset": 26,
+          "endOffset": 30
+        },
+        "hashText": "name: string"
+      },
+      {
+        "id": "s:cart.ts#Item.price~0",
+        "moduleId": "m:cart.ts",
+        "parentId": "s:cart.ts#Item~0",
+        "kind": "property",
+        "name": "price",
+        "qualifiedName": "Item.price",
+        "language": "typescript",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "price: number",
+        "typeParameters": [],
+        "callable": null,
+        "valueType": { "text": "number" },
+        "doc": null,
+        "span": {
+          "startLine": 3,
+          "startColumn": 2,
+          "endLine": 3,
+          "endColumn": 15,
+          "startOffset": 42,
+          "endOffset": 55
+        },
+        "nameSpan": {
+          "startLine": 3,
+          "startColumn": 2,
+          "endLine": 3,
+          "endColumn": 7,
+          "startOffset": 42,
+          "endOffset": 47
+        },
+        "hashText": "price: number"
+      },
+      {
+        "id": "s:cart.ts#Item.quantity~0",
+        "moduleId": "m:cart.ts",
+        "parentId": "s:cart.ts#Item~0",
+        "kind": "property",
+        "name": "quantity",
+        "qualifiedName": "Item.quantity",
+        "language": "typescript",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "quantity?: number",
+        "typeParameters": [],
+        "callable": null,
+        "valueType": { "text": "number" },
+        "doc": null,
+        "span": {
+          "startLine": 4,
+          "startColumn": 2,
+          "endLine": 4,
+          "endColumn": 19,
+          "startOffset": 59,
+          "endOffset": 76
+        },
+        "nameSpan": {
+          "startLine": 4,
+          "startColumn": 2,
+          "endLine": 4,
+          "endColumn": 10,
+          "startOffset": 59,
+          "endOffset": 67
+        },
+        "hashText": "quantity?: number"
+      },
+      {
+        "id": "s:cart.ts#Cart~0",
+        "moduleId": "m:cart.ts",
+        "parentId": null,
+        "kind": "class",
+        "name": "Cart",
+        "qualifiedName": "Cart",
+        "language": "typescript",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "export class Cart",
+        "typeParameters": [],
+        "callable": null,
+        "valueType": null,
+        "doc": null,
+        "span": {
+          "startLine": 7,
+          "startColumn": 0,
+          "endLine": 18,
+          "endColumn": 1,
+          "startOffset": 81,
+          "endOffset": 338
+        },
+        "nameSpan": {
+          "startLine": 7,
+          "startColumn": 13,
+          "endLine": 7,
+          "endColumn": 17,
+          "startOffset": 94,
+          "endOffset": 98
+        },
+        "hashText": "export class Cart {\n  \u000104398ddc76892783\u0001;\n\n  \u0001b887a80f191393bc\u0001\n\n  \u0001e30e084a54c0b15f\u0001\n}"
+      },
+      {
+        "id": "s:cart.ts#Cart.%23items~0",
+        "moduleId": "m:cart.ts",
+        "parentId": "s:cart.ts#Cart~0",
+        "kind": "field",
+        "name": "#items",
+        "qualifiedName": "Cart.#items",
+        "language": "typescript",
+        "visibility": "private",
+        "exported": false,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "#items: Item[]",
+        "typeParameters": [],
+        "callable": null,
+        "valueType": { "text": "Item[]" },
+        "doc": null,
+        "span": {
+          "startLine": 8,
+          "startColumn": 2,
+          "endLine": 8,
+          "endColumn": 21,
+          "startOffset": 103,
+          "endOffset": 122
+        },
+        "nameSpan": {
+          "startLine": 8,
+          "startColumn": 2,
+          "endLine": 8,
+          "endColumn": 8,
+          "startOffset": 103,
+          "endOffset": 109
+        },
+        "hashText": "#items: Item[] = []"
+      },
+      {
+        "id": "s:cart.ts#Cart.add~0",
+        "moduleId": "m:cart.ts",
+        "parentId": "s:cart.ts#Cart~0",
+        "kind": "method",
+        "name": "add",
+        "qualifiedName": "Cart.add",
+        "language": "typescript",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "add(item: Item): void",
+        "typeParameters": [],
+        "callable": {
+          "parameters": [
+            {
+              "name": "item",
+              "type": { "text": "Item" },
+              "optional": false,
+              "rest": false,
+              "defaultValue": null
+            }
+          ],
+          "returnType": { "text": "void" },
+          "throws": [],
+          "complexity": 1,
+          "lineCount": 3
+        },
+        "valueType": null,
+        "doc": {
+          "format": "jsdoc",
+          "summary": "Añade un artículo al carrito.",
+          "description": "",
+          "params": [],
+          "returns": null,
+          "throws": [],
+          "examples": [],
+          "deprecated": null,
+          "tags": [],
+          "span": {
+            "startLine": 10,
+            "startColumn": 2,
+            "endLine": 10,
+            "endColumn": 38,
+            "startOffset": 127,
+            "endOffset": 163
+          }
+        },
+        "span": {
+          "startLine": 11,
+          "startColumn": 2,
+          "endLine": 13,
+          "endColumn": 3,
+          "startOffset": 166,
+          "endOffset": 221
+        },
+        "nameSpan": {
+          "startLine": 11,
+          "startColumn": 2,
+          "endLine": 11,
+          "endColumn": 5,
+          "startOffset": 166,
+          "endOffset": 169
+        },
+        "hashText": "add(item: Item): void {\n    this.#items.push(item);\n  }"
+      },
+      {
+        "id": "s:cart.ts#Cart.total~0",
+        "moduleId": "m:cart.ts",
+        "parentId": "s:cart.ts#Cart~0",
+        "kind": "method",
+        "name": "total",
+        "qualifiedName": "Cart.total",
+        "language": "typescript",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "total(): number",
+        "typeParameters": [],
+        "callable": {
+          "parameters": [],
+          "returnType": { "text": "number" },
+          "throws": [],
+          "complexity": 1,
+          "lineCount": 3
+        },
+        "valueType": null,
+        "doc": null,
+        "span": {
+          "startLine": 15,
+          "startColumn": 2,
+          "endLine": 17,
+          "endColumn": 3,
+          "startOffset": 225,
+          "endOffset": 336
+        },
+        "nameSpan": {
+          "startLine": 15,
+          "startColumn": 2,
+          "endLine": 15,
+          "endColumn": 7,
+          "startOffset": 225,
+          "endOffset": 230
+        },
+        "hashText": "total(): number {\n    return this.#items.reduce((sum, item) => sum + item.price * (item.quantity ?? 1), 0);\n  }"
+      }
+    ],
+    "imports": [],
+    "references": [],
+    "endpoints": [],
+    "mounts": [],
+    "diagnostics": []
+  },
+  "catalog.ts": {
+    "module": {
+      "id": "m:catalog.ts",
+      "path": "catalog.ts",
+      "language": "typescript",
+      "name": "catalog",
+      "namespace": null,
+      "doc": {
+        "format": "jsdoc",
+        "summary": "Catálogo de la tienda.",
+        "description": "",
+        "params": [],
+        "returns": null,
+        "throws": [],
+        "examples": [],
+        "deprecated": null,
+        "tags": [{ "name": "module", "text": "catalog" }],
+        "span": {
+          "startLine": 1,
+          "startColumn": 0,
+          "endLine": 4,
+          "endColumn": 3,
+          "startOffset": 0,
+          "endOffset": 52
+        }
+      },
+      "symbolIds": [
+        "s:catalog.ts#Searchable~0",
+        "s:catalog.ts#Filter~0",
+        "s:catalog.ts#Sort~0",
+        "s:catalog.ts#Status~0",
+        "s:catalog.ts#Repository~0",
+        "s:catalog.ts#Catalog~0",
+        "s:catalog.ts#createFilter~0",
+        "s:catalog.ts#first~0",
+        "s:catalog.ts#others~0",
+        "s:catalog.ts#Memo~0",
+        "s:catalog.ts#counter~0",
+        "s:catalog.ts#Units~0",
+        "s:catalog.ts#legacy-prices~0",
+        "s:catalog.ts#global~0"
+      ],
+      "exports": [
+        { "name": "Searchable", "symbolId": "s:catalog.ts#Searchable~0", "from": null },
+        { "name": "Filter", "symbolId": "s:catalog.ts#Filter~0", "from": null },
+        { "name": "Sort", "symbolId": "s:catalog.ts#Sort~0", "from": null },
+        { "name": "Status", "symbolId": "s:catalog.ts#Status~0", "from": null },
+        { "name": "Repository", "symbolId": "s:catalog.ts#Repository~0", "from": null },
+        { "name": "Catalog", "symbolId": "s:catalog.ts#Catalog~0", "from": null },
+        { "name": "createFilter", "symbolId": "s:catalog.ts#createFilter~0", "from": null },
+        { "name": "first", "symbolId": "s:catalog.ts#first~0", "from": null },
+        { "name": "others", "symbolId": "s:catalog.ts#others~0", "from": null },
+        { "name": "Memo", "symbolId": "s:catalog.ts#Memo~0", "from": null },
+        { "name": "Units", "symbolId": "s:catalog.ts#Units~0", "from": null },
+        { "name": "default", "symbolId": "s:catalog.ts#Catalog~0", "from": null }
+      ],
+      "lineCount": 94
+    },
+    "symbols": [
+      {
+        "id": "s:catalog.ts#Searchable~0",
+        "moduleId": "m:catalog.ts",
+        "parentId": null,
+        "kind": "interface",
+        "name": "Searchable",
+        "qualifiedName": "Searchable",
+        "language": "typescript",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "export interface Searchable<T = Item>",
+        "typeParameters": ["T = Item"],
+        "callable": null,
+        "valueType": null,
+        "doc": {
+          "format": "jsdoc",
+          "summary": "Algo que se puede buscar por su nombre.",
+          "description": "",
+          "params": [],
+          "returns": null,
+          "throws": [],
+          "examples": [],
+          "deprecated": null,
+          "tags": [],
+          "span": {
+            "startLine": 7,
+            "startColumn": 0,
+            "endLine": 7,
+            "endColumn": 46,
+            "startOffset": 90,
+            "endOffset": 136
+          }
+        },
+        "span": {
+          "startLine": 8,
+          "startColumn": 0,
+          "endLine": 15,
+          "endColumn": 1,
+          "startOffset": 137,
+          "endOffset": 342
+        },
+        "nameSpan": {
+          "startLine": 8,
+          "startColumn": 17,
+          "endLine": 8,
+          "endColumn": 27,
+          "startOffset": 154,
+          "endOffset": 164
+        },
+        "hashText": "export interface Searchable<T = Item> {\n  \u0001bbc549f37cd3d9ca\u0001;\n  \u00010b7aa93127089de4\u0001;\n  \u00014a9ab07ead0e6d25\u0001;\n  \u00016a5e4a7298368273\u0001;\n  (name: string): T;\n  [key: string]: unknown;\n}"
+      },
+      {
+        "id": "s:catalog.ts#Searchable.size~0",
+        "moduleId": "m:catalog.ts",
+        "parentId": "s:catalog.ts#Searchable~0",
+        "kind": "property",
+        "name": "size",
+        "qualifiedName": "Searchable.size",
+        "language": "typescript",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": ["readonly"],
+        "decorators": [],
+        "signature": "readonly size: number",
+        "typeParameters": [],
+        "callable": null,
+        "valueType": { "text": "number" },
+        "doc": null,
+        "span": {
+          "startLine": 9,
+          "startColumn": 2,
+          "endLine": 9,
+          "endColumn": 23,
+          "startOffset": 179,
+          "endOffset": 200
+        },
+        "nameSpan": {
+          "startLine": 9,
+          "startColumn": 11,
+          "endLine": 9,
+          "endColumn": 15,
+          "startOffset": 188,
+          "endOffset": 192
+        },
+        "hashText": "readonly size: number"
+      },
+      {
+        "id": "s:catalog.ts#Searchable.first~0",
+        "moduleId": "m:catalog.ts",
+        "parentId": "s:catalog.ts#Searchable~0",
+        "kind": "property",
+        "name": "first",
+        "qualifiedName": "Searchable.first",
+        "language": "typescript",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "get first(): T | null",
+        "typeParameters": [],
+        "callable": null,
+        "valueType": { "text": "T | null" },
+        "doc": null,
+        "span": {
+          "startLine": 10,
+          "startColumn": 2,
+          "endLine": 10,
+          "endColumn": 23,
+          "startOffset": 204,
+          "endOffset": 225
+        },
+        "nameSpan": {
+          "startLine": 10,
+          "startColumn": 6,
+          "endLine": 10,
+          "endColumn": 11,
+          "startOffset": 208,
+          "endOffset": 213
+        },
+        "hashText": "get first(): T | null"
+      },
+      {
+        "id": "s:catalog.ts#Searchable.find~0",
+        "moduleId": "m:catalog.ts",
+        "parentId": "s:catalog.ts#Searchable~0",
+        "kind": "method",
+        "name": "find",
+        "qualifiedName": "Searchable.find",
+        "language": "typescript",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "find(name: string): T | null",
+        "typeParameters": [],
+        "callable": {
+          "parameters": [
+            {
+              "name": "name",
+              "type": { "text": "string" },
+              "optional": false,
+              "rest": false,
+              "defaultValue": null
+            }
+          ],
+          "returnType": { "text": "T | null" },
+          "throws": [],
+          "complexity": 1,
+          "lineCount": 1
+        },
+        "valueType": null,
+        "doc": null,
+        "span": {
+          "startLine": 11,
+          "startColumn": 2,
+          "endLine": 11,
+          "endColumn": 30,
+          "startOffset": 229,
+          "endOffset": 257
+        },
+        "nameSpan": {
+          "startLine": 11,
+          "startColumn": 2,
+          "endLine": 11,
+          "endColumn": 6,
+          "startOffset": 229,
+          "endOffset": 233
+        },
+        "hashText": "find(name: string): T | null"
+      },
+      {
+        "id": "s:catalog.ts#Searchable.new~0",
+        "moduleId": "m:catalog.ts",
+        "parentId": "s:catalog.ts#Searchable~0",
+        "kind": "constructor",
+        "name": "new",
+        "qualifiedName": "Searchable.new",
+        "language": "typescript",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "new (items: T[]): Searchable<T>",
+        "typeParameters": [],
+        "callable": {
+          "parameters": [
+            {
+              "name": "items",
+              "type": { "text": "T[]" },
+              "optional": false,
+              "rest": false,
+              "defaultValue": null
+            }
+          ],
+          "returnType": { "text": "Searchable<T>" },
+          "throws": [],
+          "complexity": 1,
+          "lineCount": 1
+        },
+        "valueType": null,
+        "doc": null,
+        "span": {
+          "startLine": 12,
+          "startColumn": 2,
+          "endLine": 12,
+          "endColumn": 33,
+          "startOffset": 261,
+          "endOffset": 292
+        },
+        "nameSpan": {
+          "startLine": 12,
+          "startColumn": 2,
+          "endLine": 12,
+          "endColumn": 5,
+          "startOffset": 261,
+          "endOffset": 264
+        },
+        "hashText": "new (items: T[]): Searchable<T>"
+      },
+      {
+        "id": "s:catalog.ts#Filter~0",
+        "moduleId": "m:catalog.ts",
+        "parentId": null,
+        "kind": "type-alias",
+        "name": "Filter",
+        "qualifiedName": "Filter",
+        "language": "typescript",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "export type Filter",
+        "typeParameters": [],
+        "callable": null,
+        "valueType": {
+          "text": "{\n  /** Precio máximo, en euros. */\n  maxPrice?: number;\n  matches(item: Item): boolean;\n}"
+        },
+        "doc": null,
+        "span": {
+          "startLine": 17,
+          "startColumn": 0,
+          "endLine": 21,
+          "endColumn": 2,
+          "startOffset": 344,
+          "endOffset": 456
+        },
+        "nameSpan": {
+          "startLine": 17,
+          "startColumn": 12,
+          "endLine": 17,
+          "endColumn": 18,
+          "startOffset": 356,
+          "endOffset": 362
+        },
+        "hashText": "export type Filter = {\n  \u0001447b8ebcc6a7e1cb\u0001;\n  \u0001a2653457c34af0b8\u0001;\n};"
+      },
+      {
+        "id": "s:catalog.ts#Filter.maxPrice~0",
+        "moduleId": "m:catalog.ts",
+        "parentId": "s:catalog.ts#Filter~0",
+        "kind": "property",
+        "name": "maxPrice",
+        "qualifiedName": "Filter.maxPrice",
+        "language": "typescript",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "maxPrice?: number",
+        "typeParameters": [],
+        "callable": null,
+        "valueType": { "text": "number" },
+        "doc": {
+          "format": "jsdoc",
+          "summary": "Precio máximo, en euros.",
+          "description": "",
+          "params": [],
+          "returns": null,
+          "throws": [],
+          "examples": [],
+          "deprecated": null,
+          "tags": [],
+          "span": {
+            "startLine": 18,
+            "startColumn": 2,
+            "endLine": 18,
+            "endColumn": 33,
+            "startOffset": 369,
+            "endOffset": 400
+          }
+        },
+        "span": {
+          "startLine": 19,
+          "startColumn": 2,
+          "endLine": 19,
+          "endColumn": 19,
+          "startOffset": 403,
+          "endOffset": 420
+        },
+        "nameSpan": {
+          "startLine": 19,
+          "startColumn": 2,
+          "endLine": 19,
+          "endColumn": 10,
+          "startOffset": 403,
+          "endOffset": 411
+        },
+        "hashText": "maxPrice?: number"
+      },
+      {
+        "id": "s:catalog.ts#Filter.matches~0",
+        "moduleId": "m:catalog.ts",
+        "parentId": "s:catalog.ts#Filter~0",
+        "kind": "method",
+        "name": "matches",
+        "qualifiedName": "Filter.matches",
+        "language": "typescript",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "matches(item: Item): boolean",
+        "typeParameters": [],
+        "callable": {
+          "parameters": [
+            {
+              "name": "item",
+              "type": { "text": "Item" },
+              "optional": false,
+              "rest": false,
+              "defaultValue": null
+            }
+          ],
+          "returnType": { "text": "boolean" },
+          "throws": [],
+          "complexity": 1,
+          "lineCount": 1
+        },
+        "valueType": null,
+        "doc": null,
+        "span": {
+          "startLine": 20,
+          "startColumn": 2,
+          "endLine": 20,
+          "endColumn": 30,
+          "startOffset": 424,
+          "endOffset": 452
+        },
+        "nameSpan": {
+          "startLine": 20,
+          "startColumn": 2,
+          "endLine": 20,
+          "endColumn": 9,
+          "startOffset": 424,
+          "endOffset": 431
+        },
+        "hashText": "matches(item: Item): boolean"
+      },
+      {
+        "id": "s:catalog.ts#Sort~0",
+        "moduleId": "m:catalog.ts",
+        "parentId": null,
+        "kind": "type-alias",
+        "name": "Sort",
+        "qualifiedName": "Sort",
+        "language": "typescript",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "export type Sort = \"name\" | \"price\"",
+        "typeParameters": [],
+        "callable": null,
+        "valueType": { "text": "\"name\" | \"price\"" },
+        "doc": null,
+        "span": {
+          "startLine": 23,
+          "startColumn": 0,
+          "endLine": 23,
+          "endColumn": 36,
+          "startOffset": 458,
+          "endOffset": 494
+        },
+        "nameSpan": {
+          "startLine": 23,
+          "startColumn": 12,
+          "endLine": 23,
+          "endColumn": 16,
+          "startOffset": 470,
+          "endOffset": 474
+        },
+        "hashText": "export type Sort = \"name\" | \"price\";"
+      },
+      {
+        "id": "s:catalog.ts#Status~0",
+        "moduleId": "m:catalog.ts",
+        "parentId": null,
+        "kind": "enum",
+        "name": "Status",
+        "qualifiedName": "Status",
+        "language": "typescript",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "export enum Status",
+        "typeParameters": [],
+        "callable": null,
+        "valueType": null,
+        "doc": null,
+        "span": {
+          "startLine": 25,
+          "startColumn": 0,
+          "endLine": 28,
+          "endColumn": 1,
+          "startOffset": 496,
+          "endOffset": 554
+        },
+        "nameSpan": {
+          "startLine": 25,
+          "startColumn": 12,
+          "endLine": 25,
+          "endColumn": 18,
+          "startOffset": 508,
+          "endOffset": 514
+        },
+        "hashText": "export enum Status {\n  \u000189eb712ca0d51d6d\u0001,\n  \u00012dc423c4a8b58765\u0001,\n}"
+      },
+      {
+        "id": "s:catalog.ts#Status.Draft~0",
+        "moduleId": "m:catalog.ts",
+        "parentId": "s:catalog.ts#Status~0",
+        "kind": "enum-member",
+        "name": "Draft",
+        "qualifiedName": "Status.Draft",
+        "language": "typescript",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "Draft",
+        "typeParameters": [],
+        "callable": null,
+        "valueType": null,
+        "doc": null,
+        "span": {
+          "startLine": 26,
+          "startColumn": 2,
+          "endLine": 26,
+          "endColumn": 7,
+          "startOffset": 519,
+          "endOffset": 524
+        },
+        "nameSpan": {
+          "startLine": 26,
+          "startColumn": 2,
+          "endLine": 26,
+          "endColumn": 7,
+          "startOffset": 519,
+          "endOffset": 524
+        },
+        "hashText": "Draft"
+      },
+      {
+        "id": "s:catalog.ts#Status.Published~0",
+        "moduleId": "m:catalog.ts",
+        "parentId": "s:catalog.ts#Status~0",
+        "kind": "enum-member",
+        "name": "Published",
+        "qualifiedName": "Status.Published",
+        "language": "typescript",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "Published = \"published\"",
+        "typeParameters": [],
+        "callable": null,
+        "valueType": null,
+        "doc": null,
+        "span": {
+          "startLine": 27,
+          "startColumn": 2,
+          "endLine": 27,
+          "endColumn": 25,
+          "startOffset": 528,
+          "endOffset": 551
+        },
+        "nameSpan": {
+          "startLine": 27,
+          "startColumn": 2,
+          "endLine": 27,
+          "endColumn": 11,
+          "startOffset": 528,
+          "endOffset": 537
+        },
+        "hashText": "Published = \"published\""
+      },
+      {
+        "id": "s:catalog.ts#Repository~0",
+        "moduleId": "m:catalog.ts",
+        "parentId": null,
+        "kind": "class",
+        "name": "Repository",
+        "qualifiedName": "Repository",
+        "language": "typescript",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": ["abstract"],
+        "decorators": [],
+        "signature": "export abstract class Repository<T>",
+        "typeParameters": ["T"],
+        "callable": null,
+        "valueType": null,
+        "doc": null,
+        "span": {
+          "startLine": 30,
+          "startColumn": 0,
+          "endLine": 49,
+          "endColumn": 1,
+          "startOffset": 556,
+          "endOffset": 952
+        },
+        "nameSpan": {
+          "startLine": 30,
+          "startColumn": 22,
+          "endLine": 30,
+          "endColumn": 32,
+          "startOffset": 578,
+          "endOffset": 588
+        },
+        "hashText": "export abstract class Repository<T> {\n  \u0001282bd6736cf7067e\u0001;\n  \u000171bd38b55065f4e4\u0001;\n\n  \u0001684be78283a38fb7\u0001\n\n  \u0001cdcde4d58019e91c\u0001\n\n  \u000103ac16a436bfb827\u0001\n\n  \u0001b1367805dc8bc56e\u0001;\n}"
+      },
+      {
+        "id": "s:catalog.ts#Repository.limit~0",
+        "moduleId": "m:catalog.ts",
+        "parentId": "s:catalog.ts#Repository~0",
+        "kind": "field",
+        "name": "limit",
+        "qualifiedName": "Repository.limit",
+        "language": "typescript",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": ["static", "readonly"],
+        "decorators": [],
+        "signature": "static readonly limit: number",
+        "typeParameters": [],
+        "callable": null,
+        "valueType": { "text": "number" },
+        "doc": null,
+        "span": {
+          "startLine": 31,
+          "startColumn": 2,
+          "endLine": 31,
+          "endColumn": 37,
+          "startOffset": 596,
+          "endOffset": 631
+        },
+        "nameSpan": {
+          "startLine": 31,
+          "startColumn": 18,
+          "endLine": 31,
+          "endColumn": 23,
+          "startOffset": 612,
+          "endOffset": 617
+        },
+        "hashText": "static readonly limit: number = 100"
+      },
+      {
+        "id": "s:catalog.ts#Repository.%23cache~0",
+        "moduleId": "m:catalog.ts",
+        "parentId": "s:catalog.ts#Repository~0",
+        "kind": "field",
+        "name": "#cache",
+        "qualifiedName": "Repository.#cache",
+        "language": "typescript",
+        "visibility": "private",
+        "exported": false,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "#cache",
+        "typeParameters": [],
+        "callable": null,
+        "valueType": null,
+        "doc": null,
+        "span": {
+          "startLine": 32,
+          "startColumn": 2,
+          "endLine": 32,
+          "endColumn": 31,
+          "startOffset": 635,
+          "endOffset": 664
+        },
+        "nameSpan": {
+          "startLine": 32,
+          "startColumn": 2,
+          "endLine": 32,
+          "endColumn": 8,
+          "startOffset": 635,
+          "endOffset": 641
+        },
+        "hashText": "#cache = new Map<string, T>()"
+      },
+      {
+        "id": "s:catalog.ts#Repository.constructor~0",
+        "moduleId": "m:catalog.ts",
+        "parentId": "s:catalog.ts#Repository~0",
+        "kind": "constructor",
+        "name": "constructor",
+        "qualifiedName": "Repository.constructor",
+        "language": "typescript",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "constructor( private readonly items: T[], protected label?: string, )",
+        "typeParameters": [],
+        "callable": {
+          "parameters": [
+            {
+              "name": "items",
+              "type": { "text": "T[]" },
+              "optional": false,
+              "rest": false,
+              "defaultValue": null
+            },
+            {
+              "name": "label",
+              "type": { "text": "string" },
+              "optional": true,
+              "rest": false,
+              "defaultValue": null
+            }
+          ],
+          "returnType": null,
+          "throws": [],
+          "complexity": 1,
+          "lineCount": 4
+        },
+        "valueType": null,
+        "doc": null,
+        "span": {
+          "startLine": 34,
+          "startColumn": 2,
+          "endLine": 37,
+          "endColumn": 6,
+          "startOffset": 669,
+          "endOffset": 751
+        },
+        "nameSpan": {
+          "startLine": 34,
+          "startColumn": 2,
+          "endLine": 34,
+          "endColumn": 13,
+          "startOffset": 669,
+          "endOffset": 680
+        },
+        "hashText": "constructor(\n    \u0001ab3ddaf874c5608d\u0001,\n    \u0001ec13e3a391d8e22c\u0001,\n  ) {}"
+      },
+      {
+        "id": "s:catalog.ts#Repository.items~0",
+        "moduleId": "m:catalog.ts",
+        "parentId": "s:catalog.ts#Repository~0",
+        "kind": "field",
+        "name": "items",
+        "qualifiedName": "Repository.items",
+        "language": "typescript",
+        "visibility": "private",
+        "exported": false,
+        "modifiers": ["readonly"],
+        "decorators": [],
+        "signature": "private readonly items: T[]",
+        "typeParameters": [],
+        "callable": null,
+        "valueType": { "text": "T[]" },
+        "doc": null,
+        "span": {
+          "startLine": 35,
+          "startColumn": 4,
+          "endLine": 35,
+          "endColumn": 31,
+          "startOffset": 686,
+          "endOffset": 713
+        },
+        "nameSpan": {
+          "startLine": 35,
+          "startColumn": 21,
+          "endLine": 35,
+          "endColumn": 26,
+          "startOffset": 703,
+          "endOffset": 708
+        },
+        "hashText": "private readonly items: T[]"
+      },
+      {
+        "id": "s:catalog.ts#Repository.label~0",
+        "moduleId": "m:catalog.ts",
+        "parentId": "s:catalog.ts#Repository~0",
+        "kind": "field",
+        "name": "label",
+        "qualifiedName": "Repository.label",
+        "language": "typescript",
+        "visibility": "protected",
+        "exported": false,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "protected label?: string",
+        "typeParameters": [],
+        "callable": null,
+        "valueType": { "text": "string" },
+        "doc": null,
+        "span": {
+          "startLine": 36,
+          "startColumn": 4,
+          "endLine": 36,
+          "endColumn": 28,
+          "startOffset": 719,
+          "endOffset": 743
+        },
+        "nameSpan": {
+          "startLine": 36,
+          "startColumn": 14,
+          "endLine": 36,
+          "endColumn": 19,
+          "startOffset": 729,
+          "endOffset": 734
+        },
+        "hashText": "protected label?: string"
+      },
+      {
+        "id": "s:catalog.ts#Repository.size~0",
+        "moduleId": "m:catalog.ts",
+        "parentId": "s:catalog.ts#Repository~0",
+        "kind": "property",
+        "name": "size",
+        "qualifiedName": "Repository.size",
+        "language": "typescript",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "get size(): number",
+        "typeParameters": [],
+        "callable": null,
+        "valueType": { "text": "number" },
+        "doc": null,
+        "span": {
+          "startLine": 39,
+          "startColumn": 2,
+          "endLine": 41,
+          "endColumn": 3,
+          "startOffset": 755,
+          "endOffset": 809
+        },
+        "nameSpan": {
+          "startLine": 39,
+          "startColumn": 6,
+          "endLine": 39,
+          "endColumn": 10,
+          "startOffset": 759,
+          "endOffset": 763
+        },
+        "hashText": "get size(): number {\n    return this.items.length;\n  }"
+      },
+      {
+        "id": "s:catalog.ts#Repository.limit~1",
+        "moduleId": "m:catalog.ts",
+        "parentId": "s:catalog.ts#Repository~0",
+        "kind": "property",
+        "name": "limit",
+        "qualifiedName": "Repository.limit",
+        "language": "typescript",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "set limit(value: number)",
+        "typeParameters": [],
+        "callable": null,
+        "valueType": { "text": "number" },
+        "doc": {
+          "format": "jsdoc",
+          "summary": "Recorta la lista a las primeras.",
+          "description": "",
+          "params": [],
+          "returns": null,
+          "throws": [],
+          "examples": [],
+          "deprecated": null,
+          "tags": [],
+          "span": {
+            "startLine": 43,
+            "startColumn": 2,
+            "endLine": 43,
+            "endColumn": 41,
+            "startOffset": 813,
+            "endOffset": 852
+          }
+        },
+        "span": {
+          "startLine": 44,
+          "startColumn": 2,
+          "endLine": 46,
+          "endColumn": 3,
+          "startOffset": 855,
+          "endOffset": 916
+        },
+        "nameSpan": {
+          "startLine": 44,
+          "startColumn": 6,
+          "endLine": 44,
+          "endColumn": 11,
+          "startOffset": 859,
+          "endOffset": 864
+        },
+        "hashText": "set limit(value: number) {\n    this.items.length = value;\n  }"
+      },
+      {
+        "id": "s:catalog.ts#Repository.key~0",
+        "moduleId": "m:catalog.ts",
+        "parentId": "s:catalog.ts#Repository~0",
+        "kind": "method",
+        "name": "key",
+        "qualifiedName": "Repository.key",
+        "language": "typescript",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": ["abstract"],
+        "decorators": [],
+        "signature": "abstract key(item: T): string",
+        "typeParameters": [],
+        "callable": {
+          "parameters": [
+            {
+              "name": "item",
+              "type": { "text": "T" },
+              "optional": false,
+              "rest": false,
+              "defaultValue": null
+            }
+          ],
+          "returnType": { "text": "string" },
+          "throws": [],
+          "complexity": 1,
+          "lineCount": 1
+        },
+        "valueType": null,
+        "doc": null,
+        "span": {
+          "startLine": 48,
+          "startColumn": 2,
+          "endLine": 48,
+          "endColumn": 31,
+          "startOffset": 920,
+          "endOffset": 949
+        },
+        "nameSpan": {
+          "startLine": 48,
+          "startColumn": 11,
+          "endLine": 48,
+          "endColumn": 14,
+          "startOffset": 929,
+          "endOffset": 932
+        },
+        "hashText": "abstract key(item: T): string"
+      },
+      {
+        "id": "s:catalog.ts#Catalog~0",
+        "moduleId": "m:catalog.ts",
+        "parentId": null,
+        "kind": "class",
+        "name": "Catalog",
+        "qualifiedName": "Catalog",
+        "language": "typescript",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [],
+        "decorators": ["@sealed"],
+        "signature": "export class Catalog extends Repository<Item> implements Searchable",
+        "typeParameters": [],
+        "callable": null,
+        "valueType": null,
+        "doc": null,
+        "span": {
+          "startLine": 51,
+          "startColumn": 0,
+          "endLine": 66,
+          "endColumn": 1,
+          "startOffset": 954,
+          "endOffset": 1358
+        },
+        "nameSpan": {
+          "startLine": 52,
+          "startColumn": 13,
+          "endLine": 52,
+          "endColumn": 20,
+          "startOffset": 975,
+          "endOffset": 982
+        },
+        "hashText": "@sealed\nexport class Catalog extends Repository<Item> implements Searchable {\n  \u000150a3b089c021dc4e\u0001\n\n  \u000192292fed1e58e414\u0001;\n  \u0001e1ba0447d3f55a22\u0001;\n  \u000101dfc18ced191acb\u0001\n\n  \u0001fd4986b3b1e9619e\u0001\n}"
+      },
+      {
+        "id": "s:catalog.ts#Catalog.key~0",
+        "moduleId": "m:catalog.ts",
+        "parentId": "s:catalog.ts#Catalog~0",
+        "kind": "method",
+        "name": "key",
+        "qualifiedName": "Catalog.key",
+        "language": "typescript",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": ["override"],
+        "decorators": ["@Log()"],
+        "signature": "override key({ name }: Item): string",
+        "typeParameters": [],
+        "callable": {
+          "parameters": [
+            {
+              "name": "{ name }",
+              "type": { "text": "Item" },
+              "optional": false,
+              "rest": false,
+              "defaultValue": null
+            }
+          ],
+          "returnType": { "text": "string" },
+          "throws": [],
+          "complexity": 1,
+          "lineCount": 3
+        },
+        "valueType": null,
+        "doc": null,
+        "span": {
+          "startLine": 53,
+          "startColumn": 2,
+          "endLine": 55,
+          "endColumn": 3,
+          "startOffset": 1034,
+          "endOffset": 1100
+        },
+        "nameSpan": {
+          "startLine": 53,
+          "startColumn": 18,
+          "endLine": 53,
+          "endColumn": 21,
+          "startOffset": 1050,
+          "endOffset": 1053
+        },
+        "hashText": "@Log() override key({ name }: Item): string {\n    return name;\n  }"
+      },
+      {
+        "id": "s:catalog.ts#Catalog.find~0",
+        "moduleId": "m:catalog.ts",
+        "parentId": "s:catalog.ts#Catalog~0",
+        "kind": "method",
+        "name": "find",
+        "qualifiedName": "Catalog.find",
+        "language": "typescript",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "find(name: string): Item | null",
+        "typeParameters": [],
+        "callable": {
+          "parameters": [
+            {
+              "name": "name",
+              "type": { "text": "string" },
+              "optional": false,
+              "rest": false,
+              "defaultValue": null
+            }
+          ],
+          "returnType": { "text": "Item | null" },
+          "throws": [],
+          "complexity": 1,
+          "lineCount": 1
+        },
+        "valueType": null,
+        "doc": null,
+        "span": {
+          "startLine": 57,
+          "startColumn": 2,
+          "endLine": 57,
+          "endColumn": 33,
+          "startOffset": 1104,
+          "endOffset": 1135
+        },
+        "nameSpan": {
+          "startLine": 57,
+          "startColumn": 2,
+          "endLine": 57,
+          "endColumn": 6,
+          "startOffset": 1104,
+          "endOffset": 1108
+        },
+        "hashText": "find(name: string): Item | null"
+      },
+      {
+        "id": "s:catalog.ts#Catalog.find~1",
+        "moduleId": "m:catalog.ts",
+        "parentId": "s:catalog.ts#Catalog~0",
+        "kind": "method",
+        "name": "find",
+        "qualifiedName": "Catalog.find",
+        "language": "typescript",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "find(name: string, filter: Filter): Item | null",
+        "typeParameters": [],
+        "callable": {
+          "parameters": [
+            {
+              "name": "name",
+              "type": { "text": "string" },
+              "optional": false,
+              "rest": false,
+              "defaultValue": null
+            },
+            {
+              "name": "filter",
+              "type": { "text": "Filter" },
+              "optional": false,
+              "rest": false,
+              "defaultValue": null
+            }
+          ],
+          "returnType": { "text": "Item | null" },
+          "throws": [],
+          "complexity": 1,
+          "lineCount": 1
+        },
+        "valueType": null,
+        "doc": null,
+        "span": {
+          "startLine": 58,
+          "startColumn": 2,
+          "endLine": 58,
+          "endColumn": 49,
+          "startOffset": 1139,
+          "endOffset": 1186
+        },
+        "nameSpan": {
+          "startLine": 58,
+          "startColumn": 2,
+          "endLine": 58,
+          "endColumn": 6,
+          "startOffset": 1139,
+          "endOffset": 1143
+        },
+        "hashText": "find(name: string, filter: Filter): Item | null"
+      },
+      {
+        "id": "s:catalog.ts#Catalog.find~2",
+        "moduleId": "m:catalog.ts",
+        "parentId": "s:catalog.ts#Catalog~0",
+        "kind": "method",
+        "name": "find",
+        "qualifiedName": "Catalog.find",
+        "language": "typescript",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "find(name: string, filter?: Filter): Item | null",
+        "typeParameters": [],
+        "callable": {
+          "parameters": [
+            {
+              "name": "name",
+              "type": { "text": "string" },
+              "optional": false,
+              "rest": false,
+              "defaultValue": null
+            },
+            {
+              "name": "filter",
+              "type": { "text": "Filter" },
+              "optional": true,
+              "rest": false,
+              "defaultValue": null
+            }
+          ],
+          "returnType": { "text": "Item | null" },
+          "throws": [],
+          "complexity": 1,
+          "lineCount": 3
+        },
+        "valueType": null,
+        "doc": null,
+        "span": {
+          "startLine": 59,
+          "startColumn": 2,
+          "endLine": 61,
+          "endColumn": 3,
+          "startOffset": 1190,
+          "endOffset": 1277
+        },
+        "nameSpan": {
+          "startLine": 59,
+          "startColumn": 2,
+          "endLine": 59,
+          "endColumn": 6,
+          "startOffset": 1190,
+          "endOffset": 1194
+        },
+        "hashText": "find(name: string, filter?: Filter): Item | null {\n    return filter ? null : null;\n  }"
+      },
+      {
+        "id": "s:catalog.ts#Catalog.[Symbol.iterator]~0",
+        "moduleId": "m:catalog.ts",
+        "parentId": "s:catalog.ts#Catalog~0",
+        "kind": "method",
+        "name": "[Symbol.iterator]",
+        "qualifiedName": "Catalog.[Symbol.iterator]",
+        "language": "typescript",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "[Symbol.iterator](): Iterator<Item>",
+        "typeParameters": [],
+        "callable": {
+          "parameters": [],
+          "returnType": { "text": "Iterator<Item>" },
+          "throws": [],
+          "complexity": 1,
+          "lineCount": 3
+        },
+        "valueType": null,
+        "doc": null,
+        "span": {
+          "startLine": 63,
+          "startColumn": 2,
+          "endLine": 65,
+          "endColumn": 3,
+          "startOffset": 1281,
+          "endOffset": 1356
+        },
+        "nameSpan": {
+          "startLine": 63,
+          "startColumn": 2,
+          "endLine": 63,
+          "endColumn": 19,
+          "startOffset": 1281,
+          "endOffset": 1298
+        },
+        "hashText": "[Symbol.iterator](): Iterator<Item> {\n    return [][Symbol.iterator]();\n  }"
+      },
+      {
+        "id": "s:catalog.ts#createFilter~0",
+        "moduleId": "m:catalog.ts",
+        "parentId": null,
+        "kind": "function",
+        "name": "createFilter",
+        "qualifiedName": "createFilter",
+        "language": "typescript",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "export const createFilter = (maxPrice = 10, ...tags: string[]): Filter",
+        "typeParameters": [],
+        "callable": {
+          "parameters": [
+            {
+              "name": "maxPrice",
+              "type": null,
+              "optional": true,
+              "rest": false,
+              "defaultValue": "10"
+            },
+            {
+              "name": "tags",
+              "type": { "text": "string[]" },
+              "optional": false,
+              "rest": true,
+              "defaultValue": null
+            }
+          ],
+          "returnType": { "text": "Filter" },
+          "throws": [],
+          "complexity": 1,
+          "lineCount": 4
+        },
+        "valueType": null,
+        "doc": null,
+        "span": {
+          "startLine": 68,
+          "startColumn": 0,
+          "endLine": 71,
+          "endColumn": 3,
+          "startOffset": 1360,
+          "endOffset": 1488
+        },
+        "nameSpan": {
+          "startLine": 68,
+          "startColumn": 13,
+          "endLine": 68,
+          "endColumn": 25,
+          "startOffset": 1373,
+          "endOffset": 1385
+        },
+        "hashText": "export const createFilter = (maxPrice = 10, ...tags: string[]): Filter => ({\n  maxPrice,\n  matches: () => tags.length === 0,\n})"
+      },
+      {
+        "id": "s:catalog.ts#first~0",
+        "moduleId": "m:catalog.ts",
+        "parentId": null,
+        "kind": "constant",
+        "name": "first",
+        "qualifiedName": "first",
+        "language": "typescript",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "export const { first, rest: others }",
+        "typeParameters": [],
+        "callable": null,
+        "valueType": null,
+        "doc": null,
+        "span": {
+          "startLine": 73,
+          "startColumn": 0,
+          "endLine": 73,
+          "endColumn": 47,
+          "startOffset": 1490,
+          "endOffset": 1537
+        },
+        "nameSpan": {
+          "startLine": 73,
+          "startColumn": 15,
+          "endLine": 73,
+          "endColumn": 20,
+          "startOffset": 1505,
+          "endOffset": 1510
+        },
+        "hashText": "export const first\u000152a0c098df652dbf"
+      },
+      {
+        "id": "s:catalog.ts#others~0",
+        "moduleId": "m:catalog.ts",
+        "parentId": null,
+        "kind": "constant",
+        "name": "others",
+        "qualifiedName": "others",
+        "language": "typescript",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "export const { first, rest: others }",
+        "typeParameters": [],
+        "callable": null,
+        "valueType": null,
+        "doc": null,
+        "span": {
+          "startLine": 73,
+          "startColumn": 0,
+          "endLine": 73,
+          "endColumn": 47,
+          "startOffset": 1490,
+          "endOffset": 1537
+        },
+        "nameSpan": {
+          "startLine": 73,
+          "startColumn": 28,
+          "endLine": 73,
+          "endColumn": 34,
+          "startOffset": 1518,
+          "endOffset": 1524
+        },
+        "hashText": "export const others\u000152a0c098df652dbf"
+      },
+      {
+        "id": "s:catalog.ts#Memo~0",
+        "moduleId": "m:catalog.ts",
+        "parentId": null,
+        "kind": "constant",
+        "name": "Memo",
+        "qualifiedName": "Memo",
+        "language": "typescript",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "export const Memo",
+        "typeParameters": [],
+        "callable": null,
+        "valueType": null,
+        "doc": null,
+        "span": {
+          "startLine": 74,
+          "startColumn": 0,
+          "endLine": 74,
+          "endColumn": 37,
+          "startOffset": 1538,
+          "endOffset": 1575
+        },
+        "nameSpan": {
+          "startLine": 74,
+          "startColumn": 13,
+          "endLine": 74,
+          "endColumn": 17,
+          "startOffset": 1551,
+          "endOffset": 1555
+        },
+        "hashText": "export const Memo = memo(() => null)"
+      },
+      {
+        "id": "s:catalog.ts#counter~0",
+        "moduleId": "m:catalog.ts",
+        "parentId": null,
+        "kind": "variable",
+        "name": "counter",
+        "qualifiedName": "counter",
+        "language": "typescript",
+        "visibility": "internal",
+        "exported": false,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "let counter",
+        "typeParameters": [],
+        "callable": null,
+        "valueType": null,
+        "doc": null,
+        "span": {
+          "startLine": 75,
+          "startColumn": 0,
+          "endLine": 75,
+          "endColumn": 16,
+          "startOffset": 1576,
+          "endOffset": 1592
+        },
+        "nameSpan": {
+          "startLine": 75,
+          "startColumn": 4,
+          "endLine": 75,
+          "endColumn": 11,
+          "startOffset": 1580,
+          "endOffset": 1587
+        },
+        "hashText": "let counter = 0"
+      },
+      {
+        "id": "s:catalog.ts#Units~0",
+        "moduleId": "m:catalog.ts",
+        "parentId": null,
+        "kind": "namespace",
+        "name": "Units",
+        "qualifiedName": "Units",
+        "language": "typescript",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "export namespace Units",
+        "typeParameters": [],
+        "callable": null,
+        "valueType": null,
+        "doc": null,
+        "span": {
+          "startLine": 77,
+          "startColumn": 0,
+          "endLine": 82,
+          "endColumn": 1,
+          "startOffset": 1594,
+          "endOffset": 1710
+        },
+        "nameSpan": {
+          "startLine": 77,
+          "startColumn": 17,
+          "endLine": 77,
+          "endColumn": 22,
+          "startOffset": 1611,
+          "endOffset": 1616
+        },
+        "hashText": "export namespace Units {\n  export const \u00013ec3fbec2994f0af\u0001;\n  \u00017bd5247b18fa8ede\u0001\n}"
+      },
+      {
+        "id": "s:catalog.ts#Units.EUR~0",
+        "moduleId": "m:catalog.ts",
+        "parentId": "s:catalog.ts#Units~0",
+        "kind": "constant",
+        "name": "EUR",
+        "qualifiedName": "Units.EUR",
+        "language": "typescript",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "export const EUR",
+        "typeParameters": [],
+        "callable": null,
+        "valueType": null,
+        "doc": null,
+        "span": {
+          "startLine": 78,
+          "startColumn": 2,
+          "endLine": 78,
+          "endColumn": 25,
+          "startOffset": 1621,
+          "endOffset": 1644
+        },
+        "nameSpan": {
+          "startLine": 78,
+          "startColumn": 15,
+          "endLine": 78,
+          "endColumn": 18,
+          "startOffset": 1634,
+          "endOffset": 1637
+        },
+        "hashText": "export const EUR = \"€\""
+      },
+      {
+        "id": "s:catalog.ts#Units.round~0",
+        "moduleId": "m:catalog.ts",
+        "parentId": "s:catalog.ts#Units~0",
+        "kind": "function",
+        "name": "round",
+        "qualifiedName": "Units.round",
+        "language": "typescript",
+        "visibility": "internal",
+        "exported": false,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "function round(value: number): number",
+        "typeParameters": [],
+        "callable": {
+          "parameters": [
+            {
+              "name": "value",
+              "type": { "text": "number" },
+              "optional": false,
+              "rest": false,
+              "defaultValue": null
+            }
+          ],
+          "returnType": { "text": "number" },
+          "throws": [],
+          "complexity": 1,
+          "lineCount": 3
+        },
+        "valueType": null,
+        "doc": null,
+        "span": {
+          "startLine": 79,
+          "startColumn": 2,
+          "endLine": 81,
+          "endColumn": 3,
+          "startOffset": 1647,
+          "endOffset": 1708
+        },
+        "nameSpan": {
+          "startLine": 79,
+          "startColumn": 11,
+          "endLine": 79,
+          "endColumn": 16,
+          "startOffset": 1656,
+          "endOffset": 1661
+        },
+        "hashText": "function round(value: number): number {\n    return value;\n  }"
+      },
+      {
+        "id": "s:catalog.ts#legacy-prices~0",
+        "moduleId": "m:catalog.ts",
+        "parentId": null,
+        "kind": "namespace",
+        "name": "legacy-prices",
+        "qualifiedName": "legacy-prices",
+        "language": "typescript",
+        "visibility": "internal",
+        "exported": false,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "declare module \"legacy-prices\"",
+        "typeParameters": [],
+        "callable": null,
+        "valueType": null,
+        "doc": null,
+        "span": {
+          "startLine": 84,
+          "startColumn": 0,
+          "endLine": 86,
+          "endColumn": 1,
+          "startOffset": 1712,
+          "endOffset": 1791
+        },
+        "nameSpan": {
+          "startLine": 84,
+          "startColumn": 16,
+          "endLine": 84,
+          "endColumn": 29,
+          "startOffset": 1728,
+          "endOffset": 1741
+        },
+        "hashText": "declare module \"legacy-prices\" {\n  \u00014765d48bdbcf065e\u0001\n}"
+      },
+      {
+        "id": "s:catalog.ts#legacy-prices.price~0",
+        "moduleId": "m:catalog.ts",
+        "parentId": "s:catalog.ts#legacy-prices~0",
+        "kind": "function",
+        "name": "price",
+        "qualifiedName": "legacy-prices.price",
+        "language": "typescript",
+        "visibility": "public",
+        "exported": false,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "export function price(id: string): number",
+        "typeParameters": [],
+        "callable": {
+          "parameters": [
+            {
+              "name": "id",
+              "type": { "text": "string" },
+              "optional": false,
+              "rest": false,
+              "defaultValue": null
+            }
+          ],
+          "returnType": { "text": "number" },
+          "throws": [],
+          "complexity": 1,
+          "lineCount": 1
+        },
+        "valueType": null,
+        "doc": null,
+        "span": {
+          "startLine": 85,
+          "startColumn": 2,
+          "endLine": 85,
+          "endColumn": 44,
+          "startOffset": 1747,
+          "endOffset": 1789
+        },
+        "nameSpan": {
+          "startLine": 85,
+          "startColumn": 18,
+          "endLine": 85,
+          "endColumn": 23,
+          "startOffset": 1763,
+          "endOffset": 1768
+        },
+        "hashText": "export function price(id: string): number;"
+      },
+      {
+        "id": "s:catalog.ts#global~0",
+        "moduleId": "m:catalog.ts",
+        "parentId": null,
+        "kind": "namespace",
+        "name": "global",
+        "qualifiedName": "global",
+        "language": "typescript",
+        "visibility": "internal",
+        "exported": false,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "declare global",
+        "typeParameters": [],
+        "callable": null,
+        "valueType": null,
+        "doc": null,
+        "span": {
+          "startLine": 88,
+          "startColumn": 0,
+          "endLine": 92,
+          "endColumn": 1,
+          "startOffset": 1793,
+          "endOffset": 1859
+        },
+        "nameSpan": {
+          "startLine": 88,
+          "startColumn": 8,
+          "endLine": 88,
+          "endColumn": 14,
+          "startOffset": 1801,
+          "endOffset": 1807
+        },
+        "hashText": "declare global {\n  \u000171843928b0d71f7b\u0001\n}"
+      },
+      {
+        "id": "s:catalog.ts#global.Window~0",
+        "moduleId": "m:catalog.ts",
+        "parentId": "s:catalog.ts#global~0",
+        "kind": "interface",
+        "name": "Window",
+        "qualifiedName": "global.Window",
+        "language": "typescript",
+        "visibility": "public",
+        "exported": false,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "interface Window",
+        "typeParameters": [],
+        "callable": null,
+        "valueType": null,
+        "doc": null,
+        "span": {
+          "startLine": 89,
+          "startColumn": 2,
+          "endLine": 91,
+          "endColumn": 3,
+          "startOffset": 1812,
+          "endOffset": 1857
+        },
+        "nameSpan": {
+          "startLine": 89,
+          "startColumn": 12,
+          "endLine": 89,
+          "endColumn": 18,
+          "startOffset": 1822,
+          "endOffset": 1828
+        },
+        "hashText": "interface Window {\n    \u000153c37beace441f01\u0001;\n  }"
+      },
+      {
+        "id": "s:catalog.ts#global.Window.catalog~0",
+        "moduleId": "m:catalog.ts",
+        "parentId": "s:catalog.ts#global.Window~0",
+        "kind": "property",
+        "name": "catalog",
+        "qualifiedName": "global.Window.catalog",
+        "language": "typescript",
+        "visibility": "public",
+        "exported": false,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "catalog?: Catalog",
+        "typeParameters": [],
+        "callable": null,
+        "valueType": { "text": "Catalog" },
+        "doc": null,
+        "span": {
+          "startLine": 90,
+          "startColumn": 4,
+          "endLine": 90,
+          "endColumn": 21,
+          "startOffset": 1835,
+          "endOffset": 1852
+        },
+        "nameSpan": {
+          "startLine": 90,
+          "startColumn": 4,
+          "endLine": 90,
+          "endColumn": 11,
+          "startOffset": 1835,
+          "endOffset": 1842
+        },
+        "hashText": "catalog?: Catalog"
+      }
+    ],
+    "imports": [],
+    "references": [],
+    "endpoints": [],
+    "mounts": [],
+    "diagnostics": []
+  },
+  "index.ts": {
+    "module": {
+      "id": "m:index.ts",
+      "path": "index.ts",
+      "language": "typescript",
+      "name": "index",
+      "namespace": null,
+      "doc": null,
+      "symbolIds": ["s:index.ts#default~0"],
+      "exports": [
+        { "name": "Cart", "symbolId": null, "from": "./cart" },
+        { "name": "views", "symbolId": null, "from": "./CartView" },
+        { "name": "filter", "symbolId": null, "from": "./catalog" },
+        { "name": "Catalog", "symbolId": null, "from": "./catalog" },
+        { "name": "CatalogStatus", "symbolId": null, "from": "./catalog" },
+        { "name": "*", "symbolId": null, "from": "./cart" },
+        { "name": "catalog", "symbolId": null, "from": "./catalog" },
+        { "name": "default", "symbolId": "s:index.ts#default~0", "from": null },
+        { "name": "missing", "symbolId": null, "from": null }
+      ],
+      "lineCount": 13
+    },
+    "symbols": [
+      {
+        "id": "s:index.ts#default~0",
+        "moduleId": "m:index.ts",
+        "parentId": null,
+        "kind": "function",
+        "name": "default",
+        "qualifiedName": "default",
+        "language": "typescript",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "export default function ()",
+        "typeParameters": [],
+        "callable": {
+          "parameters": [],
+          "returnType": null,
+          "throws": [],
+          "complexity": 1,
+          "lineCount": 3
+        },
+        "valueType": null,
+        "doc": null,
+        "span": {
+          "startLine": 10,
+          "startColumn": 0,
+          "endLine": 12,
+          "endColumn": 1,
+          "startOffset": 294,
+          "endOffset": 345
+        },
+        "nameSpan": {
+          "startLine": 10,
+          "startColumn": 7,
+          "endLine": 10,
+          "endColumn": 14,
+          "startOffset": 301,
+          "endOffset": 308
+        },
+        "hashText": "export default function () {\n  return new Cart();\n}"
+      }
+    ],
+    "imports": [],
+    "references": [],
+    "endpoints": [],
+    "mounts": [],
+    "diagnostics": []
+  },
+  "legacy.cts": {
+    "module": {
+      "id": "m:legacy.cts",
+      "path": "legacy.cts",
+      "language": "typescript",
+      "name": "legacy",
+      "namespace": null,
+      "doc": null,
+      "symbolIds": ["s:legacy.cts#legacy~0"],
+      "exports": [{ "name": "default", "symbolId": "s:legacy.cts#legacy~0", "from": null }],
+      "lineCount": 4
+    },
+    "symbols": [
+      {
+        "id": "s:legacy.cts#legacy~0",
+        "moduleId": "m:legacy.cts",
+        "parentId": null,
+        "kind": "function",
+        "name": "legacy",
+        "qualifiedName": "legacy",
+        "language": "typescript",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "function legacy(): void",
+        "typeParameters": [],
+        "callable": {
+          "parameters": [],
+          "returnType": { "text": "void" },
+          "throws": [],
+          "complexity": 1,
+          "lineCount": 1
+        },
+        "valueType": null,
+        "doc": {
+          "format": "jsdoc",
+          "summary": "Punto de entrada antiguo.",
+          "description": "",
+          "params": [],
+          "returns": null,
+          "throws": [],
+          "examples": [],
+          "deprecated": null,
+          "tags": [],
+          "span": {
+            "startLine": 1,
+            "startColumn": 0,
+            "endLine": 1,
+            "endColumn": 32,
+            "startOffset": 0,
+            "endOffset": 32
+          }
+        },
+        "span": {
+          "startLine": 2,
+          "startColumn": 0,
+          "endLine": 2,
+          "endColumn": 26,
+          "startOffset": 33,
+          "endOffset": 59
+        },
+        "nameSpan": {
+          "startLine": 2,
+          "startColumn": 9,
+          "endLine": 2,
+          "endColumn": 15,
+          "startOffset": 42,
+          "endOffset": 48
+        },
+        "hashText": "function legacy(): void {}"
+      }
+    ],
+    "imports": [],
+    "references": [],
+    "endpoints": [],
+    "mounts": [],
+    "diagnostics": []
+  }
+}
