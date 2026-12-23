@@ -11,6 +11,8 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   // `next dev` no crea ni toca `AGENTS.md`: las reglas de agentes están en la raíz.
   agentRules: false,
+  // Lo mismo con sus avisos de actualización, que `agentRules` no cubre.
+  experimental: { agentUpgrade: false },
   turbopack: {
     rules: {
       "*.css": {

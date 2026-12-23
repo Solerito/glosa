@@ -1,0 +1,903 @@
+{
+  "Badge.jsx": {
+    "module": {
+      "id": "m:Badge.jsx",
+      "path": "Badge.jsx",
+      "language": "javascript",
+      "name": "Badge",
+      "namespace": null,
+      "doc": null,
+      "symbolIds": ["s:Badge.jsx#default~0"],
+      "exports": [
+        { "name": "slugify", "symbolId": null, "from": "./slug" },
+        { "name": "*", "symbolId": null, "from": "./store.cjs" },
+        { "name": "default", "symbolId": "s:Badge.jsx#default~0", "from": null }
+      ],
+      "lineCount": 7
+    },
+    "symbols": [
+      {
+        "id": "s:Badge.jsx#default~0",
+        "moduleId": "m:Badge.jsx",
+        "parentId": null,
+        "kind": "function",
+        "name": "default",
+        "qualifiedName": "default",
+        "language": "javascript",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "export default function ({ label, ...props })",
+        "typeParameters": [],
+        "callable": {
+          "parameters": [
+            {
+              "name": "{ label, ...props }",
+              "type": null,
+              "optional": false,
+              "rest": false,
+              "defaultValue": null
+            }
+          ],
+          "returnType": null,
+          "throws": [],
+          "complexity": 1,
+          "lineCount": 3
+        },
+        "valueType": null,
+        "doc": {
+          "format": "jsdoc",
+          "summary": "",
+          "description": "",
+          "params": [],
+          "returns": null,
+          "throws": [],
+          "examples": [],
+          "deprecated": "Usa `Tag`.",
+          "tags": [],
+          "span": {
+            "startLine": 4,
+            "startColumn": 0,
+            "endLine": 4,
+            "endColumn": 29,
+            "startOffset": 64,
+            "endOffset": 93
+          }
+        },
+        "span": {
+          "startLine": 5,
+          "startColumn": 0,
+          "endLine": 7,
+          "endColumn": 1,
+          "startOffset": 94,
+          "endOffset": 185
+        },
+        "nameSpan": {
+          "startLine": 5,
+          "startColumn": 7,
+          "endLine": 5,
+          "endColumn": 14,
+          "startOffset": 101,
+          "endOffset": 108
+        },
+        "hashText": "export default function ({ label, ...props }) {\n  return <span {...props}>{label}</span>;\n}"
+      }
+    ],
+    "imports": [],
+    "references": [],
+    "endpoints": [],
+    "mounts": [],
+    "diagnostics": []
+  },
+  "single.cjs": {
+    "module": {
+      "id": "m:single.cjs",
+      "path": "single.cjs",
+      "language": "javascript",
+      "name": "single",
+      "namespace": null,
+      "doc": null,
+      "symbolIds": ["s:single.cjs#createServer~0"],
+      "exports": [{ "name": "default", "symbolId": null, "from": "./server" }],
+      "lineCount": 3
+    },
+    "symbols": [
+      {
+        "id": "s:single.cjs#createServer~0",
+        "moduleId": "m:single.cjs",
+        "parentId": null,
+        "kind": "constant",
+        "name": "createServer",
+        "qualifiedName": "createServer",
+        "language": "javascript",
+        "visibility": "internal",
+        "exported": false,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "const createServer",
+        "typeParameters": [],
+        "callable": null,
+        "valueType": null,
+        "doc": null,
+        "span": {
+          "startLine": 1,
+          "startColumn": 0,
+          "endLine": 1,
+          "endColumn": 41,
+          "startOffset": 0,
+          "endOffset": 41
+        },
+        "nameSpan": {
+          "startLine": 1,
+          "startColumn": 6,
+          "endLine": 1,
+          "endColumn": 18,
+          "startOffset": 6,
+          "endOffset": 18
+        },
+        "hashText": "const createServer = require(\"./server\")"
+      }
+    ],
+    "imports": [],
+    "references": [],
+    "endpoints": [],
+    "mounts": [],
+    "diagnostics": []
+  },
+  "slug.js": {
+    "module": {
+      "id": "m:slug.js",
+      "path": "slug.js",
+      "language": "javascript",
+      "name": "slug",
+      "namespace": null,
+      "doc": null,
+      "symbolIds": ["s:slug.js#MAX_LENGTH~0", "s:slug.js#slugify~0", "s:slug.js#SlugRegistry~0"],
+      "exports": [
+        { "name": "slugify", "symbolId": "s:slug.js#slugify~0", "from": null },
+        { "name": "SlugRegistry", "symbolId": "s:slug.js#SlugRegistry~0", "from": null }
+      ],
+      "lineCount": 28
+    },
+    "symbols": [
+      {
+        "id": "s:slug.js#MAX_LENGTH~0",
+        "moduleId": "m:slug.js",
+        "parentId": null,
+        "kind": "constant",
+        "name": "MAX_LENGTH",
+        "qualifiedName": "MAX_LENGTH",
+        "language": "javascript",
+        "visibility": "internal",
+        "exported": false,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "const MAX_LENGTH",
+        "typeParameters": [],
+        "callable": null,
+        "valueType": null,
+        "doc": null,
+        "span": {
+          "startLine": 1,
+          "startColumn": 0,
+          "endLine": 1,
+          "endColumn": 22,
+          "startOffset": 0,
+          "endOffset": 22
+        },
+        "nameSpan": {
+          "startLine": 1,
+          "startColumn": 6,
+          "endLine": 1,
+          "endColumn": 16,
+          "startOffset": 6,
+          "endOffset": 16
+        },
+        "hashText": "const MAX_LENGTH = 60"
+      },
+      {
+        "id": "s:slug.js#slugify~0",
+        "moduleId": "m:slug.js",
+        "parentId": null,
+        "kind": "function",
+        "name": "slugify",
+        "qualifiedName": "slugify",
+        "language": "javascript",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "export function slugify(title)",
+        "typeParameters": [],
+        "callable": {
+          "parameters": [
+            {
+              "name": "title",
+              "type": { "text": "string" },
+              "optional": false,
+              "rest": false,
+              "defaultValue": null
+            }
+          ],
+          "returnType": { "text": "string" },
+          "throws": [],
+          "complexity": 1,
+          "lineCount": 9
+        },
+        "valueType": null,
+        "doc": {
+          "format": "jsdoc",
+          "summary": "Convierte un título en un identificador para URL.",
+          "description": "",
+          "params": [{ "name": "title", "text": "" }],
+          "returns": "",
+          "throws": [],
+          "examples": [],
+          "deprecated": null,
+          "tags": [],
+          "span": {
+            "startLine": 3,
+            "startColumn": 0,
+            "endLine": 7,
+            "endColumn": 3,
+            "startOffset": 24,
+            "endOffset": 130
+          }
+        },
+        "span": {
+          "startLine": 8,
+          "startColumn": 0,
+          "endLine": 16,
+          "endColumn": 1,
+          "startOffset": 131,
+          "endOffset": 344
+        },
+        "nameSpan": {
+          "startLine": 8,
+          "startColumn": 16,
+          "endLine": 8,
+          "endColumn": 23,
+          "startOffset": 147,
+          "endOffset": 154
+        },
+        "hashText": "export function slugify(title) {\n  return title\n    .normalize(\"NFD\")\n    .replace(/\\p{Diacritic}/gu, \"\")\n    .toLowerCase()\n    .replace(/[^a-z0-9]+/g, \"-\")\n    .replace(/^-|-$/g, \"\")\n    .slice(0, MAX_LENGTH);\n}"
+      },
+      {
+        "id": "s:slug.js#SlugRegistry~0",
+        "moduleId": "m:slug.js",
+        "parentId": null,
+        "kind": "class",
+        "name": "SlugRegistry",
+        "qualifiedName": "SlugRegistry",
+        "language": "javascript",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "export class SlugRegistry",
+        "typeParameters": [],
+        "callable": null,
+        "valueType": null,
+        "doc": null,
+        "span": {
+          "startLine": 18,
+          "startColumn": 0,
+          "endLine": 28,
+          "endColumn": 1,
+          "startOffset": 346,
+          "endOffset": 586
+        },
+        "nameSpan": {
+          "startLine": 18,
+          "startColumn": 13,
+          "endLine": 18,
+          "endColumn": 25,
+          "startOffset": 359,
+          "endOffset": 371
+        },
+        "hashText": "export class SlugRegistry {\n  \u0001a60380a1a15f110a\u0001;\n\n  \u00018982ca330ae3362e\u0001\n}"
+      },
+      {
+        "id": "s:slug.js#SlugRegistry.%23used~0",
+        "moduleId": "m:slug.js",
+        "parentId": "s:slug.js#SlugRegistry~0",
+        "kind": "field",
+        "name": "#used",
+        "qualifiedName": "SlugRegistry.#used",
+        "language": "javascript",
+        "visibility": "private",
+        "exported": false,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "#used",
+        "typeParameters": [],
+        "callable": null,
+        "valueType": null,
+        "doc": null,
+        "span": {
+          "startLine": 19,
+          "startColumn": 2,
+          "endLine": 19,
+          "endColumn": 19,
+          "startOffset": 376,
+          "endOffset": 393
+        },
+        "nameSpan": {
+          "startLine": 19,
+          "startColumn": 2,
+          "endLine": 19,
+          "endColumn": 7,
+          "startOffset": 376,
+          "endOffset": 381
+        },
+        "hashText": "#used = new Set()"
+      },
+      {
+        "id": "s:slug.js#SlugRegistry.unique~0",
+        "moduleId": "m:slug.js",
+        "parentId": "s:slug.js#SlugRegistry~0",
+        "kind": "method",
+        "name": "unique",
+        "qualifiedName": "SlugRegistry.unique",
+        "language": "javascript",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "unique(title)",
+        "typeParameters": [],
+        "callable": {
+          "parameters": [
+            {
+              "name": "title",
+              "type": null,
+              "optional": false,
+              "rest": false,
+              "defaultValue": null
+            }
+          ],
+          "returnType": null,
+          "throws": [],
+          "complexity": 1,
+          "lineCount": 7
+        },
+        "valueType": null,
+        "doc": null,
+        "span": {
+          "startLine": 21,
+          "startColumn": 2,
+          "endLine": 27,
+          "endColumn": 3,
+          "startOffset": 398,
+          "endOffset": 584
+        },
+        "nameSpan": {
+          "startLine": 21,
+          "startColumn": 2,
+          "endLine": 21,
+          "endColumn": 8,
+          "startOffset": 398,
+          "endOffset": 404
+        },
+        "hashText": "unique(title) {\n    const base = slugify(title);\n    let slug = base;\n    for (let n = 2; this.#used.has(slug); n++) slug = `${base}-${n}`;\n    this.#used.add(slug);\n    return slug;\n  }"
+      }
+    ],
+    "imports": [],
+    "references": [],
+    "endpoints": [],
+    "mounts": [],
+    "diagnostics": []
+  },
+  "store.cjs": {
+    "module": {
+      "id": "m:store.cjs",
+      "path": "store.cjs",
+      "language": "javascript",
+      "name": "store",
+      "namespace": null,
+      "doc": null,
+      "symbolIds": [
+        "s:store.cjs#slugify~0",
+        "s:store.cjs#config~0",
+        "s:store.cjs#save~0",
+        "s:store.cjs#prices~0",
+        "s:store.cjs#total~0",
+        "s:store.cjs#clear~0",
+        "s:store.cjs#count~0",
+        "s:store.cjs#Store~0"
+      ],
+      "exports": [
+        { "name": "save", "symbolId": "s:store.cjs#save~0", "from": null },
+        { "name": "remove", "symbolId": "s:store.cjs#clear~0", "from": null },
+        { "name": "config", "symbolId": null, "from": "./config" },
+        { "name": "count", "symbolId": "s:store.cjs#count~0", "from": null },
+        { "name": "VERSION", "symbolId": null, "from": null },
+        { "name": "Store", "symbolId": "s:store.cjs#Store~0", "from": null }
+      ],
+      "lineCount": 39
+    },
+    "symbols": [
+      {
+        "id": "s:store.cjs#slugify~0",
+        "moduleId": "m:store.cjs",
+        "parentId": null,
+        "kind": "constant",
+        "name": "slugify",
+        "qualifiedName": "slugify",
+        "language": "javascript",
+        "visibility": "internal",
+        "exported": false,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "const { slugify }",
+        "typeParameters": [],
+        "callable": null,
+        "valueType": null,
+        "doc": null,
+        "span": {
+          "startLine": 3,
+          "startColumn": 0,
+          "endLine": 3,
+          "endColumn": 38,
+          "startOffset": 15,
+          "endOffset": 53
+        },
+        "nameSpan": {
+          "startLine": 3,
+          "startColumn": 8,
+          "endLine": 3,
+          "endColumn": 15,
+          "startOffset": 23,
+          "endOffset": 30
+        },
+        "hashText": "const { slugify } = require(\"./slug\")"
+      },
+      {
+        "id": "s:store.cjs#config~0",
+        "moduleId": "m:store.cjs",
+        "parentId": null,
+        "kind": "constant",
+        "name": "config",
+        "qualifiedName": "config",
+        "language": "javascript",
+        "visibility": "internal",
+        "exported": false,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "const config",
+        "typeParameters": [],
+        "callable": null,
+        "valueType": null,
+        "doc": null,
+        "span": {
+          "startLine": 4,
+          "startColumn": 0,
+          "endLine": 4,
+          "endColumn": 35,
+          "startOffset": 54,
+          "endOffset": 89
+        },
+        "nameSpan": {
+          "startLine": 4,
+          "startColumn": 6,
+          "endLine": 4,
+          "endColumn": 12,
+          "startOffset": 60,
+          "endOffset": 66
+        },
+        "hashText": "const config = require(\"./config\")"
+      },
+      {
+        "id": "s:store.cjs#save~0",
+        "moduleId": "m:store.cjs",
+        "parentId": null,
+        "kind": "function",
+        "name": "save",
+        "qualifiedName": "save",
+        "language": "javascript",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "function save(name, price = 0)",
+        "typeParameters": [],
+        "callable": {
+          "parameters": [
+            {
+              "name": "name",
+              "type": { "text": "string" },
+              "optional": false,
+              "rest": false,
+              "defaultValue": null
+            },
+            {
+              "name": "price",
+              "type": { "text": "number" },
+              "optional": true,
+              "rest": false,
+              "defaultValue": "0"
+            }
+          ],
+          "returnType": { "text": "string" },
+          "throws": [],
+          "complexity": 1,
+          "lineCount": 3
+        },
+        "valueType": null,
+        "doc": {
+          "format": "jsdoc",
+          "summary": "Guarda un artículo.",
+          "description": "",
+          "params": [
+            { "name": "name", "text": "Nombre del artículo." },
+            { "name": "price", "text": "Precio en euros." }
+          ],
+          "returns": "Su identificador.",
+          "throws": [{ "type": "TypeError", "text": "Si no hay nombre." }],
+          "examples": ["save(\"Té\", 2);"],
+          "deprecated": null,
+          "tags": [],
+          "span": {
+            "startLine": 6,
+            "startColumn": 0,
+            "endLine": 15,
+            "endColumn": 3,
+            "startOffset": 91,
+            "endOffset": 325
+          }
+        },
+        "span": {
+          "startLine": 16,
+          "startColumn": 0,
+          "endLine": 18,
+          "endColumn": 1,
+          "startOffset": 326,
+          "endOffset": 384
+        },
+        "nameSpan": {
+          "startLine": 16,
+          "startColumn": 9,
+          "endLine": 16,
+          "endColumn": 13,
+          "startOffset": 335,
+          "endOffset": 339
+        },
+        "hashText": "function save(name, price = 0) {\n  return slugify(name);\n}"
+      },
+      {
+        "id": "s:store.cjs#prices~0",
+        "moduleId": "m:store.cjs",
+        "parentId": null,
+        "kind": "variable",
+        "name": "prices",
+        "qualifiedName": "prices",
+        "language": "javascript",
+        "visibility": "internal",
+        "exported": false,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "let prices",
+        "typeParameters": [],
+        "callable": null,
+        "valueType": { "text": "Map<string, number>" },
+        "doc": {
+          "format": "jsdoc",
+          "summary": "",
+          "description": "",
+          "params": [],
+          "returns": null,
+          "throws": [],
+          "examples": [],
+          "deprecated": null,
+          "tags": [{ "name": "type", "text": "{Map<string, number>}" }],
+          "span": {
+            "startLine": 20,
+            "startColumn": 0,
+            "endLine": 20,
+            "endColumn": 34,
+            "startOffset": 386,
+            "endOffset": 420
+          }
+        },
+        "span": {
+          "startLine": 21,
+          "startColumn": 0,
+          "endLine": 21,
+          "endColumn": 23,
+          "startOffset": 421,
+          "endOffset": 444
+        },
+        "nameSpan": {
+          "startLine": 21,
+          "startColumn": 4,
+          "endLine": 21,
+          "endColumn": 10,
+          "startOffset": 425,
+          "endOffset": 431
+        },
+        "hashText": "let prices = new Map()"
+      },
+      {
+        "id": "s:store.cjs#total~0",
+        "moduleId": "m:store.cjs",
+        "parentId": null,
+        "kind": "variable",
+        "name": "total",
+        "qualifiedName": "total",
+        "language": "javascript",
+        "visibility": "internal",
+        "exported": false,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "var total",
+        "typeParameters": [],
+        "callable": null,
+        "valueType": null,
+        "doc": null,
+        "span": {
+          "startLine": 22,
+          "startColumn": 0,
+          "endLine": 22,
+          "endColumn": 14,
+          "startOffset": 445,
+          "endOffset": 459
+        },
+        "nameSpan": {
+          "startLine": 22,
+          "startColumn": 4,
+          "endLine": 22,
+          "endColumn": 9,
+          "startOffset": 449,
+          "endOffset": 454
+        },
+        "hashText": "var total = 0"
+      },
+      {
+        "id": "s:store.cjs#clear~0",
+        "moduleId": "m:store.cjs",
+        "parentId": null,
+        "kind": "function",
+        "name": "clear",
+        "qualifiedName": "clear",
+        "language": "javascript",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "const clear = ()",
+        "typeParameters": [],
+        "callable": {
+          "parameters": [],
+          "returnType": null,
+          "throws": [],
+          "complexity": 1,
+          "lineCount": 1
+        },
+        "valueType": null,
+        "doc": null,
+        "span": {
+          "startLine": 24,
+          "startColumn": 0,
+          "endLine": 24,
+          "endColumn": 35,
+          "startOffset": 461,
+          "endOffset": 496
+        },
+        "nameSpan": {
+          "startLine": 24,
+          "startColumn": 6,
+          "endLine": 24,
+          "endColumn": 11,
+          "startOffset": 467,
+          "endOffset": 472
+        },
+        "hashText": "const clear = () => prices.clear()"
+      },
+      {
+        "id": "s:store.cjs#count~0",
+        "moduleId": "m:store.cjs",
+        "parentId": null,
+        "kind": "function",
+        "name": "count",
+        "qualifiedName": "count",
+        "language": "javascript",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "module.exports.count = function ()",
+        "typeParameters": [],
+        "callable": {
+          "parameters": [],
+          "returnType": null,
+          "throws": [],
+          "complexity": 1,
+          "lineCount": 3
+        },
+        "valueType": null,
+        "doc": null,
+        "span": {
+          "startLine": 27,
+          "startColumn": 0,
+          "endLine": 29,
+          "endColumn": 2,
+          "startOffset": 548,
+          "endOffset": 609
+        },
+        "nameSpan": {
+          "startLine": 27,
+          "startColumn": 15,
+          "endLine": 27,
+          "endColumn": 20,
+          "startOffset": 563,
+          "endOffset": 568
+        },
+        "hashText": "module.exports.count = function () {\n  return prices.size;\n};"
+      },
+      {
+        "id": "s:store.cjs#Store~0",
+        "moduleId": "m:store.cjs",
+        "parentId": null,
+        "kind": "class",
+        "name": "Store",
+        "qualifiedName": "Store",
+        "language": "javascript",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "exports.Store = class",
+        "typeParameters": [],
+        "callable": null,
+        "valueType": null,
+        "doc": null,
+        "span": {
+          "startLine": 31,
+          "startColumn": 0,
+          "endLine": 39,
+          "endColumn": 2,
+          "startOffset": 635,
+          "endOffset": 778
+        },
+        "nameSpan": {
+          "startLine": 31,
+          "startColumn": 8,
+          "endLine": 31,
+          "endColumn": 13,
+          "startOffset": 643,
+          "endOffset": 648
+        },
+        "hashText": "exports.Store = class {\n  \u00019dc605f37d3f7606\u0001;\n  \u0001419b3aeaa4a4a4cd\u0001;\n\n  \u0001f9e358315eae1aee\u0001\n};"
+      },
+      {
+        "id": "s:store.cjs#Store.%23items~0",
+        "moduleId": "m:store.cjs",
+        "parentId": "s:store.cjs#Store~0",
+        "kind": "field",
+        "name": "#items",
+        "qualifiedName": "Store.#items",
+        "language": "javascript",
+        "visibility": "private",
+        "exported": false,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "#items",
+        "typeParameters": [],
+        "callable": null,
+        "valueType": null,
+        "doc": null,
+        "span": {
+          "startLine": 32,
+          "startColumn": 2,
+          "endLine": 32,
+          "endColumn": 13,
+          "startOffset": 661,
+          "endOffset": 672
+        },
+        "nameSpan": {
+          "startLine": 32,
+          "startColumn": 2,
+          "endLine": 32,
+          "endColumn": 8,
+          "startOffset": 661,
+          "endOffset": 667
+        },
+        "hashText": "#items = []"
+      },
+      {
+        "id": "s:store.cjs#Store.empty~0",
+        "moduleId": "m:store.cjs",
+        "parentId": "s:store.cjs#Store~0",
+        "kind": "field",
+        "name": "empty",
+        "qualifiedName": "Store.empty",
+        "language": "javascript",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": ["static"],
+        "decorators": [],
+        "signature": "static empty",
+        "typeParameters": [],
+        "callable": null,
+        "valueType": null,
+        "doc": null,
+        "span": {
+          "startLine": 33,
+          "startColumn": 2,
+          "endLine": 33,
+          "endColumn": 22,
+          "startOffset": 676,
+          "endOffset": 696
+        },
+        "nameSpan": {
+          "startLine": 33,
+          "startColumn": 9,
+          "endLine": 33,
+          "endColumn": 14,
+          "startOffset": 683,
+          "endOffset": 688
+        },
+        "hashText": "static empty = false"
+      },
+      {
+        "id": "s:store.cjs#Store.size~0",
+        "moduleId": "m:store.cjs",
+        "parentId": "s:store.cjs#Store~0",
+        "kind": "property",
+        "name": "size",
+        "qualifiedName": "Store.size",
+        "language": "javascript",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "get size()",
+        "typeParameters": [],
+        "callable": null,
+        "valueType": { "text": "number" },
+        "doc": {
+          "format": "jsdoc",
+          "summary": "",
+          "description": "",
+          "params": [],
+          "returns": "",
+          "throws": [],
+          "examples": [],
+          "deprecated": null,
+          "tags": [],
+          "span": {
+            "startLine": 35,
+            "startColumn": 2,
+            "endLine": 35,
+            "endColumn": 26,
+            "startOffset": 701,
+            "endOffset": 725
+          }
+        },
+        "span": {
+          "startLine": 36,
+          "startColumn": 2,
+          "endLine": 38,
+          "endColumn": 3,
+          "startOffset": 728,
+          "endOffset": 775
+        },
+        "nameSpan": {
+          "startLine": 36,
+          "startColumn": 6,
+          "endLine": 36,
+          "endColumn": 10,
+          "startOffset": 732,
+          "endOffset": 736
+        },
+        "hashText": "get size() {\n    return this.#items.length;\n  }"
+      }
+    ],
+    "imports": [],
+    "references": [],
+    "endpoints": [],
+    "mounts": [],
+    "diagnostics": []
+  }
+}

@@ -1,6 +1,6 @@
 # Arquitectura
 
-Describe lo que hay hoy (tarea 1.2). Lo planeado está en `PLAN.md`.
+Describe lo que hay hoy (tarea 1.3). Lo planeado está en `PLAN.md`.
 
 ## Monorepo
 - Gestor: pnpm 12.30.1. `pnpm-workspace.yaml` declara `packages/*` y `apps/*`; hoy existen `packages/engine` y `apps/web`.
@@ -12,14 +12,15 @@ Describe lo que hay hoy (tarea 1.2). Lo planeado está en `PLAN.md`.
 `packages/engine` (`@glosa/engine`, privado). Su `index.ts` exporta:
 - La entrada: `openInput`, `omittedFolderReason` y los tipos `OpenedInput`, `ReadResult`, `InputFailure` y `SourceLanguage` (ver «Entrada e inventario»).
 - El análisis: `createCodeParser`, los errores, `GrammarHost`, `HighlightHost` y sus tipos.
-- El modelo: sus tipos, `MODEL_VERSION`, `moduleId`, `symbolId` y `readStoredProject`.
+- El modelo: sus tipos, `MODEL_VERSION`, `moduleId`, `symbolId`, `createSymbolIds` y `readStoredProject`.
+- Los adaptadores: `languageAdapters` y `SymbolAdapter` (ver «Adaptadores»).
 - Los tipos del protocolo y de los adaptadores.
 
 Carpetas y archivos:
 - `src/model`: tipos compartidos y lectura de proyectos guardados (ver «Modelo»).
 - `src/input`: abre un zip o una carpeta y hace el inventario (ver «Entrada e inventario»).
 - `src/protocol.ts`: tipos de los mensajes con el worker (ver «Contratos»).
-- `src/adapters/types.ts`: el contrato de un adaptador. Todavía no hay ningún adaptador.
+- `src/adapters`: el contrato (`types.ts`), el registro (`registry.ts`) y el adaptador de TypeScript y JavaScript (ver «Adaptadores»).
 - `src/parsing`: `code-parser.ts`, `runtime.ts`, `grammar-loader.ts` y `grammar-host.ts`.
 - `src`: código del motor. Su `tsconfig.json` hereda la base y añade `skipLibCheck`.
 - `test`: pruebas con Vitest. Su `tsconfig.json` añade `types: ["node"]` y `skipLibCheck`.
@@ -40,11 +41,11 @@ Los tipos y sus requisitos están en `docs/specs/1.1-modelo-y-contratos.md` y en
 | `references.ts` | Comprobaciones entre datos que el esquema no ve. |
 | `stored-project.ts` | `readStoredProject`. |
 
-Son contratos. Hoy nada construye un modelo desde un proyecto.
+Son contratos. El adaptador saca la parte de cada archivo (`FileExtraction`), pero todavía nada construye un `ProjectModel` completo.
 
 ### Identificadores
 - Módulo: `m:ruta`. Símbolo: `s:ruta#nombreCualificado~n`.
-- `n` empieza en 0 y cuenta los símbolos del archivo con el mismo `qualifiedName`, en orden de aparición. Quien llama calcula `n`.
+- `n` empieza en 0 y cuenta los símbolos del archivo con el mismo `qualifiedName`, en orden de aparición. `createSymbolIds(path)` devuelve una función que la lleva: se llama una vez por símbolo, en orden. `symbolId` sigue aceptando la `n` a mano.
 - En la ruta y el nombre, `%`, `#` y `~` se escriben `%25`, `%23` y `%7E`.
 - Un identificador se compara. No se trocea para sacar la ruta.
 
@@ -72,6 +73,73 @@ La CSP del worker no permite `eval`, y `zod` lo prueba para compilar sus esquema
 ## Contratos
 - `protocol.ts`: `EngineRequest`, `EngineEvent`, `EngineResult` y `EngineErrorCode`. Son solo tipos: el motor no tiene worker. **La web todavía usa su protocolo provisional** (`apps/web/src/worker/protocol.ts`) y adoptará el del motor en la 1.8.
 - `adapters/types.ts`: `LanguageAdapter` y lo que entrega sin enlazar (`FileExtraction`, `RawImport`, `RawReference`, `RawMount`, `ProjectIndex`, `ImportResolution`).
+
+## Adaptadores
+Sacan de un árbol lo que declara un archivo. Los requisitos están en `docs/specs/1.3-adaptador-typescript-simbolos.md`. Hoy la web no los usa.
+
+### Registro
+- `registry.ts` define `SymbolAdapter`: `LanguageAdapter` sin `resolveImport` (planeado en la 1.4) ni `renderDoc` (4.4). Tiene `id`, `label`, `extensions`, `grammarFor` y `extract`.
+- `languageAdapters` es la lista: `typescript` y `javascript`. Sirve como `SourceLanguage[]` en `openInput`. Añadir un lenguaje es añadir una línea.
+- `typescript` cubre `.ts`, `.tsx`, `.mts` y `.cts` (`.tsx` usa la gramática `tsx`). `javascript` cubre `.js`, `.jsx`, `.mjs` y `.cjs`.
+- Comparten el código. Solo `javascript` entiende CommonJS y usa los tipos del JSDoc cuando el código no los escribe.
+
+### Archivos de `adapters/typescript`
+| Archivo | Qué hace |
+|---|---|
+| `adapters.ts` | Define los dos adaptadores y sus reglas. |
+| `extract.ts` | `extractFile`: une el resto, elige el comentario del módulo y aplica el tope de tamaño. |
+| `context.ts` | Lo que se va juntando de un archivo, los topes de símbolos y niveles, el nombre cualificado y a quién pertenece cada comentario. |
+| `declarations.ts` | Declaraciones de primer nivel y de `namespace`, variables y patrones. |
+| `members.ts` | Miembros de clase, interfaz, tipo objeto y enum. |
+| `callable.ts` | Parámetros, tipos y modificadores, como texto del código. |
+| `exports.ts` | Formas de exportar, CommonJS y a qué símbolo apunta cada una. |
+| `errors.ts` | Código roto: cabeceras no fiables, cuenta de errores y `export` atrapados. |
+| `comments.ts` | Saca los comentarios del árbol y busca el `/** */` que precede. |
+| `jsdoc.ts` | Lee el texto de un `/** */`. |
+| `hash-text.ts` | Calcula `hashText`. |
+| `size.ts` | Bytes UTF-8 del JSON y cuántos elementos caben. |
+| `source.ts` | Posiciones, nombres y firmas en una línea. |
+
+### De un árbol a `FileExtraction`
+1. `collectComments` recoge los comentarios del árbol y se elige el del módulo.
+2. Las sentencias de primer nivel se miran en orden, desde una pila. No hay recorridos recursivos sobre sentencias anidadas en `namespace`, `declare` o errores. Si la señal se cancela, se para.
+3. Cada declaración crea borradores de símbolo, y cada `export` queda anotado.
+4. Los borradores se ordenan por posición y `createSymbolIds` les da identificador.
+5. `resolveExports` enlaza cada exportación con su símbolo y marca lo exportado.
+6. Se completan visibilidad, `exported` y `hashText`.
+7. Se meten los símbolos y las exportaciones que caben en el tope de salida.
+
+El módulo se llama como el archivo sin la última extensión y su `namespace` es `null`. Las exportaciones de dentro de un `namespace` o `declare module` no salen en `module.exports`.
+
+### Lo que queda vacío
+Hasta la 1.4: `imports` y `references` van vacíos, `complexity` vale 1 y `throws` va vacío. Hasta la 1.5: `endpoints` y `mounts` van vacíos. Los `import` solo se anotan por dentro, para saber el `from` de lo que se reexporta. `bodyHash` no lo pone el adaptador: entrega `hashText`.
+
+### Topes
+| Constante | Valor | Al pasarse |
+|---|---|---|
+| `MAX_SYMBOLS` (`context.ts`) | 10.000 símbolos por archivo | `limit-reached`, `params.limit: "symbols"` |
+| `MAX_DEPTH` (`context.ts`) | 32 niveles | `limit-reached`, `params.limit: "depth"` |
+| `MAX_RESULT_BYTES` (`extract.ts`) | 50 MB (52.428.800 bytes UTF-8 del JSON) | Se omite lo que no cabe, `limit: "symbols"` |
+| `MAX_QUALIFIED_NAME` (`context.ts`) | 500 caracteres | Se recorta y acaba en `…` y un resumen del nombre entero |
+| `MAX_SIGNATURE` (`source.ts`) | 1.000 caracteres | Se recorta con `…` |
+| `MAX_CHAIN` (`exports.ts`) | 32 asignaciones en `a = b = …` de CommonJS | La asignación no exporta nada, sin aviso |
+
+En el tope de salida, las exportaciones tienen reservada hasta la mitad del sitio.
+
+### `hashText`
+Es el texto que se resumirá para caducar las explicaciones.
+- Parte del código del símbolo, sin los `/** */`.
+- De cada símbolo que contiene no lleva el texto, sino su resumen (dos FNV-1a, 16 caracteres hexadecimales). Así el total no crece al cuadrado.
+- En una variable, delante va lo que precede al primer nombre (`export const`).
+- Si varios nombres salen del mismo patrón, cada uno lleva ese prefijo, su nombre y el resumen del trozo.
+
+**Cambiar este cálculo caducaría las explicaciones guardadas.**
+
+### Código roto
+- No lanza por errores de sintaxis. Sale un diagnóstico `syntax-error` por archivo, con el número de errores y la posición del primero.
+- Un símbolo con la cabecera rota no sale. Se da por rota también la de lo que va pegado en la misma línea a un trozo que no se entiende.
+- Lo que va detrás de un `{`, `(` o `[` sin cerrar puede ser local de una función: de ahí solo valen los `export` y los `import`.
+- Los `export` atrapados dentro de una sentencia con errores se tratan como de primer nivel.
 
 ## Entrada e inventario
 Está en `packages/engine/src/input`. Los requisitos, los motivos para saltar un archivo y las listas de carpetas están en `docs/specs/1.2-entrada-e-inventario.md`. Hoy la web no lo usa.
@@ -177,7 +245,9 @@ Ejecuta `scripts/copy-grammars.mjs [destino]`. Por defecto copia a `apps/web/pub
 Lee todo antes de escribir, para no dejar una copia a medias. Falla con un mensaje si falta algo o el destino está vacío. Los scripts `dev` y `build` de la web lo ejecutan antes de Next.
 
 ### Proyectos de prueba
-`fixtures/projects/` tiene `ts-basic`, `js-basic`, `py-basic` y `cs-basic`, que usan las pruebas del análisis. Las pruebas cargan los `.wasm` desde `node_modules` con un host propio en `packages/engine/test/node-host.ts`.
+`fixtures/projects/` tiene `ts-basic`, `js-basic`, `py-basic` y `cs-basic`, que usan las pruebas del análisis. `ts-basic` y `js-basic` llevan un `expected.json` con lo que debe sacar el adaptador. `node scripts/expected-fixtures.mjs` lo reescribe con lo que sale hoy, así que hay que revisarlo a mano. `fixtures/broken/` tiene código roto: llave sin cerrar, archivo cortado, conflicto de Git, vacío, codificación mala y Flow.
+
+Las pruebas cargan los `.wasm` desde `node_modules` con un host propio en `packages/engine/test/node-host.ts`.
 
 Para la entrada hay tres zips, cada uno con su `ORIGEN.md`: `fixtures/github/slugify-main.zip` (descargado de GitHub), `fixtures/windows/compress-archive.zip` (hecho con PowerShell 5.1, que separa con `\`) y `fixtures/malicious/unsafe-paths.zip`. Las bombas las genera cada prueba.
 
@@ -211,7 +281,7 @@ Playwright (`playwright.config.ts`) tiene tres proyectos: `chromium`, `webkit` y
 - `/_next/static/*` recibe una CSP fija desde `next.config.ts` (`STATIC_ASSET_CSP`), porque un worker se rige por la CSP de su propio script.
 - Todo se renderiza por petición (`connection()` en el layout), también el 404: una página prerenderizada no lleva nonce.
 - Next prerenderiza un `_global-error` interno sin nonce. El proxy reescribe `/_global-error` a la ruta inexistente `/no-encontrado` y responde nuestro 404. Un `global-error.tsx` propio no lo sustituye.
-- Otros ajustes en `next.config.ts`: `images.unoptimized` (sin optimizador, `/_next/image` responde 404), `poweredByHeader: false`, `agentRules: false`, y las cabeceras `X-Content-Type-Options: nosniff` y `Referrer-Policy: no-referrer`.
+- Otros ajustes en `next.config.ts`: `images.unoptimized` (sin optimizador, `/_next/image` responde 404), `poweredByHeader: false`, `agentRules: false`, `experimental.agentUpgrade: false`, y las cabeceras `X-Content-Type-Options: nosniff` y `Referrer-Policy: no-referrer`.
 - En `next dev` aparecen violaciones de `style-src` por los estilos que Next inyecta; en producción no.
 - Pendiente: favicon y `global-error.tsx` en español (1.7); comprobar la CSP en Vercel (1.12).
 

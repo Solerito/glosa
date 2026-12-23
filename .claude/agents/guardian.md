@@ -1,7 +1,7 @@
 ---
 name: guardian
 description: Revisa los cambios de una tarea en seguridad, privacidad, calidad y cumplimiento del plan, y clasifica lo que encuentra en grave, medio o leve. Úsalo después del probador. No edita archivos.
-model: claude-sonnet-5-6
+model: claude-opus-5-6
 effort: high
 tools: Read, Grep, Glob, Bash
 skills:

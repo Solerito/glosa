@@ -16,3 +16,13 @@ export function moduleId(path: FilePath): ModuleId {
 export function symbolId(path: FilePath, qualifiedName: string, n: number): SymbolId {
   return `s:${escapePart(path)}#${escapePart(qualifiedName)}~${n}`;
 }
+
+/** Numera los símbolos de un archivo: la `n` de cada `qualifiedName`, en orden de llamada. */
+export function createSymbolIds(path: FilePath): (qualifiedName: string) => SymbolId {
+  const seen = new Map<string, number>();
+  return (qualifiedName) => {
+    const n = seen.get(qualifiedName) ?? 0;
+    seen.set(qualifiedName, n + 1);
+    return symbolId(path, qualifiedName, n);
+  };
+}

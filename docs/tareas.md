@@ -2,7 +2,7 @@
 
 El detalle de cada tarea (archivos, dependencias, criterios y verificación) está en la sección 10 de `PLAN.md`.
 
-**Siguiente: 1.3** (también está desbloqueada la 1.7, que depende de la 0.3). Desde la 1.1, primero la especificación aprobada por Unai.
+**Siguiente: 1.4**; después, la 1.7, que ya tiene maqueta y especificación aprobadas. Desde la 1.1, primero la especificación aprobada por Unai.
 
 Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `implementador-web`.
 
@@ -18,7 +18,7 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
 
 - **1.1** Modelo y contratos (M). Depende de: 0.5. Estado: `hecha`
 - **1.2** Entrada e inventario (M). Depende de: 1.1. Estado: `hecha`
-- **1.3** Adaptador TypeScript: símbolos (M). Depende de: 1.1. Estado: `pendiente`
+- **1.3** Adaptador TypeScript: símbolos (M). Depende de: 1.1. Estado: `hecha`
 - **1.4** Enlazador y relaciones (M). Depende de: 1.3. Estado: `pendiente`
 - **1.5** Endpoints, cobertura y secretos (M). Depende de: 1.4. Estado: `pendiente`
 - **1.6** Referencia y Markdown (M). Depende de: 1.5. Estado: `pendiente`
@@ -158,7 +158,7 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
   - 1.8: probar lecturas en paralelo, por la lentitud de la primera lectura.
   - 1.8, al borrar `/laboratorio`: borrar `es.lab`; llevar a la pantalla definitiva las pruebas de `e2e/lab.spec.ts` sobre CSP del worker, peticiones externas y archivos hostiles; decidir qué pasa con `bench/`, que depende de esa página.
   - Sin tarea: `PLAN.md` 4.5 pide vigilar en CI los 200 kB de JavaScript inicial y todavía no se hace. Propuesta: 1.12.
-  - Sin tarea: `next dev` creó un `AGENTS.md` en `apps/web` pese a `agentRules: false`. Se borró. Revisar.
+  - Resuelto en la 1.3 (fuera de la tarea): `next dev` creaba un `AGENTS.md` en `apps/web` pese a `agentRules: false`. Con `experimental.agentUpgrade: false` ya no lo crea.
 
 ### 1.1 Modelo y contratos (2026-12-23)
 - Rama: `tarea/1.1-modelo-y-contratos`.
@@ -168,7 +168,7 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
 - Revisión: sin hallazgos graves. Una ronda de correcciones.
 - Pendiente:
   - Resuelto en la 1.2: las rutas inseguras no entran en el inventario y van en un diagnóstico `unsafe-path` con `at: null` y la ruta en `params.path`. Afecta también a nombres legales en Linux y macOS, como `a\b.ts` o `C:x`.
-  - 1.3: falta una función común que numere la `n` de `symbolId`, para que no la repita cada adaptador. Un `@throws` sin tipo va como `""`.
+  - Resuelto en la 1.3: `createSymbolIds` numera la `n` de `symbolId`. Un `@throws` sin tipo va como `""`.
   - 1.4: el enlazador rellena `handlerId` desde `ExtractedEndpoint.handler`.
   - 1.6: probar que lo que produce `analyzeProject` pasa por `readStoredProject`, que es más estricto que los tipos. `adapters` y `generators` no pueden importar `security`: las funciones se pasan desde `analyze.ts`.
   - 1.8: la web adopta `packages/engine/src/protocol.ts`.
@@ -201,3 +201,29 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
   - 1.9: el repositorio `Solerito/glosa` está en privado y GitHub responde 404 a su zip sin cuenta.
   - 2.1: `read()` no entrega los `.env`, así que leer solo los nombres de las variables pide un método aparte.
   - Sin comprobar: zips del Finder de macOS y el pico de memoria.
+
+### 1.3 Adaptador TypeScript: símbolos (2026-12-23)
+- Rama: `tarea/1.3-adaptador-typescript-simbolos`.
+- Especificación: `docs/specs/1.3-adaptador-typescript-simbolos.md`, aprobada por Unai. R16 y R23 cambiaron tras la revisión, también aprobados. También las precisiones que se añadieron en el pull request.
+- Hecho: `languageAdapters` (TypeScript y JavaScript) en `packages/engine/src/adapters`, `createSymbolIds`, `fixtures/broken`, `expected.json` en `ts-basic` y `js-basic` y `scripts/expected-fixtures.mjs`. Detalle en `docs/arquitectura.md`.
+- Comprobado, en local y en Windows: 1135 pruebas en el motor (antes 693) y 61 en web; 142 E2E pasados y 11 saltados. CI de GitHub en verde en el pull request 9. En Node, en el portátil: 1.000 archivos y 10,1 MB, 6,7 s de análisis y 2,6 s de extracción.
+- Hallazgos corregidos, en una ronda y tres retoques de la sesión principal:
+  - Grave: `declare` repetido desbordaba la pila con 24 KB.
+  - Grave: el tope de salida contaba caracteres en vez de bytes.
+  - Medio: las variables locales de una función sin cerrar salían como símbolos del módulo.
+  - Medio: el comentario de una declaración omitida pasaba a ser el del módulo.
+  - Medio: costes cuadráticos con huecos en blanco.
+  - Medio: un `require` reexportado salía sin su origen.
+  - Medio: una interfaz salía como exportada por compartir nombre con una constante.
+- Límites conocidos:
+  - Un paréntesis, corchete, cadena o plantilla sin cerrar puede perder lo que viene detrás, también lo exportado.
+  - En JavaScript, la función pegada a una marca de conflicto de Git puede perderse.
+  - Con `export` solo en su línea y la función debajo, no sale exportada.
+  - `global {}` sin `declare` dentro de `declare module`.
+  - Un archivo de 1 MB con un nombre y `{` repetido tarda 3 s en extraerse, por encima del margen del vigilante.
+  - Las firmas de una función con `satisfies` o `as` no enseñan ese tipo.
+- Pendiente:
+  - 1.4: rellenar `imports`, `references`, `complexity` y `throws`. `export =` y `module.exports = x` salen como `default`. Un `require` reexportado ya trae `from`.
+  - 1.5: tapar secretos en firmas, decoradores, `valueType` y valores por defecto.
+  - 1.6: `@fileoverview Texto` deja vacío el resumen del módulo y el texto queda en `tags`; decidir qué se enseña.
+  - 1.8: `limit-reached` con `params.limit` `symbols` y `depth` necesita texto.
