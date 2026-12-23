@@ -22,6 +22,7 @@ Responde siempre en español. Interfaz y textos en español; identificadores en 
 - `pnpm grammars`: copia los `.wasm` y las consultas de las gramáticas a `apps/web/public/grammars` (fuera de git).
 - Los E2E usan el puerto 3100 y necesitan un build previo si se lanzan sueltos.
 - Navegadores de los E2E: `pnpm --filter @glosa/web exec playwright install chromium webkit`.
+- `pnpm --filter @glosa/web bench:worker`: compila y mide el worker en el puerto 3200, con las carpetas de `GLOSA_BENCH_PROJECTS` (ver `docs/pruebas/`).
 
 ## Reglas que no se negocian
 - El código analizado nunca se ejecuta y no sale del navegador, salvo la explicación con IA tras el aviso.

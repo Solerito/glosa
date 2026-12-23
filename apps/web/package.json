@@ -5,14 +5,16 @@
   "license": "MIT",
   "type": "module",
   "scripts": {
-    "dev": "next dev",
-    "build": "next build",
+    "dev": "node ../../scripts/copy-grammars.mjs && next dev",
+    "build": "node ../../scripts/copy-grammars.mjs && next build",
     "start": "next start",
     "typecheck": "next typegen && tsc -p tsconfig.json && tsc -p tsconfig.node.json",
     "test": "vitest run",
-    "e2e": "playwright test"
+    "e2e": "playwright test",
+    "bench:worker": "pnpm build && playwright test -c bench/playwright.config.ts"
   },
   "dependencies": {
+    "@glosa/engine": "workspace:*",
     "next": "16.5.3",
     "react": "19.3.1",
     "react-dom": "19.3.1"
