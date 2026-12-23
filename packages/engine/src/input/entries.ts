@@ -22,14 +22,18 @@ export interface SourceEntry {
 export type FilesInput = Extract<ProjectInput, { kind: "files" }>;
 
 export function zipEntries(zip: Uint8Array, entries: ZipEntry[]): SourceEntry[] {
+  // `Compress-Archive` de Windows separa con `\`. Solo se entiende así si nadie usa `/`; las
+  // comprobaciones de ruta van después, sobre el resultado.
+  const usesBackslash = !entries.some((entry) => entry.name.includes("/"));
   // Algunos compresores escriben la propia raíz como `./`: no es nada.
   return entries
     .filter((entry) => entry.name !== "./")
     .map((entry) => {
-      const isFolder = entry.name.endsWith("/");
+      const name = usesBackslash ? entry.name.replaceAll("\\", "/") : entry.name;
+      const isFolder = name.endsWith("/");
       return {
         raw: entry.name,
-        path: isFolder ? entry.name.slice(0, -1) : entry.name,
+        path: isFolder ? name.slice(0, -1) : name,
         isFolder,
         isSymlink: entry.isSymlink,
         isOverlong: entry.isOverlong,

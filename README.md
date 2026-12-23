@@ -35,7 +35,7 @@ pnpm verify
 - `packages/engine`: el motor. Hoy abre zips y carpetas y hace el inventario (`openInput`), analiza código con tree-sitter (`createCodeParser`), define el modelo y los contratos, comprueba proyectos guardados (`readStoredProject`) y tiene pruebas de arquitectura.
 - `apps/web`: la web con Next.js. Hoy tiene la página de inicio, el 404, la CSP, el análisis en un Web Worker y `/laboratorio`.
 - `fixtures/projects`: proyectos de referencia en TypeScript, JavaScript, Python y C#.
-- `fixtures/github` y `fixtures/malicious`: un zip de GitHub y otro con rutas hostiles.
+- `fixtures/github`, `fixtures/windows` y `fixtures/malicious`: un zip de GitHub, otro de `Compress-Archive` y otro con rutas hostiles.
 - `scripts/copy-grammars.mjs`: `pnpm grammars` copia los `.wasm` y las consultas de las gramáticas a `apps/web/public/grammars` (fuera de git).
 - `docs/`: tareas, arquitectura, especificaciones y pruebas medidas.
 - `.github/`: CI y Dependabot.

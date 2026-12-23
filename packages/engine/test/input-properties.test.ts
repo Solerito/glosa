@@ -44,6 +44,21 @@ describe("R5 a R7: propiedades de la entrada", () => {
     );
   });
 
+  it("R21: con cualquier nombre sin `/`, leer `\\` como separador también es seguro", async () => {
+    const pieces = fc.constantFrom(...PIECES.filter((piece) => !piece.includes("/")));
+    const name = fc.array(pieces, { maxLength: 8 }).map((parts) => parts.join("\\"));
+    await fc.assert(
+      fc.asyncProperty(fc.array(name, { maxLength: 8 }), async (names) => {
+        const project = await open(zipInput(names.map((n) => ({ name: n, data: "a" }))));
+        const { files, omittedFolders } = project.inventory;
+        for (const { path } of [...files, ...omittedFolders]) {
+          expect(isSafePath(path) && path.length <= 1024).toBe(true);
+        }
+      }),
+      { numRuns: 300 },
+    );
+  });
+
   it("con cualquier ruta de una carpeta, lo mismo", async () => {
     const name = fc.oneof(
       fc.array(fc.constantFrom(...PIECES), { maxLength: 6 }).map((parts) => parts.join("/")),

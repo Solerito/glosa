@@ -181,15 +181,17 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
 ### 1.2 Entrada e inventario (2026-12-23)
 - Rama: `tarea/1.2-entrada-e-inventario`.
 - Especificación: `docs/specs/1.2-entrada-e-inventario.md`, aprobada por Unai. Los cambios posteriores a la aprobación están pendientes de su visto bueno en el pull request.
-- Hecho: `openInput` y `omittedFolderReason` en `packages/engine/src/input`, con lector de zip y de `.gitignore` propios; zips en `fixtures/github` y `fixtures/malicious`. Sin dependencias nuevas. Detalle en `docs/arquitectura.md`.
-- Comprobado: 688 pruebas en el motor (antes 450) y 61 en web. En Node, en el portátil: 20.000 entradas en 0,6 s sin reglas y de 1,2 a 1,4 s con 331 reglas; con 1.000 archivos y 8 MB, abrir 25 ms y leer 0,5 s. Los zips de `fixtures/` se abrieron y leyeron a mano en Chromium y WebKit. `pnpm verify` en verde en Windows, con 142 E2E pasados y 11 saltados. CI de GitHub: pendiente.
+- Hecho: `openInput` y `omittedFolderReason` en `packages/engine/src/input`, con lector de zip y de `.gitignore` propios; zips en `fixtures/github`, `fixtures/malicious` y `fixtures/windows`. Sin dependencias nuevas. Detalle en `docs/arquitectura.md`.
+- Comprobado: 693 pruebas en el motor (antes 450) y 61 en web. En Node, en el portátil: 20.000 entradas en 0,6 s sin reglas y de 1,2 a 1,4 s con 331 reglas; con 1.000 archivos y 8 MB, abrir 25 ms y leer 0,5 s. Los zips de `fixtures/` se abrieron y leyeron a mano en Chromium y WebKit. `pnpm verify` en verde en Windows, con 142 E2E pasados y 11 saltados. CI de GitHub: pendiente.
 - Hallazgos corregidos, en una ronda:
   - Grave: un `.gitignore` con textos de 1.000 caracteres se saltaba el tope de pasos.
   - Medio: 1 MB de deflate sin salida tardaba 24 s con `fflate`.
   - Medio: `proj/C:/a.ts` quedaba como ruta insegura al quitar la raíz.
   - Medio: los nombres en CP437 ocupaban 849 MB con 26 MB de nombres.
+- Tras abrir el pull request:
+  - Los zips de `Compress-Archive` (PowerShell 5.1), que separan con `\`, se leen bien (R21).
+  - La prueba de la bomba falló en la CI y no en Windows: Node encola 64 KB comprimidos en Linux y 16 en Windows. La salida se cortaba igual en los dos; se corrigió la prueba.
 - Pendiente:
-  - Decisión de Unai: `Compress-Archive` de PowerShell 5.1 guarda las rutas con `\` y hoy el zip entero sale como `unsafe-path`. Propuesta: tratar `\` como separador solo si ninguna ruta del zip lleva `/`.
   - 1.6: `analyzeProject` llama siempre a `select()`, aunque sea con `[]`, porque de ahí salen `too-many-files` y `no-supported-files`.
   - 1.8: `apps/web/src/worker/files.ts` se sustituye por `omittedFolderReason`.
   - 1.8: los E2E leen un zip en los dos navegadores (hay dos en `fixtures/`).

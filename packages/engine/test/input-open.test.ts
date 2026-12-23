@@ -187,8 +187,9 @@ describe("R6 a R8: rutas", () => {
     ...["../a.ts", "/a.ts", "C:\\a.ts", "C:a.ts", "a\\b.ts", "a\0.ts", "a//b.ts", "a/./b.ts"],
     ...["a/../../b.ts", "././a.ts", "./../a.ts", "/", "", "../", `${"a".repeat(1022)}.ts`],
   ])("rechaza %j y sigue con lo demás", async (name) => {
-    const project = await open(zipInput([{ name }, { name: "bien.ts" }, { name: "otro.ts" }]));
-    expect(paths(project)).toEqual(["bien.ts", "otro.ts"]);
+    // Con una `/` en otra ruta: sin ninguna, la barra invertida es un separador (R21).
+    const project = await open(zipInput([{ name }, { name: "bien.ts" }, { name: "c/otro.ts" }]));
+    expect(paths(project)).toEqual(["bien.ts", "c/otro.ts"]);
     expect(project.inventory.diagnostics).toEqual([
       {
         severity: "warning",
@@ -282,6 +283,41 @@ describe("R6 a R8: rutas", () => {
     expect(paths(project)).toEqual(["__proto__.ts", "__proto__/constructor.ts"]);
     expect(await project.read("__proto__/constructor.ts")).toMatchObject({ text: "x" });
     expect(await project.read("constructor")).toMatchObject({ kind: "failed" });
+  });
+});
+
+describe("R21: zips con `\\` como separador", () => {
+  const zip = (...names: string[]) => open(zipInput(names.map((name) => ({ name, data: "x" }))));
+
+  it("entiende carpetas, la raíz y lo que no se recorre", async () => {
+    const project = await zip("p\\", "p\\src\\a.ts", "p\\node_modules\\x\\i.js", "p\\b.ts");
+    expect(paths(project)).toEqual(["b.ts", "src/a.ts"]);
+    expect(project.inventory.omittedFolders).toEqual([
+      { path: "node_modules", reason: "dependency" },
+    ]);
+    expect(project.inventory.diagnostics).toEqual([]);
+  });
+
+  it("sigue rechazando lo inseguro, con la ruta tal como venía", async () => {
+    const unsafe = [
+      "..\\fuera.ts",
+      "\\absoluta.ts",
+      "C:\\unidad.ts",
+      "a\\..\\..\\b.ts",
+      "a\\\\b.ts",
+    ];
+    const project = await zip("bien.ts", ...unsafe);
+    expect(paths(project)).toEqual(["bien.ts"]);
+    const rejected = project.inventory.diagnostics.map((d) => d.params.path);
+    expect(rejected.sort()).toEqual([...unsafe].sort());
+  });
+
+  it("si alguna ruta lleva `/`, un nombre con `\\` no se toca y se rechaza", async () => {
+    const project = await zip("c.ts", "src/a.ts", "src\\b.ts");
+    expect(paths(project)).toEqual(["c.ts", "src/a.ts"]);
+    expect(project.inventory.diagnostics).toMatchObject([
+      { code: "unsafe-path", params: { path: "src\\b.ts" } },
+    ]);
   });
 });
 

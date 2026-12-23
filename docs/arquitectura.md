@@ -179,7 +179,7 @@ Lee todo antes de escribir, para no dejar una copia a medias. Falla con un mensa
 ### Proyectos de prueba
 `fixtures/projects/` tiene `ts-basic`, `js-basic`, `py-basic` y `cs-basic`, que usan las pruebas del análisis. Las pruebas cargan los `.wasm` desde `node_modules` con un host propio en `packages/engine/test/node-host.ts`.
 
-Para la entrada hay dos zips, cada uno con su `ORIGEN.md`: `fixtures/github/slugify-main.zip` (descargado de GitHub) y `fixtures/malicious/unsafe-paths.zip`. Las bombas las genera cada prueba.
+Para la entrada hay tres zips, cada uno con su `ORIGEN.md`: `fixtures/github/slugify-main.zip` (descargado de GitHub), `fixtures/windows/compress-archive.zip` (hecho con PowerShell 5.1, que separa con `\`) y `fixtures/malicious/unsafe-paths.zip`. Las bombas las genera cada prueba.
 
 ## Web
 `apps/web` (`@glosa/web`, privado). Next 16.5.3, React 19.3.1 y Tailwind 4.3.5 (con `@tailwindcss/turbopack`).

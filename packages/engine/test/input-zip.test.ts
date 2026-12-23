@@ -133,14 +133,16 @@ describe("R15, R18: extractEntry", () => {
     );
   });
 
-  it("corta una bomba de 50 MB declarada como 1 KB sin descomprimirla entera", async () => {
-    const bomb = zeroBomb(50);
+  it("corta una bomba de 200 MB declarada como 1 KB sin descomprimirla entera", async () => {
+    const bomb = zeroBomb(200);
     const result = await extract({ name: "a", ...bomb, declaredSize: 1024 });
     expect(result.kind).toBe("too-large");
     expect(result.produced).toBeGreaterThan(MB);
     expect(result.produced).toBeLessThan(2 * MB);
-    // Tampoco se le da entero lo comprimido.
-    expect(result.packed).toBeLessThan(bomb.compressed.length);
+    // Tampoco se le da entero lo comprimido. Node encola hasta 64 KB sin descomprimir (16 en
+    // Windows), así que la bomba comprimida tiene que ocupar bastante más.
+    expect(bomb.compressed.length).toBeGreaterThan(3 * 65_536);
+    expect(result.packed).toBeLessThan(bomb.compressed.length / 2);
   });
 
   it("corta en cuanto se pasa de lo que queda del total", async () => {

@@ -69,3 +69,21 @@ describe("R6 a R8: zip con rutas hostiles", () => {
     expect(await project.read("src/index.ts")).toMatchObject({ text: "export const a = 1;\n" });
   });
 });
+
+describe("R21: zip de `Compress-Archive`, con `\\` como separador", () => {
+  const windows = () =>
+    fixture("windows/compress-archive.zip", { kind: "zip", fileName: "proyecto.zip" });
+
+  it("se lee como cualquier otro zip", async () => {
+    const project = await windows();
+    expect(project.inventory.diagnostics).toEqual([]);
+    expect(decisions(project.inventory.files)).toEqual({
+      ".gitignore": "include",
+      "package.json": "include",
+      "src/index.ts": "include",
+      "src/utiles/error.log": "gitignore!",
+      "src/utiles/suma.ts": "include",
+    });
+    expect(await project.read("src/index.ts")).toMatchObject({ text: "export const a = 1;\n" });
+  });
+});
