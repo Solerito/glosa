@@ -8,11 +8,13 @@ Responde siempre en español. Interfaz y textos en español; identificadores en 
 1. Lee `docs/tareas.md` y busca la tarea marcada como siguiente.
 2. Lee en `PLAN.md` esa tarea y las secciones que cite. No leas el plan entero.
 3. Comprueba con `git status` que no hay cambios sin guardar y crea la rama `tarea/N.M-nombre` desde `main` al día.
+4. Desde la 1.1, escribe la especificación de la tarea y espera a que Unai la apruebe.
 
 ## Estructura
 - `packages/engine`: motor puro. Entrada, inventario, adaptador, `ProjectModel`, generadores.
 - `apps/web`: Next.js. Interfaz, worker, IndexedDB y tres rutas de servidor.
 - `fixtures`: proyectos de referencia, código roto y archivos hostiles.
+- `docs/specs`: una especificación por tarea, desde la 1.1.
 
 ## Comandos
 - `pnpm check` (Biome, con avisos como error), `pnpm typecheck`, `pnpm test`, `pnpm build` y `pnpm e2e`.
@@ -31,6 +33,14 @@ Responde siempre en español. Interfaz y textos en español; identificadores en 
 - Sin dependencias fuera de `PLAN.md` 3.1 sin explicarlo antes.
 - No usar la API del compilador de TypeScript: la versión 7 no la expone.
 
+## Especificaciones
+- Van en `docs/specs/N.M-nombre.md`, a partir de `docs/specs/plantilla.md`. Las escribe la sesión principal.
+- Sin la especificación aprobada por Unai no se programa.
+- Dice qué se construye y cómo se comprueba, no cómo se programa. Requisitos numerados: R1, R2…
+- Si algo cambia a mitad, primero se cambia la especificación, con el visto bueno de Unai, y luego el código.
+- Si choca con `PLAN.md`, para y pregunta: no se elige por cuenta propia.
+- Los arreglos sueltos no la necesitan.
+
 ## Ciclo de cada tarea
 La sesión principal coordina y comprueba; no programa, salvo arreglos mínimos.
 1. El implementador que toque construye y deja en verde tipos, linter y pruebas.
@@ -41,9 +51,16 @@ La sesión principal coordina y comprueba; no programa, salvo arreglos mínimos.
 6. La sesión principal ejecuta `pnpm verify` y resume en pocas líneas.
 
 Al invocar un subagente:
-- No pases `model`: pisaría el del archivo.
-- Da todo el contexto: objetivo, archivos, criterios, qué no tocar y hallazgos anteriores.
+- No pases `model`: pisaría el del archivo. Tampoco `effort`, salvo una excepción: si `guardian` devuelve algo grave o medio a `implementador-web`, esa corrección va con `high`.
+- Da todo el contexto: especificación, objetivo, archivos, criterios, qué no tocar y hallazgos anteriores.
 - Los dos implementadores solo van en paralelo si el contrato está cerrado y no comparten archivos.
+
+## Skills
+Están en `.claude/skills`, revisadas y fijadas a un commit (`ORIGEN.md`). Si una choca con este archivo o con `PLAN.md`, mandan ellos.
+- Sesión principal: `verification-before-completion` antes de dar algo por hecho, hacer commit o abrir un pull request.
+- Sesión principal, en tareas con pantallas nuevas: primero la maqueta en Claude Design, según `PLAN.md` 5.1. Unai la aprueba y se pasa a `implementador-web`.
+- Los subagentes ya llevan las suyas precargadas en el campo `skills` de su archivo.
+- `security-audit` (instalada en el usuario, no en el repo): solo para la tarea 5.5.
 
 ## Git
 Las ramas, los commits, el push y los pull requests contra `main` los hace la sesión principal, nunca un subagente. Solo se hace commit con `pnpm verify` en verde. Unai revisa y fusiona.
