@@ -1,5 +1,6 @@
 import { type Language, Parser, type Tree } from "web-tree-sitter";
-import type { GrammarHost, GrammarId } from "./grammar-host";
+import type { GrammarId } from "../model/project";
+import type { GrammarHost } from "./grammar-host";
 import { createGrammarLoader } from "./grammar-loader";
 import {
   abandon,

@@ -71,5 +71,6 @@ Nada de push directo a `main` (salvo el primer commit), push forzado, `reset`, `
 ## Avisos
 - Windows: antes de arrancar un servidor, comprueba que el puerto está libre.
 - Vitest lleva `fsModuleCache: false`: con la caché, los archivos nuevos no se prueban y no avisa.
+- `fast-check` 5: `fc.assert` es asíncrono; sin `await`, una propiedad que falla no pone la prueba en rojo.
 - No llamar a `Parser.init` fuera del motor: sin la pila propia, un archivo de 4 KB cuelga el análisis.
 - Antes de instalar una skill de terceros, lee todos sus archivos y descártala si algo es dudoso.

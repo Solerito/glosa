@@ -2,7 +2,7 @@
 
 El detalle de cada tarea (archivos, dependencias, criterios y verificación) está en la sección 10 de `PLAN.md`.
 
-**Siguiente: 1.1** (la 1.7 también está desbloqueada: solo depende de la 0.3). Desde la 1.1, primero la especificación aprobada por Unai.
+**Siguiente: 1.2** (también están desbloqueadas la 1.3, que depende de la 1.1, y la 1.7, que depende de la 0.3). Desde la 1.1, primero la especificación aprobada por Unai.
 
 Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `implementador-web`.
 
@@ -16,7 +16,7 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
 
 ## Fase 1: recorrido completo con TypeScript
 
-- **1.1** Modelo y contratos (M). Depende de: 0.5. Estado: `pendiente`
+- **1.1** Modelo y contratos (M). Depende de: 0.5. Estado: `hecha`
 - **1.2** Entrada e inventario (M). Depende de: 1.1. Estado: `pendiente`
 - **1.3** Adaptador TypeScript: símbolos (M). Depende de: 1.1. Estado: `pendiente`
 - **1.4** Enlazador y relaciones (M). Depende de: 1.3. Estado: `pendiente`
@@ -140,7 +140,7 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
 - Rama: `tarea/0.5-worker-proyectos-reales`.
 - Hecho: worker y supervisor (`apps/web/src/worker`), página provisional `/laboratorio`, banco `bench:worker`, pruebas unitarias y `e2e/lab.spec.ts`. `dev` y `build` de la web copian las gramáticas. Detalle en `docs/arquitectura.md`.
 - Resultado: los objetivos medidos de `PLAN.md` 4.5 se cumplen y se sigue con el plan. Medidas, reservas y lo que queda sin comprobar en `docs/pruebas/tree-sitter-en-worker.md`.
-- Comprobado, en local y en Windows: `pnpm verify` en verde. 169 pruebas en el motor y 61 en web. E2E: 142 pasadas y 11 saltadas (Chromium, WebKit y móvil). CI de GitHub: pendiente.
+- Comprobado, en local y en Windows: `pnpm verify` en verde. 169 pruebas en el motor y 61 en web. E2E: 142 pasadas y 11 saltadas (Chromium, WebKit y móvil). CI de GitHub en verde en el pull request 6, ya fusionado.
 - Firefox 162.0.1 de Playwright, a mano y fuera de la configuración, antes de las correcciones finales: 41 pasadas y 5 saltadas.
 - Hallazgos corregidos, en una ronda:
   - Medio: tras fallar la descarga de una gramática, el siguiente análisis no la reintentaba y daba otro motivo.
@@ -152,10 +152,28 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
   - El worker se reutiliza entre análisis; tras cancelar se crea otro.
   - «El runtime funciona» no se olvida al crear otro worker.
 - Pendiente:
-  - 1.1: el protocolo definitivo entre worker y supervisor sustituye a `apps/web/src/worker/protocol.ts`.
+  - 1.8: el protocolo definitivo (`packages/engine/src/protocol.ts`, definido en la 1.1) sustituye a `apps/web/src/worker/protocol.ts`.
   - 1.2: revisar las carpetas ignoradas de `apps/web/src/worker/files.ts`; `bin`, `out` y `build` pueden tener código legítimo.
   - 1.7 o 1.8: `translate="no"` en rutas y código, para que el traductor del navegador no los envíe fuera; `tabular-nums` en cifras; estado `hover` en los botones.
   - 1.8: probar lecturas en paralelo, por la lentitud de la primera lectura.
   - 1.8, al borrar `/laboratorio`: borrar `es.lab`; llevar a la pantalla definitiva las pruebas de `e2e/lab.spec.ts` sobre CSP del worker, peticiones externas y archivos hostiles; decidir qué pasa con `bench/`, que depende de esa página.
   - Sin tarea: `PLAN.md` 4.5 pide vigilar en CI los 200 kB de JavaScript inicial y todavía no se hace. Propuesta: 1.12.
   - Sin tarea: `next dev` creó un `AGENTS.md` en `apps/web` pese a `agentRules: false`. Se borró. Revisar.
+
+### 1.1 Modelo y contratos (2026-12-23)
+- Rama: `tarea/1.1-modelo-y-contratos`.
+- Especificación: `docs/specs/1.1-modelo-y-contratos.md`, aprobada por Unai, con cambios aprobados tras la prueba y la revisión.
+- Hecho: tipos del modelo, identificadores y `readStoredProject` en `packages/engine/src/model`; `protocol.ts`; `adapters/types.ts`; prueba de capas del motor. Añadidas `zod` 4.6.7 y `fast-check` 5.0.1 (solo pruebas). Detalle en `docs/arquitectura.md`.
+- Comprobado: 450 pruebas en el motor (antes 169) y 61 en web. Validar 1.000 archivos, 20.026 símbolos y 46 MB tarda unos 0,3 s en Node en el portátil. `pnpm verify` en verde en Windows, con 142 E2E pasados y 11 saltados. CI de GitHub: pendiente.
+- Revisión: sin hallazgos graves. Una ronda de correcciones.
+- Pendiente:
+  - 1.2: una ruta insegura no puede entrar en `model.files` ni en otro campo de ruta, o el proyecto guardado se leería como dañado. Va en un diagnóstico `unsafe-path` con `at: null` y la ruta en `params.path`. Afecta también a nombres legales en Linux y macOS, como `a\b.ts` o `C:x`.
+  - 1.3: falta una función común que numere la `n` de `symbolId`, para que no la repita cada adaptador. Un `@throws` sin tipo va como `""`.
+  - 1.4: el enlazador rellena `handlerId` desde `ExtractedEndpoint.handler`.
+  - 1.6: probar que lo que produce `analyzeProject` pasa por `readStoredProject`, que es más estricto que los tipos. `adapters` y `generators` no pueden importar `security`: las funciones se pasan desde `analyze.ts`.
+  - 1.8: la web adopta `packages/engine/src/protocol.ts`.
+  - 1.8: `analyze` no lleva presupuesto de tiempo, así que cada reinicio vuelve a tener 120 s. Decidir si importa.
+  - 1.8: probar mensajes y validación en un navegador real. El script del worker ya incluye `zod` (unos 200 kB sin comprimir) y la portada no.
+  - 2.1: todo dato encontrado cita al menos un origen, también `structure`. La raíz del proyecto no se puede escribir como `""` ni `"."`.
+  - 2.6: hará falta un código de diagnóstico para SQL que no se entiende.
+  - 4.1: `z.config({ jitless: true })` solo sirve si se ejecuta antes de crear esquemas. Al añadir los de `explain/` conviene un módulo común que configure `zod`.

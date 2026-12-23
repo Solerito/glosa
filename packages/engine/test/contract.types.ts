@@ -1,0 +1,212 @@
+// R1: el compilador comprueba que todo el contrato se exporta desde `@glosa/engine`.
+// R2: ningún campo es opcional ni admite `undefined`. No se ejecuta: basta con `typecheck`.
+import type {
+  BinarySource,
+  CallableInfo,
+  CancelSignal,
+  CodeParser,
+  Confidence,
+  CoverageReason,
+  CoverageReport,
+  DataEntity,
+  Diagnostic,
+  DiagramGraph,
+  DiagramLayout,
+  DocComment,
+  DocDraft,
+  DocInsertion,
+  Endpoint,
+  EngineErrorCode,
+  EngineEvent,
+  EngineRequest,
+  EngineResult,
+  EntityField,
+  EntityRelation,
+  ExportEntry,
+  ExportOptions,
+  ExtractedEndpoint,
+  ExtractedSymbol,
+  ExtractInput,
+  Fact,
+  FailReason,
+  FileExtraction,
+  FilePath,
+  FileRecord,
+  FileRole,
+  GrammarHost,
+  GrammarId,
+  HighlightHost,
+  ImportResolution,
+  Inventory,
+  InventoryFile,
+  LanguageAdapter,
+  LanguageId,
+  MODEL_VERSION,
+  Modifier,
+  ModuleId,
+  ModuleNode,
+  moduleId,
+  OmittedFolder,
+  Parameter,
+  ProjectFacts,
+  ProjectIndex,
+  ProjectInput,
+  ProjectModel,
+  ProjectOrigin,
+  RawImport,
+  RawMount,
+  RawReference,
+  Relation,
+  RelationKind,
+  RelationTarget,
+  readStoredProject,
+  SkipReason,
+  SourceRef,
+  SourceStore,
+  Span,
+  StoredProject,
+  StoredProjectResult,
+  SymbolId,
+  SymbolKind,
+  SymbolNode,
+  SyntaxTree,
+  symbolId,
+  ThrownError,
+  TypeText,
+  Visibility,
+} from "../src";
+import type { Same } from "../src/model/schema";
+
+/** Todo lo que se exporta, usado: si falta un nombre, esto no compila. */
+export type Contract = [
+  BinarySource,
+  CallableInfo,
+  CancelSignal,
+  CodeParser,
+  Confidence,
+  CoverageReason,
+  CoverageReport,
+  DataEntity,
+  Diagnostic,
+  DiagramGraph,
+  DiagramLayout,
+  DocComment,
+  DocDraft,
+  DocInsertion,
+  Endpoint,
+  EngineErrorCode,
+  EngineEvent,
+  EngineRequest,
+  EngineResult,
+  EntityField,
+  EntityRelation,
+  ExportEntry,
+  ExportOptions,
+  ExtractedEndpoint,
+  ExtractedSymbol,
+  ExtractInput,
+  Fact<string>,
+  FailReason,
+  FileExtraction,
+  FilePath,
+  FileRecord,
+  FileRole,
+  GrammarHost,
+  GrammarId,
+  HighlightHost,
+  ImportResolution,
+  Inventory,
+  InventoryFile,
+  LanguageAdapter,
+  LanguageId,
+  Modifier,
+  ModuleId,
+  ModuleNode,
+  OmittedFolder,
+  Parameter,
+  ProjectFacts,
+  ProjectIndex,
+  ProjectInput,
+  ProjectModel,
+  ProjectOrigin,
+  RawImport,
+  RawMount,
+  RawReference,
+  Relation,
+  RelationKind,
+  RelationTarget,
+  SkipReason,
+  SourceRef,
+  SourceStore,
+  Span,
+  StoredProject,
+  StoredProjectResult,
+  SymbolId,
+  SymbolKind,
+  SymbolNode,
+  SyntaxTree,
+  ThrownError,
+  TypeText,
+  Visibility,
+  typeof MODEL_VERSION,
+  typeof moduleId,
+  typeof readStoredProject,
+  typeof symbolId,
+];
+
+/** Los campos opcionales o que admiten `undefined`, por su nombre. */
+type Gaps<T> = unknown extends T
+  ? never
+  : T extends ((...args: never[]) => unknown) | Uint8Array
+    ? never
+    : T extends readonly unknown[]
+      ? Gaps<T[number]>
+      : T extends object
+        ? string extends keyof T
+          ? Gaps<T[keyof T]>
+          : {
+              [K in keyof T]-?: Record<never, never> extends Pick<T, K>
+                ? K
+                : unknown extends T[K]
+                  ? never
+                  : undefined extends T[K]
+                    ? K
+                    : Gaps<T[K]>;
+            }[keyof T]
+        : never;
+
+type Expect<T extends never> = T;
+
+export type NoGaps = [
+  Expect<Gaps<StoredProject>>,
+  Expect<Gaps<EngineRequest>>,
+  Expect<Gaps<EngineEvent>>,
+  Expect<Gaps<Inventory>>,
+  Expect<Gaps<FileExtraction>>,
+  Expect<Gaps<ExtractedSymbol>>,
+  Expect<Gaps<DocDraft>>,
+  Expect<Gaps<DocInsertion>>,
+  Expect<Gaps<ImportResolution>>,
+  Expect<Gaps<StoredProjectResult>>,
+];
+
+// R12: la comparación nota cualquier diferencia, y `Gaps` también.
+type Assert<T extends true> = T;
+// biome-ignore lint/suspicious/noExplicitAny: es lo que hay que detectar
+type Anything = any;
+type Base = { a: string; b: { c: number }[] };
+export type Checks = [
+  Assert<Same<Base, Base>>,
+  // @ts-expect-error: un campo opcional de más
+  Assert<Same<Base, Base & { d?: string }>>,
+  // @ts-expect-error: un campo que falta
+  Assert<Same<Base, { a: string }>>,
+  // @ts-expect-error: un tipo más ancho dentro de una lista
+  Assert<Same<Base, { a: string; b: { c: number | null }[] }>>,
+  // @ts-expect-error: un `any`
+  Assert<Same<Base, { a: string; b: { c: Anything }[] }>>,
+  // @ts-expect-error: un opcional lo ve `Gaps`
+  Expect<Gaps<{ a?: string }>>,
+  // @ts-expect-error: un `undefined` anidado también
+  Expect<Gaps<{ a: { b: string | undefined }[] }>>,
+];
