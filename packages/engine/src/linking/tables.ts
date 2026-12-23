@@ -1,0 +1,265 @@
+// El proyecto extraído, preparado para buscar por nombre. Todo en `Map`: un símbolo puede llamarse
+// `__proto__`.
+
+import type {
+  ExtractedSymbol,
+  FileExtraction,
+  ImportResolution,
+  LanguageAdapter,
+  ProjectIndex,
+  RawImport,
+} from "../adapters/types";
+import type {
+  ExportEntry,
+  FilePath,
+  LanguageId,
+  ModuleId,
+  SymbolId,
+  SymbolKind,
+} from "../model/project";
+import type { Steps } from "./steps";
+
+/**
+ * Los símbolos de un mismo sitio que se llaman igual: sobrecargas, interfaces que se suman, o un
+ * tipo y un valor. Sus miembros van juntos.
+ */
+export interface Group {
+  symbols: ExtractedSymbol[];
+  /** Qué hay entre ellos. Puede haber miles, y mirarlos en cada llamada sería cuadrático. */
+  isNamespace: boolean;
+  /** Una constante o un campo: guarda algo que no se sabe qué es. */
+  isHolder: boolean;
+  /** Se ven desde la clase misma, `A.f()`, y desde un objeto suyo, `this.f()`. */
+  hasStatic: boolean;
+  hasInstance: boolean;
+  parent: Group | null;
+  members: Map<string, Group>;
+  /** De qué clases o interfaces hereda, en cuanto se sabe. */
+  bases: Set<Group>;
+}
+
+export interface ImportBinding {
+  specifier: string;
+  imported: string;
+  local: string;
+}
+
+export interface ModuleTable {
+  extraction: FileExtraction;
+  id: ModuleId;
+  path: FilePath;
+  /** Lo de primer nivel. */
+  names: Map<string, Group>;
+  /** Por el nombre de dentro. */
+  imports: Map<string, ImportBinding[]>;
+  /** Lo que se reexporta, por el nombre de fuera y de dónde viene. */
+  reexports: Map<string, Map<string, ImportBinding>>;
+  exports: Map<string, ExportEntry[]>;
+  resolutions: Map<string, ImportResolution>;
+  /** Adónde llevan sus `export *`, en cuanto alguien pregunta. */
+  stars: Stars | null;
+}
+
+interface Stars {
+  modules: ModuleTable[];
+  packages: (string | null)[];
+  /** Alguno no lleva a nada analizado: podría traer cualquier nombre. */
+  incomplete: boolean;
+}
+
+const EXHAUSTED: ImportResolution = { kind: "exhausted" };
+/** Buscar un archivo prueba una docena de nombres, y cuesta más cuanto más largos son. */
+const RESOLVE_COST = 50;
+/** Más allá, un texto no es una ruta y no se busca. */
+const MAX_SPECIFIER = 1024;
+
+const CLASSES: ReadonlySet<SymbolKind> = new Set(["class", "interface", "struct", "record"]);
+export const isClassLike = (symbol: ExtractedSymbol): boolean => CLASSES.has(symbol.kind);
+
+const HOLDERS: ReadonlySet<SymbolKind> = new Set(["constant", "variable", "field", "property"]);
+
+/** `localeCompare` depende del idioma del navegador. */
+export const compare = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+
+function push<T>(map: Map<string, T[]>, key: string, value: T): void {
+  const list = map.get(key);
+  if (list) list.push(value);
+  else map.set(key, [value]);
+}
+
+type Adapter = Pick<LanguageAdapter, "id" | "resolveImport">;
+
+export class Tables {
+  /** Por ruta: el resultado no depende del orden de llegada. */
+  readonly modules: ModuleTable[];
+  /** Los métodos de todo el proyecto. Las sobrecargas cuentan como uno. */
+  readonly methods = new Map<string, ExtractedSymbol[]>();
+  /** Algún import se ha quedado sin resolver porque se agotó el tope, el de aquí o el del adaptador. */
+  cutShort = false;
+  /** Los que ya están en `methods`. Uno `static` y otro que no lo es son dos. */
+  private readonly staticMethods = new Set<Group>();
+  private readonly ownMethods = new Set<Group>();
+  private readonly byId = new Map<ModuleId, ModuleTable>();
+  private readonly groups = new Map<SymbolId, Group>();
+  private readonly symbols = new Map<SymbolId, ExtractedSymbol>();
+  private readonly order = new Map<SymbolId, number>();
+  private readonly adapters: Map<LanguageId, Adapter>;
+  private readonly index: ProjectIndex;
+  private readonly steps: Steps;
+
+  constructor(
+    extractions: readonly FileExtraction[],
+    adapters: readonly Adapter[],
+    files: readonly FilePath[],
+    configs: ReadonlyMap<FilePath, string>,
+    steps: Steps,
+  ) {
+    this.steps = steps;
+    this.adapters = new Map(adapters.map((adapter) => [adapter.id, adapter]));
+    this.modules = [...extractions]
+      .sort((a, b) => compare(a.module.path, b.module.path))
+      .map((extraction) => this.table(extraction));
+
+    const known = new Set(files);
+    const analyzed = new Set(this.modules.map(({ path }) => path));
+    const configPaths = [...configs.keys()].sort(compare);
+    const namespaces = new Map<string, ModuleId[]>();
+    for (const { id, extraction } of this.modules) {
+      if (extraction.module.namespace !== null) push(namespaces, extraction.module.namespace, id);
+    }
+    this.index = {
+      has: (path) => known.has(path),
+      isAnalyzed: (path) => analyzed.has(path),
+      configPaths: () => configPaths,
+      readConfig: (path) => configs.get(path) ?? null,
+      modulesIn: (namespace) => namespaces.get(namespace) ?? [],
+    };
+  }
+
+  private table(extraction: FileExtraction): ModuleTable {
+    const { id, path, exports } = extraction.module;
+    const table: ModuleTable = {
+      extraction,
+      id,
+      path,
+      names: new Map(),
+      imports: new Map(),
+      reexports: new Map(),
+      exports: new Map(),
+      resolutions: new Map(),
+      stars: null,
+    };
+    // Los padres vienen antes que sus hijos.
+    for (const symbol of extraction.symbols) this.addSymbol(table, symbol);
+    for (const entry of exports) push(table.exports, entry.name, entry);
+    for (const { kind, specifier, names } of extraction.imports) {
+      for (const { imported, local } of names) {
+        const binding = { specifier, imported, local };
+        if (kind !== "reexport") {
+          push(table.imports, local, binding);
+          continue;
+        }
+        const same = table.reexports.get(local);
+        if (!same) table.reexports.set(local, new Map([[specifier, binding]]));
+        else if (!same.has(specifier)) same.set(specifier, binding);
+      }
+    }
+    this.byId.set(id, table);
+    return table;
+  }
+
+  private addSymbol(table: ModuleTable, symbol: ExtractedSymbol): void {
+    const parent = symbol.parentId === null ? null : (this.groups.get(symbol.parentId) ?? null);
+    const siblings = parent ? parent.members : table.names;
+    let group = siblings.get(symbol.name);
+    if (!group) {
+      group = {
+        symbols: [],
+        isNamespace: false,
+        isHolder: false,
+        hasStatic: false,
+        hasInstance: false,
+        parent,
+        members: new Map(),
+        bases: new Set(),
+      };
+      siblings.set(symbol.name, group);
+    }
+    if (this.isSeenFrom(symbol, "static")) group.hasStatic = true;
+    if (this.isSeenFrom(symbol, "instance")) group.hasInstance = true;
+    if (symbol.kind === "method") {
+      const first = symbol.modifiers.includes("static") ? this.staticMethods : this.ownMethods;
+      if (!first.has(group)) push(this.methods, symbol.name, symbol);
+      first.add(group);
+    }
+    group.symbols.push(symbol);
+    group.isNamespace ||= symbol.kind === "namespace";
+    group.isHolder ||= HOLDERS.has(symbol.kind);
+    this.groups.set(symbol.id, group);
+    this.symbols.set(symbol.id, symbol);
+    this.order.set(symbol.id, this.order.size);
+  }
+
+  groupOf(id: SymbolId | ModuleId): Group | null {
+    return this.groups.get(id) ?? null;
+  }
+
+  symbol(id: SymbolId | null): ExtractedSymbol | null {
+    return (id !== null && this.symbols.get(id)) || null;
+  }
+
+  /** Solo los miembros de una clase se reparten entre la clase y sus objetos. */
+  isSeenFrom(symbol: ExtractedSymbol, side: "static" | "instance"): boolean {
+    const parent = this.symbol(symbol.parentId);
+    if (!parent || !isClassLike(parent)) return true;
+    return symbol.modifiers.includes("static") === (side === "static");
+  }
+
+  /** Por archivo y posición. */
+  compareSymbols = (a: SymbolId, b: SymbolId): number =>
+    (this.order.get(a) ?? 0) - (this.order.get(b) ?? 0);
+
+  /** A qué apunta un import de un módulo. `null` si nadie sabe resolver los de su lenguaje. */
+  resolve(table: ModuleTable, specifier: RawImport["specifier"]): ImportResolution | null {
+    const known = table.resolutions.get(specifier);
+    if (known) return known;
+    const adapter = this.adapters.get(table.extraction.module.language);
+    if (!adapter) return null;
+    const length = table.path.length + Math.min(specifier.length, MAX_SPECIFIER);
+    const found = this.steps.spend(RESOLVE_COST + length)
+      ? adapter.resolveImport(specifier, table.path, this.index)
+      : EXHAUSTED;
+    if (found.kind === "exhausted") this.cutShort = true;
+    table.resolutions.set(specifier, found);
+    return found;
+  }
+
+  /** Los módulos y los paquetes de los `export *` de un módulo, sin repetir. */
+  starsOf(table: ModuleTable): Stars {
+    if (!table.stars) {
+      const modules = new Set<ModuleTable>();
+      const packages = new Set<string | null>();
+      let incomplete = false;
+      for (const { from } of table.exports.get("*") ?? []) {
+        const resolution = from === null ? null : this.resolve(table, from);
+        if (resolution?.kind === "external") {
+          packages.add(resolution.packageName);
+          continue;
+        }
+        const found = this.analyzed(resolution);
+        if (resolution?.kind !== "modules" || found.length < resolution.ids.length) {
+          incomplete = true;
+        }
+        for (const target of found) modules.add(target);
+      }
+      table.stars = { modules: [...modules], packages: [...packages], incomplete };
+    }
+    return table.stars;
+  }
+
+  /** Los módulos analizados a los que apunta. Uno que falló o no se analiza no está. */
+  analyzed(resolution: ImportResolution | null): ModuleTable[] {
+    if (resolution?.kind !== "modules") return [];
+    return resolution.ids.flatMap((id) => this.byId.get(id) ?? []);
+  }
+}

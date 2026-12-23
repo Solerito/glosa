@@ -48,7 +48,7 @@ function parameter(source: string, node: SyntaxNode): Parameter {
   };
 }
 
-/** Las líneas van por el nodo de la función. La complejidad y lo que lanza son de la 1.4. */
+/** Las líneas van por el nodo de la función. La complejidad y lo que lanza los suma `usage.ts`. */
 export function callableOf(source: string, node: SyntaxNode): CallableInfo {
   // Una firma de construcción lleva su tipo en `type`.
   const returns = node.childForFieldName("return_type") ?? node.childForFieldName("type");

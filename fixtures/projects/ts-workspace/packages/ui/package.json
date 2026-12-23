@@ -1,0 +1,8 @@
+{
+  "name": "@shop/ui",
+  "version": "1.0.0",
+  "exports": {
+    ".": { "types": "./src/index.ts", "default": "./dist/index.js" },
+    "./icons/*": "./src/icons/*.tsx"
+  }
+}

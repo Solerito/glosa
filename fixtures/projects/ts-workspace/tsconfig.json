@@ -1,0 +1,5 @@
+{
+  // Solo reparte el trabajo: los alias están en cada proyecto.
+  "files": [],
+  "references": [{ "path": "./packages/core" }, { "path": "./apps/web" }],
+}

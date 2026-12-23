@@ -49,16 +49,34 @@ export function nameSpanOf(node: SyntaxNode): Span {
   };
 }
 
-/** La ruta, si el nodo es `require("…")` con una cadena literal. */
-export function requiredPath(source: string, node: SyntaxNode): string | null {
-  if (node.type !== "call_expression") return null;
-  const callee = node.childForFieldName("function");
-  if (!callee || source.slice(callee.startIndex, callee.endIndex) !== "require") return null;
-  const list = node.childForFieldName("arguments");
-  const [argument, ...rest] = list ? namedChildren(list) : [];
-  if (argument?.type !== "string" || rest.length > 0) return null;
-  const { startOffset, endOffset } = nameSpanOf(argument);
-  return source.slice(startOffset, endOffset);
+/** Envoltorios que no cambian el valor: `(f) as Fn` sigue siendo una función. */
+const WRAPPERS = new Set([
+  "parenthesized_expression",
+  "as_expression",
+  "satisfies_expression",
+  "non_null_expression",
+  "type_assertion",
+]);
+
+export function unwrap(node: SyntaxNode): SyntaxNode {
+  let current = node;
+  while (WRAPPERS.has(current.type)) {
+    const inner = namedChildren(current);
+    const next = current.type === "type_assertion" ? inner.at(-1) : inner[0];
+    if (!next) break;
+    current = next;
+  }
+  return current;
+}
+
+/** El texto de una cadena, o de una plantilla sin nada que calcular. `null` si no es fijo. */
+export function literalText(source: string, node: SyntaxNode): string | null {
+  const isTemplate = node.type === "template_string";
+  if (!isTemplate && node.type !== "string") return null;
+  if (isTemplate && node.namedChildren.some((child) => child.type === "template_substitution")) {
+    return null;
+  }
+  return source.slice(node.startIndex + 1, node.endIndex - 1);
 }
 
 /** El índice del primer elemento que cumple `after`, en una lista donde los que cumplen van al final. */

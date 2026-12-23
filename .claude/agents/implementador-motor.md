@@ -1,7 +1,7 @@
 ---
 name: implementador-motor
 description: Implementa análisis, modelo intermedio y generadores en packages/engine, con sus pruebas básicas. Úsalo para las tareas de docs/tareas.md asignadas al motor y para corregir sus hallazgos.
-model: claude-opus-5-6
+model: claude-sonnet-5-6
 effort: high
 tools: Read, Grep, Glob, Edit, Write, Bash
 skills:

@@ -355,8 +355,8 @@ describe("R9: parámetros y tipos como texto del código", () => {
     ]);
   });
 
-  it("lo que no está escrito es null, y los contratos de la 1.4 van vacíos", async () => {
-    const [f] = (await extract("function f(a) {\n  if (a) throw a;\n}")).symbols;
+  it("lo que no está escrito es null", async () => {
+    const [f] = (await extract("function f(a) {\n  return a;\n}")).symbols;
     expect(f?.callable).toEqual({
       parameters: [{ name: "a", type: null, optional: false, rest: false, defaultValue: null }],
       returnType: null,

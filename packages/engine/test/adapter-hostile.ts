@@ -70,4 +70,30 @@ export const HOSTILE: [string, string, string][] = [
     // La función va primero: si no, se queda fuera por el tope de símbolos.
     around(`function f(`, () => "a,", `){};const {${"a,".repeat(10_000)}}=x`),
   ],
+  // De la 1.4: llamadas, ámbitos, complejidad e imports.
+  ["miles de llamadas distintas", "a.ts", fill((i) => `f${i}();`)],
+  ["llamadas anidadas", "a.ts", `${"f(".repeat(MB / 3)}${")".repeat(MB / 3)}`],
+  ["llamadas encadenadas", "a.ts", `a${".b()".repeat(MB / 4 - 1)}`],
+  ["un receptor enorme", "a.ts", `a${".b".repeat(MB / 2 - 4)}()`],
+  ["un receptor enorme en muchas llamadas", "a.ts", fill(() => `${"a.".repeat(500)}f();`)],
+  [
+    "bloques anidados con llamadas dentro",
+    "a.ts",
+    `${"{let a;".repeat(50_000)}${"a();b();".repeat(50_000)}${"}".repeat(50_000)}`,
+  ],
+  ["flechas anidadas", "a.ts", `const f=${"a=>".repeat(MB / 3 - 10)}a()`],
+  ["clases anidadas", "a.ts", `x=${"class{m(){return ".repeat(30_000)}1${"}}".repeat(30_000)}`],
+  ["miles de `throw`", "a.ts", around("function f(){", () => "throw 1;", "}")],
+  ["miles de `if`", "a.ts", around("function f(){", () => "if(a)", ";}")],
+  ["operadores encadenados", "a.ts", around("const f=()=>", () => "a&&", "a")],
+  ["miles de `try`", "a.ts", `${"try{".repeat(45_000)}${"}catch(e){throw e}".repeat(45_000)}`],
+  ["miles de imports", "a.ts", fill((i) => `import a${i} from "./a${i}";`)],
+  ["miles de `require`", "a.js", fill((i) => `const a${i}=require("a");`)],
+  ["miles de nombres importados", "a.ts", around("import {", (i) => `a${i},`, '} from "a"')],
+  ["etiquetas de JSX anidadas", "a.tsx", `x=${"<A>".repeat(100_000)}${"</A>".repeat(100_000)}`],
+  [
+    "una lista de `implements` enorme",
+    "a.ts",
+    around("class A implements ", (i) => `I${i},`, "Z{}"),
+  ],
 ];

@@ -84,18 +84,40 @@ export interface PendingExport {
   draft: Draft | null;
   /** Sale de una declaración: `draft` es lo que declara esa sentencia. */
   declared: boolean;
+  /** Donde está escrito, para el import que se añade si lo exportado es importado. */
+  node: SyntaxNode;
+  /** El `from` es de un `require("…")`, y no de un `export … from`. */
+  required: boolean;
+  /** Lleva `export type`. */
+  typeOnly: boolean;
+}
+
+/** De dónde sale un nombre importado. `imported` `null`: de dentro de un patrón. */
+export interface Binding {
+  from: string;
+  imported: string | null;
+  typeOnly: boolean;
+}
+
+/** Algo importado que se exporta después (R3 de la 1.4). */
+export interface Reexport extends Binding {
+  imported: string;
+  local: string;
+  node: SyntaxNode;
 }
 
 export class Context {
   readonly drafts: Draft[] = [];
   readonly exports: PendingExport[] = [];
-  /** De cada nombre importado, de dónde viene. */
-  readonly imports = new Map<string, string>();
-  readonly limits = new Set<"symbols" | "depth">();
+  readonly imports = new Map<string, Binding>();
+  readonly reexports: Reexport[] = [];
+  readonly limits = new Set<"symbols" | "depth" | "references">();
   /** Sentencias que han aparecido al mirar otra. */
   readonly pending: Item[] = [];
   /** Cuerpos de `namespace`: sus sentencias se miran una a una. */
   readonly namespaceBodies = new Set<number>();
+  /** El símbolo de cada función y de cada clase, por su nodo, y de cada `namespace`, por su cuerpo. */
+  readonly owners = new Map<number, Draft>();
   /** `namespace` dentro de un `declare`. */
   readonly ambient = new Set<Draft>();
   /** Los de esos que exportan lo suyo sin escribirlo. */
@@ -278,7 +300,7 @@ export class Context {
     return lineAt(this.lineStarts, position);
   }
 
-  private spanBetween({ start, end }: Range): Span {
+  spanBetween({ start, end }: Range): Span {
     this.lineStarts ??= lineStartsOf(this.source);
     const from = lineAt(this.lineStarts, start);
     const to = lineAt(this.lineStarts, end);

@@ -1,0 +1,7 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    /* La raíz de la aplicación. */
+    "paths": { "@/*": ["./src/*"] },
+  },
+}

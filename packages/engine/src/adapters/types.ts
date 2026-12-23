@@ -84,10 +84,18 @@ export interface RawReference {
   name: string;
   span: Span;
   receiver: { kind: "none" | "self" | "super" | "expression" } | { kind: "name"; name: string };
+  /**
+   * Se llama como un método de los tipos integrados del lenguaje, como `map`: sin saber de quién es,
+   * el nombre no dice nada.
+   */
+  builtinName: boolean;
 }
 
 export interface ProjectIndex {
+  /** Si el archivo está en el proyecto. */
   has(path: FilePath): boolean;
+  /** Si además se analiza: lo compilado puede estar y no analizarse. */
+  isAnalyzed(path: FilePath): boolean;
   /** Los que admite `readConfig`. */
   configPaths(): readonly FilePath[];
   /** Manifiestos y configuración. */
@@ -98,4 +106,6 @@ export interface ProjectIndex {
 export type ImportResolution =
   | { kind: "modules"; ids: ModuleId[] }
   | { kind: "external"; packageName: string | null }
-  | { kind: "unresolved" };
+  | { kind: "unresolved" }
+  /** Se agotó el tope de trabajo antes de saberlo. */
+  | { kind: "exhausted" };
