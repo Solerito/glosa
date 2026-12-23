@@ -1,6 +1,6 @@
 # Arquitectura
 
-Describe lo que hay hoy (tarea 1.1). Lo planeado está en `PLAN.md`.
+Describe lo que hay hoy (tarea 1.2). Lo planeado está en `PLAN.md`.
 
 ## Monorepo
 - Gestor: pnpm 12.30.1. `pnpm-workspace.yaml` declara `packages/*` y `apps/*`; hoy existen `packages/engine` y `apps/web`.
@@ -10,12 +10,14 @@ Describe lo que hay hoy (tarea 1.1). Lo planeado está en `PLAN.md`.
 
 ## Paquete del motor
 `packages/engine` (`@glosa/engine`, privado). Su `index.ts` exporta:
+- La entrada: `openInput`, `omittedFolderReason` y los tipos `OpenedInput`, `ReadResult`, `InputFailure` y `SourceLanguage` (ver «Entrada e inventario»).
 - El análisis: `createCodeParser`, los errores, `GrammarHost`, `HighlightHost` y sus tipos.
 - El modelo: sus tipos, `MODEL_VERSION`, `moduleId`, `symbolId` y `readStoredProject`.
 - Los tipos del protocolo y de los adaptadores.
 
 Carpetas y archivos:
 - `src/model`: tipos compartidos y lectura de proyectos guardados (ver «Modelo»).
+- `src/input`: abre un zip o una carpeta y hace el inventario (ver «Entrada e inventario»).
 - `src/protocol.ts`: tipos de los mensajes con el worker (ver «Contratos»).
 - `src/adapters/types.ts`: el contrato de un adaptador. Todavía no hay ningún adaptador.
 - `src/parsing`: `code-parser.ts`, `runtime.ts`, `grammar-loader.ts` y `grammar-host.ts`.
@@ -71,6 +73,62 @@ La CSP del worker no permite `eval`, y `zod` lo prueba para compilar sus esquema
 - `protocol.ts`: `EngineRequest`, `EngineEvent`, `EngineResult` y `EngineErrorCode`. Son solo tipos: el motor no tiene worker. **La web todavía usa su protocolo provisional** (`apps/web/src/worker/protocol.ts`) y adoptará el del motor en la 1.8.
 - `adapters/types.ts`: `LanguageAdapter` y lo que entrega sin enlazar (`FileExtraction`, `RawImport`, `RawReference`, `RawMount`, `ProjectIndex`, `ImportResolution`).
 
+## Entrada e inventario
+Está en `packages/engine/src/input`. Los requisitos, los motivos para saltar un archivo y las listas de carpetas están en `docs/specs/1.2-entrada-e-inventario.md`. Hoy la web no lo usa.
+
+| Archivo | Qué hace |
+|---|---|
+| `open.ts` | `openInput`, `select` y `read`. Une el resto y lleva los totales. |
+| `zip-directory.ts` | Lee el índice del zip (final y directorio central) con código propio. No descomprime. |
+| `entries.ts` | Pone zip y carpeta en la misma forma, con la lectura de cada entrada sin ejecutar. |
+| `layout.ts` | Comprueba las rutas, quita la carpeta raíz de un zip, aparta carpetas y resuelve repetidas. |
+| `classify.ts` | Papel, lenguaje, si es de prueba y decisión, por ruta y tamaño. |
+| `rules.ts` | Listas de nombres, extensiones y carpetas, y `omittedFolderReason`. |
+| `gitignore.ts` | Recorre los `.gitignore` anidados y aplica los topes. |
+| `gitignore-pattern.ts` | Compara un patrón como el `wildmatch` de Git, sobre bytes. |
+| `zip-content.ts` | Saca una entrada: localiza sus datos, corta en los topes y comprueba tamaño y CRC-32. |
+| `inflate.ts` | Deflate con `DecompressionStream("deflate-raw")`. |
+| `encoding.ts` | Nombres del zip (UTF-8 o CP437) y texto de los archivos (UTF-8, o UTF-16 con BOM). |
+| `limits.ts` | Los topes. |
+
+### Abrir y leer
+1. `openInput(input, languages)` carga en memoria los bytes del zip y lee solo su índice. De una carpeta no lee nada todavía.
+2. Descomprime o lee únicamente los `.gitignore`, y ninguno si el origen es GitHub.
+3. Devuelve `inventory` (una copia), `select` y `read`, o un código de error.
+4. `select(overrides)` parte siempre del inventario inicial, no de la selección anterior.
+5. `read(path)` descomprime o lee bajo demanda, y solo lo incluido en la última selección.
+
+Las lecturas hacen cola y van de una en una. Así cada tope se aplica antes de empezar y no se juntan en memoria varias entradas a medias. Cada ruta cuenta una vez en los totales.
+
+Los lenguajes llegan como dato (`SourceLanguage`): `input/` no conoce ninguno.
+
+### Topes
+En `limits.ts` (1 MB son 1.048.576 bytes):
+
+| Constante | Valor |
+|---|---|
+| `MAX_ZIP_BYTES` | 50 MB |
+| `MAX_ENTRIES` | 20.000 entradas del zip o archivos de la carpeta |
+| `MAX_FILE_BYTES` | 1 MB por archivo |
+| `MAX_TOTAL_BYTES` | 300 MB descomprimidos o leídos |
+| `MAX_TOTAL_PACKED_BYTES` | 50 MB comprimidos leídos |
+| `MAX_INCLUDED_FILES` | 5.000 |
+| `MAX_PATH_LENGTH` | 1.024 caracteres |
+| `MAX_REPORTED_PATH` | 200 caracteres de una ruta rechazada |
+| `MAX_IGNORE_STEPS` | 50.000.000 pasos al comparar `.gitignore` |
+| `MAX_IGNORE_RULES` | 50.000 reglas |
+| `MAX_IGNORE_BYTES` | 4 MB de coste de lectura de `.gitignore` |
+
+- Un paso es una regla probada o un estado del comparador. También se cobran los caracteres comparados y cada carpeta en la que se entra.
+- El coste de un `.gitignore` suma bytes comprimidos, descomprimidos y 512 fijos.
+- Al agotar un tope de `.gitignore` se dejan de aplicar reglas y sale `limit-reached` con `params.limit: "gitignore"`.
+
+### `.gitignore` propio, sin `ignore`
+`ignore` convierte las reglas en expresiones regulares, y una línea hostil (`**/a/` repetido) lo cuelga. El comparador propio no usa expresiones regulares ni vuelta atrás: avanza a la vez todos los estados del patrón. Las pruebas lo comparan con `git check-ignore`.
+
+### `DecompressionStream`, sin `fflate`
+Con 1 MB de bloques deflate vacíos, `fflate` tardaba 24 s; como no producen nada, ningún tope de tamaño lo corta. El descompresor de la plataforma ya viene en Node y en los navegadores admitidos. Se le dan trozos de 512 bytes y la salida se corta al pasar del tope. No se leen más de 1 MB y 64 KB comprimidos por archivo. `fflate` sigue en `PLAN.md` para crear zips al exportar.
+
 ## Análisis
 Ocurre en `packages/engine/src/parsing`. Usa `web-tree-sitter` y no ejecuta el código analizado.
 
@@ -120,6 +178,8 @@ Lee todo antes de escribir, para no dejar una copia a medias. Falla con un mensa
 
 ### Proyectos de prueba
 `fixtures/projects/` tiene `ts-basic`, `js-basic`, `py-basic` y `cs-basic`, que usan las pruebas del análisis. Las pruebas cargan los `.wasm` desde `node_modules` con un host propio en `packages/engine/test/node-host.ts`.
+
+Para la entrada hay dos zips, cada uno con su `ORIGEN.md`: `fixtures/github/slugify-main.zip` (descargado de GitHub) y `fixtures/malicious/unsafe-paths.zip`. Las bombas las genera cada prueba.
 
 ## Web
 `apps/web` (`@glosa/web`, privado). Next 16.5.3, React 19.3.1 y Tailwind 4.3.5 (con `@tailwindcss/turbopack`).
@@ -171,7 +231,7 @@ Está en `apps/web/src/worker`. El análisis corre en un Web Worker y un supervi
 | `report.ts` | Resumen del trabajo: tiempos, saltados y motivos. |
 
 ### Recorrido
-1. `selectFiles` quita lo que está en carpetas que no se miran (`node_modules`, `dist`, `.git`, `bin`, `out`, `build` y otras). La carpeta elegida no se ignora por su nombre.
+1. `selectFiles` quita lo que está en carpetas que no se miran (`node_modules`, `dist`, `.git`, `bin`, `out`, `build` y otras). La carpeta elegida no se ignora por su nombre. Esta lista es la provisional de la web y no coincide con la del motor (`omittedFolderReason`), que la sustituirá en la 1.8.
 2. El supervisor descarta de entrada lo no compatible, lo que pasa de 1 MB (1.048.576 bytes) y lo que pasa de 5.000 archivos.
 3. Manda al worker posición, gramática y contenido (`Blob`) de cada archivo. El worker no recibe rutas.
 4. El worker avisa de cada paso: cargando, leyendo, analizando y resultado.
@@ -240,7 +300,7 @@ El motor no debe importar React, Next ni módulos de Node, ni usar red ni DOM. H
 | `explain` | `model`, `security`, `zod` |
 | `protocol.ts` | `model` |
 
-`index.ts` y `analyze.ts` no tienen restricción, porque unen piezas. Una carpeta o archivo que no esté en la tabla falla. Un `import()` con nombre calculado también. De estas carpetas, hoy existen `model`, `parsing` y `adapters`; `analyze.ts` no existe todavía.
+`index.ts` y `analyze.ts` no tienen restricción, porque unen piezas. Una carpeta o archivo que no esté en la tabla falla. Un `import()` con nombre calculado también. De estas carpetas, hoy existen `model`, `input`, `parsing` y `adapters`; `analyze.ts` no existe todavía.
 
 ### Límites aceptados del detector
 No es un analizador sintáctico. Los detalles están en la cabecera de `test/architecture.ts`.

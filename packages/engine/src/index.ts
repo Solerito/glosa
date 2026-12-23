@@ -1,4 +1,7 @@
 export type * from "./adapters/types";
+export type { SourceLanguage } from "./input/classify";
+export { type InputFailure, type OpenedInput, openInput, type ReadResult } from "./input/open";
+export { omittedFolderReason } from "./input/rules";
 export { moduleId, symbolId } from "./model/ids";
 export type * from "./model/input";
 export type * from "./model/output";
