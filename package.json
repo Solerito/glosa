@@ -15,7 +15,8 @@
     "test": "pnpm -r test",
     "build": "pnpm -r build",
     "e2e": "pnpm -r e2e",
-    "verify": "pnpm check && pnpm typecheck && pnpm test && pnpm build && pnpm e2e"
+    "verify": "pnpm check && pnpm typecheck && pnpm test && pnpm build && pnpm e2e",
+    "grammars": "node scripts/copy-grammars.mjs"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.11"

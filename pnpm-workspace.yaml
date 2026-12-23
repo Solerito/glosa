@@ -8,9 +8,14 @@ minimumReleaseAgeStrict: true
 
 autoInstallPeers: false
 
-# Ningún script de instalación: allowBuilds vacío y la instalación falla si alguno lo pide.
+# Ningún script de instalación: todo en `false` y la instalación falla si aparece otro que lo pida.
 strictDepBuilds: true
 dangerouslyAllowAllBuilds: false
-allowBuilds: {}
+allowBuilds:
+  # Las gramáticas traen `node-gyp-build` para su enlace nativo; aquí solo se usan sus `.wasm`.
+  tree-sitter-c-sharp: false
+  tree-sitter-javascript: false
+  tree-sitter-python: false
+  tree-sitter-typescript: false
 
 saveExact: true

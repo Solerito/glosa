@@ -1,4 +1,8 @@
 {
   "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    // El `.d.ts` de web-tree-sitter nombra tipos de Emscripten y del DOM que aquí no existen.
+    "skipLibCheck": true
+  },
   "include": ["src"]
 }

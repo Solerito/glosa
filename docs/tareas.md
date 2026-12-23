@@ -2,7 +2,7 @@
 
 El detalle de cada tarea (archivos, dependencias, criterios y verificación) está en la sección 10 de `PLAN.md`.
 
-**Siguiente: 0.4** (la 1.7 también está desbloqueada: solo depende de la 0.3)
+**Siguiente: 0.5** (la 1.7 también está desbloqueada: solo depende de la 0.3)
 
 Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `implementador-web`.
 
@@ -11,7 +11,7 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
 - **0.1** Plan y subagentes (sesión principal). Depende de: aprobación. Estado: `hecha`
 - **0.2** Monorepo, motor vacío y CI (M). Depende de: 0.1 y pnpm instalado. Estado: `hecha`
 - **0.3** Web vacía con CSP (W). Depende de: 0.2. Estado: `hecha`
-- **0.4** Gramáticas en Node (M). Depende de: 0.2. Estado: `pendiente`
+- **0.4** Gramáticas en Node (M). Depende de: 0.2. Estado: `hecha`
 - **0.5** Prueba en el worker con proyectos reales (W). Depende de: 0.3 y 0.4. Estado: `pendiente`
 
 ## Fase 1: recorrido completo con TypeScript
@@ -110,3 +110,28 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
   - `next dev` muestra violaciones de `style-src` por los estilos que Next inyecta en desarrollo. La página funciona y en producción no ocurre.
   - 1.7: favicon (hoy `/favicon.ico` renderiza el 404 completo) y `global-error.tsx` en español. Un 500 real podría seguir enseñando la página interna de Next en inglés; no se ha encontrado forma de provocarlo desde fuera.
   - 1.12: comprobar la CSP en Vercel; la barra de las vistas previas quedará bloqueada por ella.
+
+### 0.4 Gramáticas en Node (2026-12-23)
+- Rama: `tarea/0.4-gramaticas-node`.
+- Hecho: `createCodeParser` en `packages/engine/src/parsing` (carga perezosa de gramáticas, reloj y señal inyectados, árbol solo dentro de `use`), `pnpm grammars` (`scripts/copy-grammars.mjs`), `fixtures/projects/` (TypeScript, JavaScript, Python y C#) y pruebas con hostiles, memoria, pila y cuelgues. Detalle en `docs/arquitectura.md`.
+- Comprobado, en local y en Windows: 169 pruebas en el motor. `pnpm verify` en verde (además, 10 pruebas en web y 70 E2E, con 11 saltadas con motivo). CI de GitHub: pendiente.
+- Ninguna gramática ha tenido que recompilarse; cargan en menos de 10 ms.
+- Hallazgos corregidos, en dos rondas:
+  - `probador`: desbordamiento de la pila de serie y agotamiento de 2 GB de memoria (graves).
+  - `guardian`: un cuelgue con 2050 repeticiones de `;!` que el límite de tiempo no cortaba (grave); daño silencioso y fuga de memoria con una gramática truncada (medios).
+- Decisiones:
+  - Pila (4 MiB) y tope de memoria (512 MiB) propios.
+  - Un parser por análisis.
+  - `crashed` en vez de intentar seguir con un runtime dañado.
+  - TypeScript y TSX usan las consultas de `tree-sitter-javascript` 0.23.1, dependencia de `tree-sitter-typescript`.
+- Requisitos para la 0.5 (no hecho):
+  - Ante `crashed`, terminar el worker y crear otro, saltando ese archivo. Ante `RuntimeCrashedError`, hacer lo mismo y reintentar el archivo.
+  - Con `RuntimeLoadError`, no pasar al archivo siguiente.
+  - Un vigilante fuera del worker que lo termine si un archivo supera el límite más un margen.
+  - Un solo `createCodeParser` por worker; nadie más llama a `Parser.init`.
+  - Enganchar `pnpm grammars` al build de la web.
+  - Es probable que `apps/web/tsconfig.json` necesite `skipLibCheck` (sin probar).
+  - Confirmar la pila de 4 MiB en Chromium, WebKit y Firefox.
+- Para la 1.3: la gramática de TypeScript no reconoce `for (using x of y)` (tampoco con `await`), `static accessor`, la varianza en clases (`class A<in T>`), `export type * from`, `export * as ns from 'a' with {…}`, `import defer` ni `import source`.
+- Para la 3.1: la gramática de Python no reconoce `class A[T = int]`.
+- Propuesta de la 0.2 sobre la prueba de arquitectura (pasarla a tree-sitter y borrar el tokenizador a mano): sigue sin aprobar y no se ha hecho.

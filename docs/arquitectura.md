@@ -1,6 +1,6 @@
 # Arquitectura
 
-Describe lo que hay hoy (tarea 0.3). Lo planeado está en `PLAN.md`.
+Describe lo que hay hoy (tarea 0.4). Lo planeado está en `PLAN.md`.
 
 ## Monorepo
 - Gestor: pnpm 12.30.1. `pnpm-workspace.yaml` declara `packages/*` y `apps/*`; hoy existen `packages/engine` y `apps/web`.
@@ -9,10 +9,62 @@ Describe lo que hay hoy (tarea 0.3). Lo planeado está en `PLAN.md`.
 - `tsconfig.base.json` es estricto (`strict`, `noUncheckedIndexedAccess`, `verbatimModuleSyntax`, entre otros), con `lib: ["es2024"]` y `types: []`.
 
 ## Paquete del motor
-`packages/engine` (`@glosa/engine`, privado). Su `index.ts` solo tiene `export {};`.
-- `src`: código del motor. Su `tsconfig.json` hereda la base.
-- `test`: pruebas con Vitest. Su `tsconfig.json` añade `types: ["node"]`.
-- `vitest.config.ts` lleva `fsModuleCache: false`: con la caché, los archivos nuevos no se prueban y no avisa.
+`packages/engine` (`@glosa/engine`, privado). Su `index.ts` exporta solo el análisis (ver «Análisis»): `createCodeParser`, los errores y los tipos.
+- `src/parsing`: `code-parser.ts`, `runtime.ts`, `grammar-loader.ts` y `grammar-host.ts`.
+- `src`: código del motor. Su `tsconfig.json` hereda la base y añade `skipLibCheck`.
+- `test`: pruebas con Vitest. Su `tsconfig.json` añade `types: ["node"]` y `skipLibCheck`.
+- `vitest.config.ts` lleva `fsModuleCache: false`: con la caché, los archivos nuevos no se prueban y no avisa. Lleva también `server.deps.inline: ["web-tree-sitter"]`, para que `vi.resetModules` arranque un runtime nuevo.
+- Dependencia: `web-tree-sitter` 0.27.3.
+
+## Análisis
+Ocurre en `packages/engine/src/parsing`. Usa `web-tree-sitter` y no ejecuta el código analizado.
+
+### Uso
+`createCodeParser(host).parse(request, use)`:
+- El motor no lee disco ni red. `GrammarHost` (`loadRuntime()` y `loadGrammar(id)`) le da los `.wasm` como bytes. `GrammarId` es un texto: añadir un lenguaje no toca el motor.
+- Cada gramática se carga cuando se pide y una sola vez. El runtime arranca una vez por proceso.
+- `ParseRequest` lleva el texto, la gramática, `timeLimitMs`, una señal (`CancelSignal`; vale un `AbortSignal`) y un reloj `now`. El motor no lee la hora.
+- El árbol solo vive dentro de `use`, que es síncrono. Se libera al volver, aunque `use` lance. No se puede guardar. El código con errores de sintaxis no lanza.
+- Cada análisis crea su propio `Parser`.
+
+### Resultados
+`parse` devuelve:
+- `parsed` con `value` (lo que devolvió `use`).
+- `timeout`: se pasó el límite.
+- `cancelled`: la señal estaba activa.
+- `crashed` con `cause`: este archivo ha roto el runtime. Quien llama debe terminar el worker, crear otro y seguir con el resto sin reintentar ese archivo.
+
+Rechaza con:
+- `GrammarLoadError` (con `grammarId`): no carga la gramática, porque falla el host o tree-sitter rechaza los bytes. Si falló el host se puede reintentar; si fueron los bytes, el fallo queda guardado. Quien llama marca ese lenguaje como no analizable.
+- `RuntimeLoadError`: no arranca el analizador, sea cual sea la gramática. Se puede reintentar, salvo que otro código haya llamado antes a `Parser.init`. No hay que pasar al archivo siguiente: fallará igual.
+- `RuntimeCrashedError`: el runtime ya había muerto antes de este archivo, que no se ha analizado. Hay que crear otro worker y reintentar el archivo.
+
+### Pila y memoria propias
+`runtime.ts` crea la memoria del wasm y coloca una pila de 4 MiB, en vez de las de serie.
+- La pila de serie son 64 KiB pegados a los datos. Con unos 4 KB de `;!` se desborda y pisa los datos: el análisis se cuelga o sigue con la memoria dañada, sin avisar. tree-sitter libera recursivamente. Con 4 MiB, el motor de JavaScript agota antes su pila y lanza `RangeError`, sin tocar la memoria.
+- Tope de memoria de 512 MiB (inicial, 32 MiB). Hay entradas de pocos KB que piden más de 2 GB; con tope, el runtime aborta antes de agotar la pestaña. Un aborto se trata como `crashed`.
+- Depende de `__stack_pointer` y de `malloc`, que `web-tree-sitter` 0.27.3 deja alcanzar. Si no están, el arranque falla con `RuntimeLoadError`. Al cambiar de versión hay que comprobarlo.
+- Nadie más debe llamar a `Parser.init` en el mismo worker: sin la pila propia, el arranque falla.
+- Tras un `crashed`, los objetos del wasm se guardan sin liberar, para que el `FinalizationRegistry` de `web-tree-sitter` no lance sobre un runtime muerto.
+
+### Límites
+- El corte por tiempo se evalúa en los avisos de progreso de tree-sitter. No es una garantía: hace falta un vigilante fuera del worker que lo termine.
+- El límite no cubre la carga de la gramática ni lo que hace `use`.
+- La memoria del wasm no encoge hasta terminar el worker.
+
+### `skipLibCheck`
+Los dos `tsconfig` del motor lo activan: el `.d.ts` de `web-tree-sitter` nombra tipos de Emscripten y del DOM que no existen con `lib: ["es2024"]`. No rompe la barrera de pureza: es una opción de tipos de dependencias y no afecta a `src`. Comprobado: `fetch`, `process` y `document` siguen sin compilar en `src`. `runtime.ts` declara a mano el trozo de `WebAssembly` que usa.
+
+### Gramáticas: `pnpm grammars`
+Ejecuta `scripts/copy-grammars.mjs [destino]`. Por defecto copia a `apps/web/public/grammars`, carpeta ignorada por git. Escribe:
+- `runtime.wasm`, el de `web-tree-sitter`.
+- `typescript`, `tsx`, `javascript`, `python` y `csharp`: un `.wasm` y un `.scm` cada uno. El `.scm` junta las consultas de resaltado del paquete en el orden de su `tree-sitter.json`. TypeScript y TSX usan las de `tree-sitter-javascript` 0.23.1, dependencia de `tree-sitter-typescript`.
+- `LICENSES.txt`, con la licencia de cada paquete copiado.
+
+Lee todo antes de escribir, para no dejar una copia a medias. Falla con un mensaje si falta algo o el destino está vacío. Hoy no está enganchado al build de la web.
+
+### Proyectos de prueba
+`fixtures/projects/` tiene `ts-basic`, `js-basic`, `py-basic` y `cs-basic`, que usan las pruebas del análisis. Las pruebas cargan los `.wasm` desde `node_modules` con un host propio en `packages/engine/test/node-host.ts`.
 
 ## Web
 `apps/web` (`@glosa/web`, privado). Next 16.5.3, React 19.3.1 y Tailwind 4.3.5 (con `@tailwindcss/turbopack`).
@@ -65,10 +117,10 @@ No es un analizador sintáctico. Los detalles están en la cabecera de `test/arc
 ## Cadena de suministro
 En `pnpm-workspace.yaml`:
 - `minimumReleaseAge: 4320` (3 días) con `minimumReleaseAgeStrict`.
-- `strictDepBuilds`, `allowBuilds: {}` y `dangerouslyAllowAllBuilds: false`: ningún script de instalación ni compilación.
+- `strictDepBuilds`, `dangerouslyAllowAllBuilds: false` y `allowBuilds` con las cuatro gramáticas en `false`: ningún script de instalación ni compilación. Las gramáticas traen `node-gyp-build` para un enlace nativo que no se usa; solo se leen sus `.wasm`.
 - `autoInstallPeers: false` y `saveExact: true`: versiones exactas, sin peers automáticos.
 
-Dependencias de desarrollo del motor: `typescript` 7.1.2, `vitest` 5.1.2, `vite` 8.4.4 y `@types/node` 24.19.5. Biome 2.6.11 va en la raíz.
+Dependencia del motor: `web-tree-sitter` 0.27.3. Dependencias de desarrollo del motor: `typescript` 7.1.2, `vitest` 5.1.2, `vite` 8.4.4, `@types/node` 24.19.5 y las gramáticas `tree-sitter-typescript` 0.23.2, `tree-sitter-javascript` 0.25.0, `tree-sitter-python` 0.25.0 y `tree-sitter-c-sharp` 0.25.0. Biome 2.6.11 va en la raíz.
 
 La web añade `@axe-core/playwright` 4.14.1, `@playwright/test` y `playwright-core` 1.66.1, `@types/react` 19.3.4 y `@types/react-dom` 19.3.0. `@types/react`, `@types/react-dom` y `playwright-core` están fuera del `PLAN.md` 3.1 original, anotados después y pendientes del visto bueno de Unai.
 
