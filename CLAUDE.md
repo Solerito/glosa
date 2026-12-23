@@ -17,6 +17,7 @@ Responde siempre en español. Interfaz y textos en español; identificadores en 
 ## Comandos
 - `pnpm check` (Biome, con avisos como error), `pnpm typecheck`, `pnpm test`, `pnpm build` y `pnpm e2e`.
 - `pnpm verify`: ejecuta `check`, `typecheck`, `test`, `build` y `e2e` en ese orden y para en el primer fallo.
+- `pnpm grammars`: copia los `.wasm` y las consultas de las gramáticas a `apps/web/public/grammars` (fuera de git).
 - Los E2E usan el puerto 3100 y necesitan un build previo si se lanzan sueltos.
 - Navegadores de los E2E: `pnpm --filter @glosa/web exec playwright install chromium webkit`.
 
@@ -52,4 +53,5 @@ Nada de push directo a `main` (salvo el primer commit), push forzado, `reset`, `
 ## Avisos
 - Windows: antes de arrancar un servidor, comprueba que el puerto está libre.
 - Vitest lleva `fsModuleCache: false`: con la caché, los archivos nuevos no se prueban y no avisa.
+- No llamar a `Parser.init` fuera del motor: sin la pila propia, un archivo de 4 KB cuelga el análisis.
 - Antes de instalar una skill de terceros, lee todos sus archivos y descártala si algo es dudoso.

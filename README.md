@@ -2,7 +2,7 @@
 
 Glosa será una web que analiza un proyecto de código en el navegador y genera referencia, README, diagramas y explicaciones. El código analizado no saldrá del navegador, salvo el fragmento que se envíe a la IA para explicarlo, siempre con aviso previo.
 
-Estado: en desarrollo. Hoy hay un motor vacío (`@glosa/engine`) y una web vacía (`@glosa/web`) con una página de inicio, una página 404 y una política de seguridad de contenido (CSP) estricta. Todo lo demás está planeado en `PLAN.md` y su avance en `docs/tareas.md`.
+Estado: en desarrollo. Hoy hay un motor que solo analiza código (`@glosa/engine`) y una web vacía (`@glosa/web`) con una página de inicio, una página 404 y una política de seguridad de contenido (CSP) estricta. Todo lo demás está planeado en `PLAN.md` y su avance en `docs/tareas.md`.
 
 ## Requisitos
 - Node 24 o posterior.
@@ -27,12 +27,12 @@ pnpm verify
 - Producción: `pnpm --filter @glosa/web build` y después `pnpm --filter @glosa/web start`.
 
 ## Estructura actual
-- `packages/engine`: el motor. Solo exporta un módulo vacío y tiene pruebas de arquitectura.
+- `packages/engine`: el motor. Hoy analiza código con tree-sitter (`createCodeParser`) y tiene pruebas de arquitectura.
 - `apps/web`: la web con Next.js. Hoy tiene la página de inicio, el 404 y la CSP.
+- `fixtures/projects`: proyectos de referencia en TypeScript, JavaScript, Python y C#.
+- `scripts/copy-grammars.mjs`: `pnpm grammars` copia los `.wasm` y las consultas de las gramáticas a `apps/web/public/grammars` (fuera de git).
 - `docs/`: tareas y arquitectura.
 - `.github/`: CI y Dependabot.
-
-Planeado, aún sin crear: `fixtures` (proyectos de referencia).
 
 ## Licencia
 MIT. Ver `LICENSE`.
