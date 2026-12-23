@@ -2,7 +2,7 @@
 
 El detalle de cada tarea (archivos, dependencias, criterios y verificación) está en la sección 10 de `PLAN.md`.
 
-**Siguiente: 0.5** (la 1.7 también está desbloqueada: solo depende de la 0.3)
+**Siguiente: 1.1** (la 1.7 también está desbloqueada: solo depende de la 0.3). Desde la 1.1, primero la especificación aprobada por Unai.
 
 Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `implementador-web`.
 
@@ -12,7 +12,7 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
 - **0.2** Monorepo, motor vacío y CI (M). Depende de: 0.1 y pnpm instalado. Estado: `hecha`
 - **0.3** Web vacía con CSP (W). Depende de: 0.2. Estado: `hecha`
 - **0.4** Gramáticas en Node (M). Depende de: 0.2. Estado: `hecha`
-- **0.5** Prueba en el worker con proyectos reales (W). Depende de: 0.3 y 0.4. Estado: `pendiente`
+- **0.5** Prueba en el worker con proyectos reales (W). Depende de: 0.3 y 0.4. Estado: `hecha`
 
 ## Fase 1: recorrido completo con TypeScript
 
@@ -124,7 +124,7 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
   - Un parser por análisis.
   - `crashed` en vez de intentar seguir con un runtime dañado.
   - TypeScript y TSX usan las consultas de `tree-sitter-javascript` 0.23.1, dependencia de `tree-sitter-typescript`.
-- Requisitos para la 0.5 (no hecho):
+- Requisitos para la 0.5 (resueltos en la 0.5, incluida la pila de 4 MiB en los tres navegadores):
   - Ante `crashed`, terminar el worker y crear otro, saltando ese archivo. Ante `RuntimeCrashedError`, hacer lo mismo y reintentar el archivo.
   - Con `RuntimeLoadError`, no pasar al archivo siguiente.
   - Un vigilante fuera del worker que lo termine si un archivo supera el límite más un margen.
@@ -135,3 +135,27 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
 - Para la 1.3: la gramática de TypeScript no reconoce `for (using x of y)` (tampoco con `await`), `static accessor`, la varianza en clases (`class A<in T>`), `export type * from`, `export * as ns from 'a' with {…}`, `import defer` ni `import source`.
 - Para la 3.1: la gramática de Python no reconoce `class A[T = int]`.
 - Propuesta de la 0.2 sobre la prueba de arquitectura (pasarla a tree-sitter y borrar el tokenizador a mano): sigue sin aprobar y no se ha hecho.
+
+### 0.5 Prueba en el worker con proyectos reales (2026-12-23)
+- Rama: `tarea/0.5-worker-proyectos-reales`.
+- Hecho: worker y supervisor (`apps/web/src/worker`), página provisional `/laboratorio`, banco `bench:worker`, pruebas unitarias y `e2e/lab.spec.ts`. `dev` y `build` de la web copian las gramáticas. Detalle en `docs/arquitectura.md`.
+- Resultado: los objetivos medidos de `PLAN.md` 4.5 se cumplen y se sigue con el plan. Medidas, reservas y lo que queda sin comprobar en `docs/pruebas/tree-sitter-en-worker.md`.
+- Comprobado, en local y en Windows: `pnpm verify` en verde. 169 pruebas en el motor y 61 en web. E2E: 142 pasadas y 11 saltadas (Chromium, WebKit y móvil). CI de GitHub: pendiente.
+- Firefox 162.0.1 de Playwright, a mano y fuera de la configuración, antes de las correcciones finales: 41 pasadas y 5 saltadas.
+- Hallazgos corregidos, en una ronda:
+  - Medio: tras fallar la descarga de una gramática, el siguiente análisis no la reintentaba y daba otro motivo.
+  - Medio: si la primera gramática pedida se colgaba, se perdía todo el trabajo, también con un worker ya usado.
+  - Leves: tope de reinicios por gramática cuando el worker muere al cargarla, avisos falsos del laboratorio, foco al cancelar, avisos fuera de la región viva y dos pruebas que no comprobaban lo que decían.
+- Decisiones (baratas de deshacer):
+  - 1 MB son 1.048.576 bytes.
+  - Vigilante de 1 s sobre los 2 s por archivo; arranque 15 s, carga 30 s, lectura 10 s y 2 reintentos.
+  - El worker se reutiliza entre análisis; tras cancelar se crea otro.
+  - «El runtime funciona» no se olvida al crear otro worker.
+- Pendiente:
+  - 1.1: el protocolo definitivo entre worker y supervisor sustituye a `apps/web/src/worker/protocol.ts`.
+  - 1.2: revisar las carpetas ignoradas de `apps/web/src/worker/files.ts`; `bin`, `out` y `build` pueden tener código legítimo.
+  - 1.7 o 1.8: `translate="no"` en rutas y código, para que el traductor del navegador no los envíe fuera; `tabular-nums` en cifras; estado `hover` en los botones.
+  - 1.8: probar lecturas en paralelo, por la lentitud de la primera lectura.
+  - 1.8, al borrar `/laboratorio`: borrar `es.lab`; llevar a la pantalla definitiva las pruebas de `e2e/lab.spec.ts` sobre CSP del worker, peticiones externas y archivos hostiles; decidir qué pasa con `bench/`, que depende de esa página.
+  - Sin tarea: `PLAN.md` 4.5 pide vigilar en CI los 200 kB de JavaScript inicial y todavía no se hace. Propuesta: 1.12.
+  - Sin tarea: `next dev` creó un `AGENTS.md` en `apps/web` pese a `agentRules: false`. Se borró. Revisar.

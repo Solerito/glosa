@@ -1,6 +1,6 @@
 # Arquitectura
 
-Describe lo que hay hoy (tarea 0.4). Lo planeado está en `PLAN.md`.
+Describe lo que hay hoy (tarea 0.5). Lo planeado está en `PLAN.md`.
 
 ## Monorepo
 - Gestor: pnpm 12.30.1. `pnpm-workspace.yaml` declara `packages/*` y `apps/*`; hoy existen `packages/engine` y `apps/web`.
@@ -61,19 +61,23 @@ Ejecuta `scripts/copy-grammars.mjs [destino]`. Por defecto copia a `apps/web/pub
 - `typescript`, `tsx`, `javascript`, `python` y `csharp`: un `.wasm` y un `.scm` cada uno. El `.scm` junta las consultas de resaltado del paquete en el orden de su `tree-sitter.json`. TypeScript y TSX usan las de `tree-sitter-javascript` 0.23.1, dependencia de `tree-sitter-typescript`.
 - `LICENSES.txt`, con la licencia de cada paquete copiado.
 
-Lee todo antes de escribir, para no dejar una copia a medias. Falla con un mensaje si falta algo o el destino está vacío. Hoy no está enganchado al build de la web.
+Lee todo antes de escribir, para no dejar una copia a medias. Falla con un mensaje si falta algo o el destino está vacío. Los scripts `dev` y `build` de la web lo ejecutan antes de Next.
 
 ### Proyectos de prueba
 `fixtures/projects/` tiene `ts-basic`, `js-basic`, `py-basic` y `cs-basic`, que usan las pruebas del análisis. Las pruebas cargan los `.wasm` desde `node_modules` con un host propio en `packages/engine/test/node-host.ts`.
 
 ## Web
 `apps/web` (`@glosa/web`, privado). Next 16.5.3, React 19.3.1 y Tailwind 4.3.5 (con `@tailwindcss/turbopack`).
-- `src/app`: `layout.tsx`, `page.tsx`, `not-found.tsx` y `globals.css`.
+- Depende de `@glosa/engine`.
+- `src/app`: `layout.tsx`, `page.tsx`, `not-found.tsx`, `globals.css` y `laboratorio/` (ver «Laboratorio»).
+- `src/worker`: el análisis en un Web Worker (ver «Worker»).
+- `bench/`: banco de medidas del worker. Resultados y uso en `docs/pruebas/tree-sitter-en-worker.md`.
 - `src/texts/es.ts`: textos de la interfaz en español.
 - `src/proxy.ts` y `src/server/csp.ts`: la CSP (ver abajo).
 - `next.config.ts`: cabeceras, imágenes y ajustes de Next.
-- `test`: pruebas de Vitest (`csp.test.ts`).
-- `e2e`: pruebas de Playwright (`csp.spec.ts`, `page.spec.ts`, `server.spec.ts` y `fixtures.ts`). Cubren CSP, accesibilidad con axe, desbordes a 360 y 320 px, y la página sin JavaScript.
+- `test`: pruebas de Vitest (`csp.test.ts`, `job.test.ts`, `supervisor.test.ts` y `worker-loop.test.ts`).
+- `e2e`: pruebas de Playwright (`csp.spec.ts`, `page.spec.ts`, `server.spec.ts`, `lab.spec.ts` y `fixtures.ts`). Cubren CSP, accesibilidad con axe, desbordes a 360 y 320 px, la página sin JavaScript y el análisis en el worker.
+- Los dos `tsconfig` de la web llevan `skipLibCheck`, por los tipos de `web-tree-sitter`. No afecta a la pureza del motor.
 
 Dos configuraciones de TypeScript, ambas con `types: ["node"]` y `lib` con DOM:
 - `tsconfig.json`: `src` y los tipos que genera Next. Lleva `jsx: react-jsx` y el plugin de Next.
@@ -95,6 +99,67 @@ Playwright (`playwright.config.ts`) tiene tres proyectos: `chromium`, `webkit` y
 - Otros ajustes en `next.config.ts`: `images.unoptimized` (sin optimizador, `/_next/image` responde 404), `poweredByHeader: false`, `agentRules: false`, y las cabeceras `X-Content-Type-Options: nosniff` y `Referrer-Policy: no-referrer`.
 - En `next dev` aparecen violaciones de `style-src` por los estilos que Next inyecta; en producción no.
 - Pendiente: favicon y `global-error.tsx` en español (1.7); comprobar la CSP en Vercel (1.12).
+
+## Worker
+Está en `apps/web/src/worker`. El análisis corre en un Web Worker y un supervisor lo vigila desde el hilo principal.
+
+| Archivo | Qué hace |
+|---|---|
+| `supervisor.ts` | Hilo principal. Crea el worker, lo vigila y decide qué hacer cuando algo falla. Sin React; worker y reloj inyectados. |
+| `browser.ts` | El supervisor con el `Worker` y los temporizadores del navegador. |
+| `parse.worker.ts` | Entrada del worker. Crea el único `createCodeParser`. |
+| `job.ts` | Lo que hace el worker con un trabajo: carga gramáticas, lee, analiza y recorre el árbol. |
+| `protocol.ts` | Mensajes entre los dos. Provisional hasta la 1.1. |
+| `grammar-host.ts` | Pide los `.wasm` a `/grammars` en el mismo origen. |
+| `files.ts` | Gramática según la extensión y carpetas ignoradas. |
+| `limits.ts` | Límites y plazos. |
+| `report.ts` | Resumen del trabajo: tiempos, saltados y motivos. |
+
+### Recorrido
+1. `selectFiles` quita lo que está en carpetas que no se miran (`node_modules`, `dist`, `.git`, `bin`, `out`, `build` y otras). La carpeta elegida no se ignora por su nombre.
+2. El supervisor descarta de entrada lo no compatible, lo que pasa de 1 MB (1.048.576 bytes) y lo que pasa de 5.000 archivos.
+3. Manda al worker posición, gramática y contenido (`Blob`) de cada archivo. El worker no recibe rutas.
+4. El worker avisa de cada paso: cargando, leyendo, analizando y resultado.
+
+El worker se reutiliza entre análisis y conserva las gramáticas cargadas. Solo hay un trabajo a la vez.
+
+### Vigilante
+El supervisor pone un plazo a cada paso. Si vence, termina el worker.
+
+| Paso | Plazo | Si vence |
+|---|---|---|
+| Arranque | 15 s | El trabajo falla (`worker-start`). |
+| Carga de runtime o gramática | 30 s | Ver «Gramática que falla o se cuelga». |
+| Lectura de un archivo | 10 s | Se salta (`read-error`). |
+| Análisis de un archivo | 2 s más 1 s de margen | Se salta (`timeout`). |
+| Trabajo entero | 120 s | Resultado parcial; el resto queda como `total-time`. |
+
+El corte de 2 s de tree-sitter actúa primero y no reinicia el worker. El vigilante es para cuando no llega.
+
+### Reinicios y archivos hostiles
+Tras cada reinicio, el worker nuevo recibe solo lo que queda.
+- Un archivo que rompe el runtime (`crashed`) se salta. No se reintenta.
+- Un error del worker mientras analiza también salta el archivo (`worker-error`).
+- Si el runtime ya estaba muerto, o el worker falla al cargar o leer, se reintenta con otro worker, como mucho 2 veces. Al cargar, el tope es por gramática y se salta la gramática entera.
+
+### Gramática que falla o se cuelga
+- Si falla la carga (`grammar-failed`), se saltan sus archivos y se sigue con los demás. El siguiente análisis la vuelve a intentar.
+- Si se cuelga, se saltan sus archivos y se sigue con un worker nuevo.
+- Si el runtime todavía no ha funcionado nunca, puede ser él el colgado. Se prueba con otra gramática, una sola vez. Si no hay otra, o también se cuelga, el trabajo falla (`load-timeout`).
+- «El runtime funciona» no se olvida al crear otro worker.
+- Si el runtime no arranca, el trabajo falla (`runtime-load`).
+
+### Cancelar
+Termina el worker, devuelve el informe como `cancelled` y crea otro worker al momento. Empezar un análisis cancela el anterior.
+
+## Laboratorio
+`/laboratorio` es una página **provisional** para probar y medir el worker. Se borra en la 1.8.
+- Nadie la enlaza y pide no ser indexada (`noindex`).
+- Se elige una carpeta o archivos sueltos. Muestra progreso (cada 200 ms), cancelar, resultados, archivos saltados y el JSON.
+- Mide el hilo principal (`monitor.ts`): tareas largas donde hay API; si no, el mayor hueco entre dos tics.
+- Sus textos están en `es.lab`.
+
+El script del worker sale de `/_next/static/`, así que se rige por la CSP fija: `default-src 'none'; connect-src 'self'; script-src 'self' 'wasm-unsafe-eval'`.
 
 ## Barreras de pureza
 El motor no debe importar React, Next ni módulos de Node, ni usar red ni DOM. Hay dos barreras.

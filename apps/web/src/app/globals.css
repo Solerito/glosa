@@ -7,6 +7,8 @@
   --color-ink: #1c2b3a;
   --color-faded: #4f6070;
   --color-verdigris: #1b6e62;
+  --color-leaf: #ffffff;
+  --color-minium: #b3341f;
 }
 
 :root {
@@ -19,6 +21,8 @@
     --color-ink: #e3ecea;
     --color-faded: #9db0ae;
     --color-verdigris: #63c2b1;
+    --color-leaf: #1b2a29;
+    --color-minium: #f08a73;
   }
 }
 
