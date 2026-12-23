@@ -60,7 +60,7 @@ Tampoco entran: cuentas, colaboración, edición del código, análisis de binar
 | `tree-sitter-javascript`, `tree-sitter-python` | 0.25.0 | ABI 15; `.wasm` de 0,4 MB |
 | `tree-sitter-c-sharp` | 0.25.0 | `.wasm` de 5,3 MB: se carga solo si hay C# |
 | `@dagrejs/dagre` | 3.1.5 | MIT |
-| `fflate`, `ignore`, `diff` | 0.8.4, 7.0.18, 9.0.0 | Zip, `.gitignore`, parches y diferencias |
+| `fflate`, `diff` | 0.8.4, 9.0.0 | Crear zips al exportar (para leerlos se usa `DecompressionStream`, spec 1.2), parches y diferencias. `ignore` se descartó el 2026-12-23: un `.gitignore` hostil de una línea lo cuelga (spec 1.2) |
 | `smol-toml`, `yaml` | 1.9.1, 2.9.1 | `pyproject.toml` y Compose |
 | `zod` | 4.6.7 | Esquemas en las fronteras |
 | `idb`, `minisearch` | 8.0.4, 7.2.0 | IndexedDB y buscador |
@@ -446,9 +446,8 @@ Los tipos auxiliares que aquí solo se nombran (`RawImport`, `DocDraft`, `Export
 | Límite | Valor |
 | :- | :- |
 | Zip comprimido / descomprimido | 50 MB / 300 MB, contando bytes reales mientras se descomprime |
-| Relación de compresión por archivo | 100:1 a partir de 1 MB |
 | Entradas del zip / archivos analizados | 20.000 / 5.000 |
-| Tamaño por archivo de código | 1 MB |
+| Tamaño por archivo | 1 MB, con bytes reales. Sustituye desde el 2026-12-23 al límite de compresión 100:1 (spec 1.2) |
 | Tiempo por archivo / total | 2 s / 120 s |
 | Descarga de GitHub | 40 MB y 60 s |
 

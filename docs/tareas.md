@@ -2,7 +2,7 @@
 
 El detalle de cada tarea (archivos, dependencias, criterios y verificación) está en la sección 10 de `PLAN.md`.
 
-**Siguiente: 1.2** (también están desbloqueadas la 1.3, que depende de la 1.1, y la 1.7, que depende de la 0.3). Desde la 1.1, primero la especificación aprobada por Unai.
+**Siguiente: 1.3** (también está desbloqueada la 1.7, que depende de la 0.3). Desde la 1.1, primero la especificación aprobada por Unai.
 
 Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `implementador-web`.
 
@@ -17,7 +17,7 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
 ## Fase 1: recorrido completo con TypeScript
 
 - **1.1** Modelo y contratos (M). Depende de: 0.5. Estado: `hecha`
-- **1.2** Entrada e inventario (M). Depende de: 1.1. Estado: `pendiente`
+- **1.2** Entrada e inventario (M). Depende de: 1.1. Estado: `hecha`
 - **1.3** Adaptador TypeScript: símbolos (M). Depende de: 1.1. Estado: `pendiente`
 - **1.4** Enlazador y relaciones (M). Depende de: 1.3. Estado: `pendiente`
 - **1.5** Endpoints, cobertura y secretos (M). Depende de: 1.4. Estado: `pendiente`
@@ -153,7 +153,7 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
   - «El runtime funciona» no se olvida al crear otro worker.
 - Pendiente:
   - 1.8: el protocolo definitivo (`packages/engine/src/protocol.ts`, definido en la 1.1) sustituye a `apps/web/src/worker/protocol.ts`.
-  - 1.2: revisar las carpetas ignoradas de `apps/web/src/worker/files.ts`; `bin`, `out` y `build` pueden tener código legítimo.
+  - Resuelto en la 1.2 (motor): carpetas ignoradas; `bin`, `out` y `build` solo se saltan si la raíz no tiene `.gitignore`. `apps/web/src/worker/files.ts` sigue igual hasta la 1.8.
   - 1.7 o 1.8: `translate="no"` en rutas y código, para que el traductor del navegador no los envíe fuera; `tabular-nums` en cifras; estado `hover` en los botones.
   - 1.8: probar lecturas en paralelo, por la lentitud de la primera lectura.
   - 1.8, al borrar `/laboratorio`: borrar `es.lab`; llevar a la pantalla definitiva las pruebas de `e2e/lab.spec.ts` sobre CSP del worker, peticiones externas y archivos hostiles; decidir qué pasa con `bench/`, que depende de esa página.
@@ -167,7 +167,7 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
 - Comprobado: 450 pruebas en el motor (antes 169) y 61 en web. Validar 1.000 archivos, 20.026 símbolos y 46 MB tarda unos 0,3 s en Node en el portátil. `pnpm verify` en verde en Windows, con 142 E2E pasados y 11 saltados. CI de GitHub: pendiente.
 - Revisión: sin hallazgos graves. Una ronda de correcciones.
 - Pendiente:
-  - 1.2: una ruta insegura no puede entrar en `model.files` ni en otro campo de ruta, o el proyecto guardado se leería como dañado. Va en un diagnóstico `unsafe-path` con `at: null` y la ruta en `params.path`. Afecta también a nombres legales en Linux y macOS, como `a\b.ts` o `C:x`.
+  - Resuelto en la 1.2: las rutas inseguras no entran en el inventario y van en un diagnóstico `unsafe-path` con `at: null` y la ruta en `params.path`. Afecta también a nombres legales en Linux y macOS, como `a\b.ts` o `C:x`.
   - 1.3: falta una función común que numere la `n` de `symbolId`, para que no la repita cada adaptador. Un `@throws` sin tipo va como `""`.
   - 1.4: el enlazador rellena `handlerId` desde `ExtractedEndpoint.handler`.
   - 1.6: probar que lo que produce `analyzeProject` pasa por `readStoredProject`, que es más estricto que los tipos. `adapters` y `generators` no pueden importar `security`: las funciones se pasan desde `analyze.ts`.
@@ -177,3 +177,27 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
   - 2.1: todo dato encontrado cita al menos un origen, también `structure`. La raíz del proyecto no se puede escribir como `""` ni `"."`.
   - 2.6: hará falta un código de diagnóstico para SQL que no se entiende.
   - 4.1: `z.config({ jitless: true })` solo sirve si se ejecuta antes de crear esquemas. Al añadir los de `explain/` conviene un módulo común que configure `zod`.
+
+### 1.2 Entrada e inventario (2026-12-23)
+- Rama: `tarea/1.2-entrada-e-inventario`.
+- Especificación: `docs/specs/1.2-entrada-e-inventario.md`, aprobada por Unai. Los cambios posteriores a la aprobación están pendientes de su visto bueno en el pull request.
+- Hecho: `openInput` y `omittedFolderReason` en `packages/engine/src/input`, con lector de zip y de `.gitignore` propios; zips en `fixtures/github`, `fixtures/malicious` y `fixtures/windows`. Sin dependencias nuevas. Detalle en `docs/arquitectura.md`.
+- Comprobado: 693 pruebas en el motor (antes 450) y 61 en web. En Node, en el portátil: 20.000 entradas en 0,6 s sin reglas y de 1,2 a 1,4 s con 331 reglas; con 1.000 archivos y 8 MB, abrir 25 ms y leer 0,5 s. Los zips de `fixtures/` se abrieron y leyeron a mano en Chromium y WebKit. `pnpm verify` en verde en Windows, con 142 E2E pasados y 11 saltados. CI de GitHub: pendiente.
+- Hallazgos corregidos, en una ronda:
+  - Grave: un `.gitignore` con textos de 1.000 caracteres se saltaba el tope de pasos.
+  - Medio: 1 MB de deflate sin salida tardaba 24 s con `fflate`.
+  - Medio: `proj/C:/a.ts` quedaba como ruta insegura al quitar la raíz.
+  - Medio: los nombres en CP437 ocupaban 849 MB con 26 MB de nombres.
+- Tras abrir el pull request:
+  - Los zips de `Compress-Archive` (PowerShell 5.1), que separan con `\`, se leen bien (R21).
+  - La prueba de la bomba falló en la CI y no en Windows: Node encola 64 KB comprimidos en Linux y 16 en Windows. La salida se cortaba igual en los dos; se corrigió la prueba.
+- Pendiente:
+  - 1.6: `analyzeProject` llama siempre a `select()`, aunque sea con `[]`, porque de ahí salen `too-many-files` y `no-supported-files`.
+  - 1.8: `apps/web/src/worker/files.ts` se sustituye por `omittedFolderReason`.
+  - 1.8: los E2E leen un zip en los dos navegadores (hay dos en `fixtures/`).
+  - 1.8: textos de `limit-reached` según `params.limit` (`gitignore` o `included-files`).
+  - 1.8: las lecturas van de una en una; la idea de leer en paralelo se decide midiendo.
+  - 1.8: un `arrayBuffer()` que no termina bloquea las lecturas siguientes; lo cubre el vigilante.
+  - 1.9: el repositorio `Solerito/glosa` está en privado y GitHub responde 404 a su zip sin cuenta.
+  - 2.1: `read()` no entrega los `.env`, así que leer solo los nombres de las variables pide un método aparte.
+  - Sin comprobar: zips del Finder de macOS y el pico de memoria.

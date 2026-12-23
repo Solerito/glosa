@@ -2,7 +2,7 @@
 
 Glosa será una web que analiza un proyecto de código en el navegador y genera referencia, README, diagramas y explicaciones. El código analizado no saldrá del navegador, salvo el fragmento que se envíe a la IA para explicarlo, siempre con aviso previo.
 
-Estado: en desarrollo. Hoy hay un motor (`@glosa/engine`) que analiza código y define el modelo de un proyecto, pero todavía no lo construye, y una web (`@glosa/web`) con una página de inicio, una página 404 y una política de seguridad de contenido (CSP) estricta. Hay además una página provisional, `/laboratorio`, que analiza una carpeta o unos archivos en el navegador y muestra tiempos y errores. No genera todavía documentación. Todo lo demás está planeado en `PLAN.md` y su avance en `docs/tareas.md`.
+Estado: en desarrollo. Hoy hay un motor (`@glosa/engine`) que abre un zip o una carpeta, dice qué archivos se van a analizar, analiza código y define el modelo de un proyecto, pero todavía no lo construye, y una web (`@glosa/web`) con una página de inicio, una página 404 y una política de seguridad de contenido (CSP) estricta. Hay además una página provisional, `/laboratorio`, que analiza una carpeta o unos archivos en el navegador y muestra tiempos y errores. No genera todavía documentación. Todo lo demás está planeado en `PLAN.md` y su avance en `docs/tareas.md`.
 
 ## Requisitos
 - Node 24 o posterior.
@@ -32,9 +32,10 @@ pnpm verify
 `pnpm --filter @glosa/web bench:worker`. Cómo se usa y resultados en `docs/pruebas/tree-sitter-en-worker.md`.
 
 ## Estructura actual
-- `packages/engine`: el motor. Hoy analiza código con tree-sitter (`createCodeParser`), define el modelo y los contratos, comprueba proyectos guardados (`readStoredProject`) y tiene pruebas de arquitectura.
+- `packages/engine`: el motor. Hoy abre zips y carpetas y hace el inventario (`openInput`), analiza código con tree-sitter (`createCodeParser`), define el modelo y los contratos, comprueba proyectos guardados (`readStoredProject`) y tiene pruebas de arquitectura.
 - `apps/web`: la web con Next.js. Hoy tiene la página de inicio, el 404, la CSP, el análisis en un Web Worker y `/laboratorio`.
 - `fixtures/projects`: proyectos de referencia en TypeScript, JavaScript, Python y C#.
+- `fixtures/github`, `fixtures/windows` y `fixtures/malicious`: un zip de GitHub, otro de `Compress-Archive` y otro con rutas hostiles.
 - `scripts/copy-grammars.mjs`: `pnpm grammars` copia los `.wasm` y las consultas de las gramáticas a `apps/web/public/grammars` (fuera de git).
 - `docs/`: tareas, arquitectura, especificaciones y pruebas medidas.
 - `.github/`: CI y Dependabot.
