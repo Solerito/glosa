@@ -1,8 +1,8 @@
 "use client";
 
+import type { StoredProject } from "@glosa/engine";
 import Link from "next/link";
 import { type ReactNode, useMemo } from "react";
-import type { ProjectState } from "../../project/store";
 import { summarizeModel } from "../../project/summary";
 import { es } from "../../texts/es";
 import { Notice } from "../notice";
@@ -33,8 +33,8 @@ function Counts({ rows }: { rows: [string, number][] }) {
   );
 }
 
-export function Summary({ state }: { state: Extract<ProjectState, { status: "done" }> }) {
-  const { model } = state.project;
+export function Summary({ project }: { project: StoredProject }) {
+  const { model } = project;
   const summary = useMemo(() => summarizeModel(model), [model]);
   const { documentedPercent, documented } = summary;
 

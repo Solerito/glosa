@@ -1,6 +1,6 @@
 # Arquitectura
 
-Describe lo que hay hoy (hasta la tarea 1.10). Lo planeado está en `PLAN.md`.
+Describe lo que hay hoy (hasta la tarea 1.11). Lo planeado está en `PLAN.md`.
 
 ## Monorepo
 - Gestor: pnpm 12.30.1. `pnpm-workspace.yaml` declara `packages/*` y `apps/*`; hoy existen `packages/engine` y `apps/web`.
@@ -458,7 +458,8 @@ Para la entrada hay tres zips, cada uno con su `ORIGEN.md`: `fixtures/github/slu
 
 ## Web
 `apps/web` (`@glosa/web`, privado). Next 16.5.3, React 19.3.1 y Tailwind 4.3.5 (con `@tailwindcss/turbopack`).
-- Depende de `@glosa/engine`.
+- Depende de `@glosa/engine`, `idb` 8.0.4 (ver «Guardado»), solo en la web.
+- `src/storage`: los proyectos guardados. `src/search`: el índice del buscador.
 - `src/app`: `layout.tsx`, `page.tsx` (`/`), `proyecto/` (`/proyecto`), `api/repo/` (ver «Repositorios de GitHub»), las páginas de error, `globals.css`, `fonts.ts` y `favicon.ico`.
 - `src/components` y `src/fonts`: piezas y fuentes (ver «Interfaz»). `components/screens` son las pantallas (ver «Pantallas») y `components/reference`, las partes de la referencia (ver «Referencia y ficha»).
 - `src/input`: de lo que da el navegador a un `ProjectInput`.
@@ -470,7 +471,7 @@ Para la entrada hay tres zips, cada uno con su `ORIGEN.md`: `fixtures/github/slu
 - `src/proxy.ts` y `src/server/csp.ts`: la CSP (ver abajo).
 - `next.config.ts`: cabeceras, imágenes y ajustes de Next.
 - `test`: pruebas de Vitest.
-- `e2e`: pruebas de Playwright. `app.spec.ts` y `races.spec.ts` recorren la entrada, la revisión, el análisis y el resumen. `reference.spec.ts` y `reference-limits.spec.ts`, la referencia. `system.spec.ts`, el sistema visual.
+- `e2e`: pruebas de Playwright. `app.spec.ts` y `races.spec.ts` recorren la entrada, la revisión, el análisis y el resumen. `reference.spec.ts` y `reference-limits.spec.ts`, la referencia. `saved.spec.ts` y `saved-limits.spec.ts`, el guardado. `search-speed.spec.ts`, la velocidad del buscador. `system.spec.ts`, el sistema visual.
 - Los dos `tsconfig` de la web llevan `skipLibCheck`, por los tipos de `web-tree-sitter`. No afecta a la pureza del motor.
 
 Dos configuraciones de TypeScript, ambas con `types: ["node"]` y `lib` con DOM:
@@ -531,7 +532,8 @@ Los requisitos están en `docs/specs/1.8-subir-revisar-y-analizar.md`.
 
 | Dónde | Qué hay |
 |---|---|
-| `/` (`home.tsx`, `repo-form.tsx`) | Soltar un `.zip` o una carpeta, elegirlos con un botón, pegar un repositorio de GitHub o abrir el ejemplo. |
+| `/` (`home.tsx`, `repo-form.tsx`, `saved-projects.tsx`) | Soltar un `.zip` o una carpeta, elegirlos con un botón, pegar un repositorio de GitHub o abrir el ejemplo. Lista de guardados. |
+| `/proyecto#vista=cobertura` (`coverage.tsx`) | Qué falta por documentar (ver «Vista de cobertura»). |
 | `/proyecto#vista=revision` (`review.tsx`, `tree.tsx`) | Cuentas, avisos y árbol, para incluir y excluir. |
 | `/proyecto` mientras analiza (`analysis.tsx`) | Fase, archivo y cuántos van. Cancelar. Si falla, reintentar. |
 | `/proyecto#vista=referencia` (`reference.tsx`) | Referencia y ficha. Se abre al terminar un análisis. |
@@ -543,15 +545,15 @@ Los requisitos están en `docs/specs/1.8-subir-revisar-y-analizar.md`.
 
 ### Estado del proyecto
 `project/store.ts` vive fuera de React, porque dura más que una página. `use-project.ts` lo conecta.
-- Estados: `idle`, `opening`, `review`, `analyzing`, `failed` y `done`.
+- Estados: `idle`, `opening`, `review`, `analyzing`, `failed` y `done`. Para los guardados, `restoring`, `saved`, `missing` y `unreadable`.
 - Cada acción gasta un número: lo que termina tarde no pinta encima.
 - `overrides` guarda solo lo que difiere de lo propuesto. Cambiarlo tras analizar conserva el resumen y la revisión avisa.
 - Cancelar un análisis vuelve a `review`, también si ya había un resumen.
-- No se guarda: recargar `/proyecto` enseña «No hay ningún proyecto abierto».
+- Solo se guarda el proyecto analizado (ver «Guardado»). Al recargar, `/proyecto` lo abre por el identificador del fragmento.
 
 ### Fragmento
 `navigation/fragment.ts` es el único sitio que lo lee y lo escribe, y donde se registran las vistas (`VIEWS`). Cambia de vista con `history.pushState`, no con `location.hash`: Next ignora las entradas sin su estado y deja pintada la página anterior.
-- Forma: `#vista=referencia&modulo=<ruta>&simbolo=<id>&linea=<n>`.
+- Forma: `#vista=referencia&modulo=<ruta>&simbolo=<id>&linea=<n>&proyecto=<uuid>`. `proyecto` es el guardado abierto: va al final y es un número al azar.
 - Está roto si pasa de 8.000 caracteres, si `modulo` o `simbolo` van vacíos o si `linea` no es un número válido. La pantalla dice además que está roto si el símbolo, el archivo o la línea no existen.
 - La posición de cada entrada del historial la guarda y la devuelve la aplicación.
 
@@ -579,6 +581,31 @@ Los requisitos están en `docs/specs/1.10-referencia-y-ficha.md`.
 ### Código y tonos
 - `project/code.ts` convierte texto y tokens en líneas. Tres tonos: comentario apagado; palabra clave y literal en negrita; el resto normal. Una línea de más de 5.000 caracteres se corta y lo dice.
 - `project/highlight.ts` pide los tonos cuando el bloque se acerca a la pantalla y los guarda mientras dura el proyecto. Hasta que llegan, o si fallan, el código va sin tonos.
+
+## Guardado
+Los requisitos de esta sección y las dos siguientes están en `docs/specs/1.11-buscador-cobertura-y-guardado.md`.
+
+- `storage/projects.ts` es el único que toca IndexedDB. Base `glosa`, versión 1 (`DB_VERSION`). Cada versión añade lo suyo en `upgrade`.
+- Dos almacenes: `projects` (ficha: nombre, origen, fecha y tamaño) y `contents` (el `StoredProject`). Se escriben y se borran en la misma transacción. La lista solo lee las fichas.
+- Se guarda solo al terminar un análisis, después de pintar el resultado. Cada análisis crea un guardado nuevo.
+- Al abrir, el hilo principal lee el contenido y el worker lo valida con `readStoredProject` (mensaje `open`). Responde el proyecto, `stored-version` o `stored-invalid`.
+- Una ficha que no se entiende sale como dañada y solo se puede borrar.
+- Topes: 150.000 símbolos y relaciones (`MAX_SAVED_ITEMS`) y 60.000.000 caracteres de código (`MAX_SAVED_CHARS`). Por encima no se intenta (`too-large`).
+- Sin sitio (`quota`) o sin IndexedDB (`unavailable`), el proyecto se usa igual y un aviso dice que no se ha guardado. No se borra nada por su cuenta.
+- Abrir la base tiene un plazo de 10 s. Si otra pestaña pide una versión nueva, se suelta.
+- Un proyecto reabierto no tiene «Revisión»: los archivos originales no se guardan.
+
+## Buscador
+- Se abre con el botón de la cabecera, `Ctrl+K`, `⌘K` o `/` (este, fuera de los campos). `components/search.tsx` descarga el diálogo (`search-dialog.tsx`) al abrirlo.
+- `search/index.ts` es un índice invertido propio de símbolos, módulos y endpoints, por nombre, ruta y resumen. Solo en memoria. Sustituye a `minisearch`, que está en `PLAN.md` 3.1: con 20.000 símbolos, buscar dos palabras tardaba 150 ms. Se prepara en la primera apertura, por tandas de 250.
+- Busca por principio de palabra y por trozos de `camelCase`, sin mayúsculas ni tildes, con una errata desde 5 letras.
+- Primero el nombre exacto, luego lo exportado y luego la puntuación: pesa más el nombre que la ruta y la ruta que el resumen. A igualdad, el orden del proyecto. Enseña 20 y «Ver más».
+- Solo usa los primeros 100 caracteres y 8 términos.
+
+## Vista de cobertura
+- `project/coverage.ts` prepara las filas a partir de `model.coverage`; no mide nada.
+- `coverage.tsx` enseña el porcentaje, la tabla por módulo (ordenable) y lo que falta, con sus motivos. De 100 en 100.
+- El porcentaje redondea hacia abajo, y nunca da 0 si hay algo documentado. Sin nada que contar, no hay porcentaje.
 
 ## Repositorios de GitHub
 Los requisitos están en `docs/specs/1.9-repositorios-de-github.md`. El navegador pide el zip a `POST /api/repo` y lo abre como cualquier otro, con origen `github` (`ref` es `HEAD` si no se elige rama).
@@ -612,10 +639,10 @@ Está en `apps/web/src/worker`. Habla el protocolo del motor. Un supervisor lo v
 
 | Archivo | Qué hace |
 |---|---|
-| `supervisor.ts` | Hilo principal. `open`, `analyze`, `cancel`, `progress` y `highlight`. Sin React; worker y reloj inyectados. |
+| `supervisor.ts` | Hilo principal. `open`, `analyze`, `restore`, `cancel`, `progress` y `highlight`. Sin React; worker y reloj inyectados. |
 | `browser.ts` | El supervisor con el `Worker` y los temporizadores del navegador. |
 | `engine.worker.ts` | Entrada del worker. Crea el único `createCodeParser` y el único `createHighlighter`, con el mismo host. |
-| `handler.ts` | Lo que hace con cada mensaje: `openInput` para el inventario, `analyzeProject` para analizar y `highlight` para los tonos. |
+| `handler.ts` | Lo que hace con cada mensaje: `openInput` para el inventario, `analyzeProject` para analizar, `highlight` para los tonos y `readStoredProject` para abrir un guardado (mensaje `open`). |
 | `read-ahead.ts` | Lectura adelantada de carpetas. |
 | `grammar-host.ts` | Pide los `.wasm` a `/grammars` en el mismo origen. |
 

@@ -1,5 +1,6 @@
 /** Lo que enseña el resumen, a partir del modelo. */
 import type { Diagnostic, LanguageId, ProjectModel } from "@glosa/engine";
+import { percentOf } from "./coverage";
 
 export interface DiagnosticGroup {
   code: Diagnostic["code"];
@@ -45,7 +46,7 @@ export function summarizeModel(model: ProjectModel) {
     endpoints: model.endpoints.length,
     relations: model.relations.length,
     /** `null`: no hay nada público que documentar. */
-    documentedPercent: total === 0 ? null : Math.floor((documented * 100) / total),
+    documentedPercent: percentOf(documented, total),
     documented,
     public: total,
     truncated: model.diagnostics.some(({ params }) => params.limit === "total-time"),

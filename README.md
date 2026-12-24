@@ -11,8 +11,7 @@ Estado: en desarrollo. Hoy hay un motor (`@glosa/engine`) que abre un zip o una 
 4. Recorrer la referencia: carpetas, módulos y endpoints. De cada módulo, su comentario, imports, símbolos y código.
 5. Abrir la ficha de un símbolo: firma, comentario, parámetros, errores, su código con notas, a quién llama y quién lo llama. Las llamadas seguras van aparte de las posibles. Si viene de GitHub, enlaza a sus líneas.
 6. Ver un resumen: archivos por lenguaje, símbolos, endpoints, relaciones, porcentaje documentado y avisos.
-
-El proyecto no se guarda: al recargar hay que abrirlo otra vez.
+7. Buscar (`Ctrl+K`, `⌘K` o `/`), ver qué falta por documentar y reabrir o borrar los proyectos, que se guardan solos en el navegador salvo que sean demasiado grandes o este no lo permita.
 
 ## Requisitos
 - Node 24 o posterior.
@@ -43,7 +42,7 @@ pnpm verify
 
 ## Estructura actual
 - `packages/engine`: el motor. Hoy abre zips y carpetas y hace el inventario (`openInput`), analiza código con tree-sitter (`createCodeParser`), lo resalta (`createHighlighter`), saca sus símbolos (`languageAdapters`), relaciona unos archivos con otros (`linkProject`), define el modelo y los contratos, comprueba proyectos guardados (`readStoredProject`) y tiene pruebas de arquitectura. También detecta endpoints, mide la cobertura, tapa claves y exporta a Markdown (`analyzeProject` y `exportProject`).
-- `apps/web`: la web con Next.js. Hoy tiene la entrada de proyectos (con la ruta `/api/repo` para GitHub), la revisión, el análisis en un Web Worker, la referencia con la ficha, el resumen y la CSP.
+- `apps/web`: la web con Next.js. Hoy tiene la entrada de proyectos (con la ruta `/api/repo` para GitHub), la revisión, el análisis en un Web Worker, la referencia con la ficha, el buscador, la cobertura, el guardado, el resumen y la CSP.
 - `fixtures/projects`: proyectos de referencia en TypeScript, JavaScript, Python y C#.
 - `fixtures/github`, `fixtures/windows` y `fixtures/malicious`: un zip de GitHub, otro de `Compress-Archive` y otro con rutas hostiles.
 - `scripts/copy-grammars.mjs`: `pnpm grammars` copia los `.wasm` y las consultas de las gramáticas a `apps/web/public/grammars` (fuera de git).

@@ -22,6 +22,10 @@ function names(requests: string[], pattern: RegExp) {
   return requests.filter((url) => pattern.test(url));
 }
 
+/** La dirección de una vista con el proyecto ya guardado. */
+const savedUrl = (baseURL: string | undefined, view: string) =>
+  new RegExp(`^${baseURL}/proyecto#vista=${view}&proyecto=[0-9a-f-]{36}$`);
+
 const external = (requests: string[], origin: string) =>
   requests.filter((url) => !url.startsWith("blob:") && new URL(url).origin !== origin);
 
@@ -37,7 +41,7 @@ for (const path of ["github/slugify-main.zip", "windows/compress-archive.zip"]) 
     expect(external(watch.requests, baseURL ?? "")).toEqual([]);
     const paths = watch.requests.filter((url) => !url.includes("/_next/"));
     expect(names(paths, /slugify|compress-archive|\.(ts|js|cs|py)($|\?)/i)).toEqual([]);
-    expect(page.url()).toBe(`${baseURL}/proyecto#vista=resumen`);
+    expect(page.url()).toMatch(savedUrl(baseURL, "resumen"));
   });
 }
 
@@ -95,8 +99,9 @@ test("goes through the sample with back, forward and reload", async ({ page, wat
   expect(await watch.violations()).toEqual([]);
 
   await page.reload();
-  await expect(heading(page, "No hay ningún proyecto abierto")).toBeVisible();
-  await page.getByRole("link", { name: "Volver al inicio" }).click();
+  // Se ha guardado: vuelve el proyecto, en la misma vista.
+  await expect(heading(page, "Resumen")).toBeVisible();
+  await page.getByRole("link", { name: "Glosa", exact: true }).click();
   await expect(page.getByRole("button", { name: "Abrir el ejemplo" })).toBeEnabled();
 });
 
@@ -658,7 +663,7 @@ for (const [how, name] of [
 
     await page.goBack();
 
-    await expect(page).toHaveURL(`${baseURL}/proyecto#vista=resumen`);
+    await expect(page).toHaveURL(savedUrl(baseURL, "resumen"));
     await expect(heading(page, "Resumen")).toBeVisible();
     await expect(heading(page, HOME)).toHaveCount(0);
   });
@@ -674,7 +679,7 @@ test("R17: back and forward work across the header sections", async ({ page, bas
   await expect(heading(page, HOME)).toBeVisible();
 
   await page.goBack();
-  await expect(page).toHaveURL(`${baseURL}/proyecto#vista=revision`);
+  await expect(page).toHaveURL(savedUrl(baseURL, "revision"));
   await expect(heading(page, REVIEW)).toBeVisible();
   await page.goBack();
   await expect(heading(page, "Resumen")).toBeVisible();

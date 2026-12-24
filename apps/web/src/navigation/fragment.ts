@@ -7,6 +7,7 @@ import { es } from "../texts/es";
 
 export const VIEWS = {
   referencia: { section: es.reference.section },
+  cobertura: { section: es.coverage.section },
   resumen: { section: es.summary.section },
   revision: { section: es.review.section },
 } as const;
@@ -28,12 +29,35 @@ export interface Route {
 
 export type Target = { view?: ViewId; module?: string; symbol?: string; line?: number };
 
+/** El guardado abierto. Va al final del fragmento y no dice nada de lo que se está viendo. */
+let projectId: string | null = null;
+const PROJECT_ID = /[#&]proyecto=([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})(?=&|$)/;
+
+export const readProjectId = (hash: string): string | null => PROJECT_ID.exec(hash)?.[1] ?? null;
+
+const withoutProject = (hash: string) => hash.replace(/&proyecto=[^&]*/g, "");
+
+const withProject = (href: string) => (projectId === null ? href : `${href}&proyecto=${projectId}`);
+
+/** Cambia el identificador sin moverse de sitio ni añadir otra entrada al historial. */
+export function setProjectId(id: string | null) {
+  projectId = id;
+  if (typeof window === "undefined") return;
+  const { hash } = window.location;
+  if (!hash.startsWith("#vista=")) return;
+  const next = withProject(withoutProject(hash));
+  if (next === hash) return;
+  // Sin el estado de Next: así apunta la dirección nueva, en lugar de reponer la anterior.
+  window.history.replaceState({ glosaEntry: entry }, "", next);
+  notify();
+}
+
 export function routeHref({ view = "referencia", module, symbol, line }: Target): string {
   const params = new URLSearchParams({ vista: view });
   if (module !== undefined) params.set("modulo", module);
   if (symbol !== undefined) params.set("simbolo", symbol);
   if (line !== undefined) params.set("linea", String(line));
-  return `#${params}`;
+  return withProject(`#${params}`);
 }
 
 export const viewHref = (view: ViewId) => routeHref({ view });
@@ -154,11 +178,19 @@ function subscribe(changed: () => void) {
   };
 }
 
-/** El fragmento tal cual: cambia con cada navegación. */
+/** El fragmento sin el identificador del guardado: cambia con cada navegación. */
 export function useHash(): string {
   return useSyncExternalStore(
     subscribe,
-    () => window.location.hash,
+    () => withoutProject(window.location.hash),
     () => "",
+  );
+}
+
+export function useProjectId(): string | null {
+  return useSyncExternalStore(
+    subscribe,
+    () => readProjectId(window.location.hash),
+    () => null,
   );
 }

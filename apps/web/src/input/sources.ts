@@ -204,7 +204,8 @@ export async function fromSample(signal: AbortSignal): Promise<ProjectInput> {
       throw new InputError("sample-failed");
     }
   }
-  return { kind: "zip", origin: { kind: "zip", fileName: "taller.zip" }, data: sample };
+  // Un zip cuyo origen es el ejemplo: así la lista de guardados no lo confunde con uno subido.
+  return { kind: "zip", origin: { kind: "sample" }, data: sample };
 }
 
 export const REPO_URL = "/api/repo";

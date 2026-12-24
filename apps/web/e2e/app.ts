@@ -80,7 +80,8 @@ export async function analyzeToReference(page: Page) {
 export async function showSummary(page: Page) {
   await expect(heading(page, "Referencia")).toBeVisible({ timeout: 90_000 });
   await page.evaluate(() => {
-    history.replaceState(history.state, "", "#vista=resumen");
+    const saved = location.hash.match(/&proyecto=[^&]*/)?.[0] ?? "";
+    history.replaceState(history.state, "", `#vista=resumen${saved}`);
     dispatchEvent(new HashChangeEvent("hashchange"));
   });
   await expect(heading(page, "Resumen")).toBeVisible();

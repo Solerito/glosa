@@ -19,6 +19,7 @@ import { ReferenceHome } from "../reference/home";
 import { ModuleView } from "../reference/module";
 import { Go, rowLink } from "../reference/parts";
 import { SymbolView } from "../reference/symbol";
+import { Search } from "../search";
 import { formatNumber } from "./format";
 import { ScreenTitle } from "./screen-title";
 
@@ -141,6 +142,7 @@ export function ReferenceScreen({
   route,
   hash,
   sections,
+  notice,
   onReady,
 }: {
   project: StoredProject;
@@ -148,6 +150,8 @@ export function ReferenceScreen({
   /** La clave de la vista: cada destino se pinta de cero. */
   hash: string;
   sections: Section[];
+  /** Si se ha guardado. */
+  notice?: ReactNode;
   /** El destino ya está pintado: toca colocar la página. */
   onReady: ReactNode;
 }) {
@@ -207,10 +211,11 @@ export function ReferenceScreen({
 
   return (
     <>
-      <Header homeHref="/" sections={sections} index={index} />
+      <Header homeHref="/" sections={sections} index={index} tools={<Search project={project} />} />
       <div className="px-4 pb-16 min-[900px]:grid min-[900px]:grid-cols-[15rem_minmax(0,1fr)] min-[900px]:gap-x-8 min-[900px]:px-8">
         <div className="index-column">{index && <IndexNav {...index} />}</div>
         <main id="contenido" className="@container min-w-0 max-w-6xl pt-4">
+          {notice}
           <div key={hash}>
             {screen}
             {data && onReady}

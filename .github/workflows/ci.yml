@@ -46,7 +46,7 @@ jobs:
 
   build-e2e:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     env:
       NEXT_TELEMETRY_DISABLED: 1
     steps:

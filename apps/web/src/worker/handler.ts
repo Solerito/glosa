@@ -10,6 +10,7 @@ import {
   openInput,
   type ProjectInput,
   RuntimeCrashedError,
+  readStoredProject,
 } from "@glosa/engine";
 import type { FolderFile } from "../input/sources";
 import { createReadAhead } from "./read-ahead";
@@ -120,8 +121,19 @@ export function createHandler({ parser, highlighter, post, now, hash }: HandlerC
     }
   }
 
+  /** Lo guardado llega sin comprobar. */
+  function restore(jobId: string, stored: unknown) {
+    const result = readStoredProject(stored);
+    if (result.ok) {
+      post({ type: "result", jobId, payload: { kind: "project", project: result.project } });
+    } else {
+      post({ type: "failure", jobId, code: `stored-${result.reason}`, params: {} });
+    }
+  }
+
   async function run(request: EngineRequest): Promise<void> {
     if (request.type === "highlight") return highlight(request as HighlightRequest);
+    if (request.type === "open") return restore(request.jobId, request.stored);
     if (request.type !== "inventory" && request.type !== "analyze") return;
     const { jobId } = request;
     const current = await open(jobId, request.input);

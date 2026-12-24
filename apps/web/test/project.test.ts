@@ -97,6 +97,7 @@ describe("store", () => {
     const supervisor: Supervisor = {
       open: () => new Promise((resolve) => pending.push(resolve)),
       analyze: () => new Promise(() => {}),
+      restore: () => new Promise(() => {}),
       cancel: () => {},
       progress: () => ({}) as never,
       highlight: () => Promise.resolve({ status: "skipped" }),
@@ -163,6 +164,7 @@ describe("store after the analysis", () => {
   const supervisor = (outcome: Awaited<ReturnType<Supervisor["analyze"]>>): Supervisor => ({
     open: () => Promise.resolve({ status: "done", inventory }),
     analyze: () => Promise.resolve(outcome),
+    restore: () => new Promise(() => {}),
     cancel: () => {},
     progress: () => ({ avoided: [{ path: "a.ts", reason: "crashed" }] }) as never,
     highlight: () => Promise.resolve({ status: "skipped" }),

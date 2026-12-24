@@ -1,10 +1,11 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
+import { storage } from "../storage/projects";
 import { createBrowserSupervisor } from "../worker/browser";
-import { createProjectStore, type ProjectState, type RepoState } from "./store";
+import { createProjectStore, type ProjectState, type RepoState, type SaveState } from "./store";
 
-export const projectStore = createProjectStore(createBrowserSupervisor);
+export const projectStore = createProjectStore(createBrowserSupervisor, storage);
 
 export function useProject(): ProjectState {
   return useSyncExternalStore(
@@ -19,5 +20,13 @@ export function useRepo(): RepoState {
     projectStore.subscribe,
     projectStore.getRepo,
     projectStore.getServerRepo,
+  );
+}
+
+export function useSave(): SaveState {
+  return useSyncExternalStore(
+    projectStore.subscribe,
+    projectStore.getSave,
+    projectStore.getServerSave,
   );
 }

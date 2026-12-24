@@ -6,17 +6,21 @@ import {
   readRoute,
   takeScroll,
   useHash,
+  useProjectId,
   VIEWS,
   type ViewId,
   viewHref,
 } from "../../navigation/fragment";
-import { projectStore, useProject } from "../../project/use-project";
+import { projectStore, useProject, useSave } from "../../project/use-project";
 import { es } from "../../texts/es";
 import { Header } from "../header";
 import { Progress } from "../progress";
+import { Search } from "../search";
 import { Analysis, Failure } from "./analysis";
+import { Coverage } from "./coverage";
 import { ReferenceScreen } from "./reference";
 import { Review } from "./review";
+import { Restore, SaveNotice } from "./saved-state";
 import { ScreenTitle } from "./screen-title";
 import { Summary } from "./summary";
 
@@ -62,22 +66,34 @@ export function Project() {
   const { view } = route;
   useIgnoreDrops();
 
-  const sections =
-    state.status === "done"
-      ? (Object.keys(VIEWS) as ViewId[]).map((id) => ({
-          label: VIEWS[id].section,
-          href: viewHref(id),
-          current: id === view,
-        }))
-      : [];
+  const save = useSave();
+  const wanted = useProjectId();
 
-  if (state.status === "done" && view === "referencia") {
+  // Tras recargar, o con un enlace a otro guardado.
+  const current = "id" in state ? state.id : null;
+  const free = ["idle", "saved", "missing", "unreadable"].includes(state.status);
+  useEffect(() => {
+    if (free && wanted !== null && wanted !== current) void projectStore.openSaved(wanted);
+  }, [free, wanted, current]);
+
+  const project = state.status === "done" || state.status === "saved" ? state.project : null;
+  // Un guardado no tiene los archivos: no hay nada que revisar.
+  const shown: ViewId = state.status === "saved" && view === "revision" ? "referencia" : view;
+  const sections = project
+    ? (Object.keys(VIEWS) as ViewId[])
+        .filter((id) => state.status === "done" || id !== "revision")
+        .map((id) => ({ label: VIEWS[id].section, href: viewHref(id), current: id === shown }))
+    : [];
+  const notice = state.status === "done" ? <SaveNotice save={save} /> : null;
+
+  if (project && shown === "referencia") {
     return (
       <ReferenceScreen
-        project={state.project}
+        project={project}
         route={route}
         hash={hash}
         sections={sections}
+        notice={notice}
         onReady={<Place line={route.line} />}
       />
     );
@@ -86,7 +102,10 @@ export function Project() {
   let screen = null;
   switch (state.status) {
     case "idle":
-      screen = (
+      // Con un guardado en el fragmento, se está a punto de abrirlo.
+      screen = wanted ? (
+        <Progress label={es.saved.openingLabel}>{es.saved.opening}</Progress>
+      ) : (
         <div className="space-y-4">
           <ScreenTitle>{es.project.none}</ScreenTitle>
           <p>{es.project.noneBody}</p>
@@ -109,14 +128,23 @@ export function Project() {
       screen = <Review state={state} />;
       break;
     case "done":
-      screen = view === "resumen" ? <Summary state={state} /> : <Review state={state} />;
+    case "saved":
+      if (shown === "cobertura") screen = <Coverage project={state.project} />;
+      else if (shown === "resumen") screen = <Summary project={state.project} />;
+      else if (state.status === "done") screen = <Review state={state} />;
+      break;
+    case "restoring":
+    case "missing":
+    case "unreadable":
+      screen = <Restore state={state} />;
       break;
   }
 
   return (
     <>
-      <Header homeHref="/" sections={sections} />
+      <Header homeHref="/" sections={sections} tools={project && <Search project={project} />} />
       <main id="contenido" className="mx-auto max-w-5xl px-4 pt-6 pb-16 min-[900px]:px-8">
+        {notice}
         {screen}
         <Place key={hash} line={null} />
       </main>
