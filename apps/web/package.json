@@ -11,7 +11,8 @@
     "typecheck": "next typegen && tsc -p tsconfig.json && tsc -p tsconfig.node.json",
     "test": "vitest run",
     "e2e": "playwright test",
-    "bench:worker": "pnpm build && playwright test -c bench/playwright.config.ts"
+    "bench:worker": "pnpm build && playwright test -c bench/playwright.config.ts",
+    "check:headers": "node scripts/check-headers.mjs"
   },
   "dependencies": {
     "@glosa/engine": "workspace:*",

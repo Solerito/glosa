@@ -1,6 +1,6 @@
 # Arquitectura
 
-Describe lo que hay hoy (hasta la tarea 1.11). Lo planeado está en `PLAN.md`.
+Describe lo que hay hoy (hasta la tarea 1.12). Lo planeado está en `PLAN.md`. Todavía no hay nada desplegado; ver `docs/despliegue.md`.
 
 ## Monorepo
 - Gestor: pnpm 12.30.1. `pnpm-workspace.yaml` declara `packages/*` y `apps/*`; hoy existen `packages/engine` y `apps/web`.
@@ -19,7 +19,7 @@ Describe lo que hay hoy (hasta la tarea 1.11). Lo planeado está en `PLAN.md`.
 - El tapado de claves: `redactSecrets`, `redactDoc` y `redactSymbol` (ver «Secretos»).
 - El recorrido entero: `analyzeProject` y los tipos `AnalyzeRequest`, `AnalyzeProgress` y `AnalyzeResult` (ver «`analyzeProject`»).
 - La referencia: `buildReference` y los tipos `Reference`, `ReferenceModule`, `ReferenceSymbol`, `ReferenceLink`, `ReferenceCalls` y `ReferenceEndpoint` (ver «Referencia»).
-- La exportación: `exportProject` y `ExportResult` (ver «Markdown»).
+- La exportación: `exportProject`, `ExportResult`, `createSectionRenderer` y `MarkdownSection` (ver «Markdown»).
 - Los tipos del protocolo y de los adaptadores.
 
 Carpetas y archivos:
@@ -79,12 +79,17 @@ El progreso tiene las fases `read`, `load`, `parse`, `link` y `generate`. `read`
 - Si el comentario de un archivo no tiene resumen ni descripción, usa el texto de `@fileoverview`, `@file`, `@overview` o `@packageDocumentation`.
 
 ## Markdown
-`exportProject(project, options)` devuelve `{ ok: true, fileName, mimeType, bytes }` con un `.zip`. Otro formato que no sea `markdown` da `unsupported-format`. Hoy la web no lo usa.
+`exportProject(project, options, onProgress?)` devuelve `{ ok: true, fileName, mimeType, bytes }` con un `.zip`. Otro formato que no sea `markdown` da `unsupported-format`. La web lo llama desde su worker (ver «Exportar y copiar»). El nombre del archivo es el del proyecto, saneado, con `-docs.zip`.
+
+`createSectionRenderer(model, reference?)` devuelve una función que escribe una parte suelta: la página de un módulo o el trozo de un símbolo, con los mismos enlaces que en el zip. Da `null` si el zip no la lleva. No importa `fflate`.
 
 | Archivo de `generators/export` | Qué hace |
 |---|---|
-| `export.ts` | Une el resto y crea el zip con `fflate`, con fecha fija: mismo proyecto, mismos bytes. |
-| `module-page.ts` | La página de cada módulo. |
+| `export.ts` | Une el resto y pide el zip, con fecha fija: mismo proyecto, mismos bytes. |
+| `zip.ts` | Escribe el zip con `fflate`, archivo a archivo: cada texto se genera justo antes de comprimirlo. Avisa del avance cada 100 archivos o 256 Ki caracteres. |
+| `prepare.ts` | Dónde va cada página y cada ancla. Lo comparten el zip y la copia. |
+| `section.ts` | `createSectionRenderer`. |
+| `module-page.ts` | La página de cada módulo y el trozo de un símbolo. |
 | `overview-pages.ts` | Índice, endpoints y cobertura. |
 | `names.ts` | Nombres de página válidos en los tres sistemas (rutas de 180 caracteres como mucho) y anclas como las de GitHub. |
 | `links.ts` | Enlaces relativos entre páginas. |
@@ -460,7 +465,9 @@ Para la entrada hay tres zips, cada uno con su `ORIGEN.md`: `fixtures/github/slu
 `apps/web` (`@glosa/web`, privado). Next 16.5.3, React 19.3.1 y Tailwind 4.3.5 (con `@tailwindcss/turbopack`).
 - Depende de `@glosa/engine`, `idb` 8.0.4 (ver «Guardado»), solo en la web.
 - `src/storage`: los proyectos guardados. `src/search`: el índice del buscador.
-- `src/app`: `layout.tsx`, `page.tsx` (`/`), `proyecto/` (`/proyecto`), `api/repo/` (ver «Repositorios de GitHub»), las páginas de error, `globals.css`, `fonts.ts` y `favicon.ico`.
+- `scripts/check-headers.mjs`: `check:headers <url>` comprueba cabeceras y CSP de una web en marcha (ver `docs/despliegue.md`).
+- `vercel.json`: `supportsCancellation` para la ruta `/api/repo`.
+- `src/app`: `layout.tsx`, `page.tsx` (`/`), `proyecto/` (`/proyecto`), `privacidad/` (`/privacidad`), `api/repo/` (ver «Repositorios de GitHub»), las páginas de error, `globals.css`, `fonts.ts` y `favicon.ico`.
 - `src/components` y `src/fonts`: piezas y fuentes (ver «Interfaz»). `components/screens` son las pantallas (ver «Pantallas») y `components/reference`, las partes de la referencia (ver «Referencia y ficha»).
 - `src/input`: de lo que da el navegador a un `ProjectInput`.
 - `src/project`: el estado del proyecto abierto.
@@ -471,7 +478,7 @@ Para la entrada hay tres zips, cada uno con su `ORIGEN.md`: `fixtures/github/slu
 - `src/proxy.ts` y `src/server/csp.ts`: la CSP (ver abajo).
 - `next.config.ts`: cabeceras, imágenes y ajustes de Next.
 - `test`: pruebas de Vitest.
-- `e2e`: pruebas de Playwright. `app.spec.ts` y `races.spec.ts` recorren la entrada, la revisión, el análisis y el resumen. `reference.spec.ts` y `reference-limits.spec.ts`, la referencia. `saved.spec.ts` y `saved-limits.spec.ts`, el guardado. `search-speed.spec.ts`, la velocidad del buscador. `system.spec.ts`, el sistema visual.
+- `e2e`: pruebas de Playwright. `app.spec.ts` y `races.spec.ts` recorren la entrada, la revisión, el análisis y el resumen. `reference.spec.ts` y `reference-limits.spec.ts`, la referencia. `saved.spec.ts` y `saved-limits.spec.ts`, el guardado. `search-speed.spec.ts`, la velocidad del buscador. `system.spec.ts`, el sistema visual. `export.spec.ts` y `privacy.spec.ts` (con sus `-limits`), exportar y privacidad. `journey.spec.ts`, el recorrido entero. `bundle.spec.ts` falla si el JavaScript inicial de `/` pasa de 200 kB o si llevan a la portada `fflate` o el generador de Markdown.
 - Los dos `tsconfig` de la web llevan `skipLibCheck`, por los tipos de `web-tree-sitter`. No afecta a la pureza del motor.
 
 Dos configuraciones de TypeScript, ambas con `types: ["node"]` y `lib` con DOM:
@@ -538,6 +545,8 @@ Los requisitos están en `docs/specs/1.8-subir-revisar-y-analizar.md`.
 | `/proyecto` mientras analiza (`analysis.tsx`) | Fase, archivo y cuántos van. Cancelar. Si falla, reintentar. |
 | `/proyecto#vista=referencia` (`reference.tsx`) | Referencia y ficha. Se abre al terminar un análisis. |
 | `/proyecto#vista=resumen` (`summary.tsx`) | Archivos por lenguaje, símbolos, endpoints, relaciones, porcentaje documentado y avisos. |
+| `/proyecto#vista=exportar` (`export.tsx`) | Qué lleva el zip y su descarga (ver «Exportar y copiar»). |
+| `/privacidad` (`privacy.tsx`) | Qué se queda y qué sale (ver «Privacidad»). |
 
 - `input/sources.ts`: con `showDirectoryPicker` o al soltar, recorre la carpeta sin entrar en lo que descarta `omittedFolderReason`. Con `webkitdirectory`, lo descarta después. Se para en 20.000 archivos. El motor se importa al usarlo, para que no llegue a la portada.
 - El ejemplo es `/sample/taller.zip`. Se descarga una vez.
@@ -607,6 +616,27 @@ Los requisitos de esta sección y las dos siguientes están en `docs/specs/1.11-
 - `coverage.tsx` enseña el porcentaje, la tabla por módulo (ordenable) y lo que falta, con sus motivos. De 100 en 100.
 - El porcentaje redondea hacia abajo, y nunca da 0 si hay algo documentado. Sin nada que contar, no hay porcentaje.
 
+## Exportar y copiar
+Los requisitos de esta sección y las dos siguientes están en `docs/specs/1.12-exportar-privacidad-y-despliegue.md`.
+
+- La pantalla pide la exportación a `project/store.ts` y este al supervisor. El mensaje `export` lleva el modelo, sin las fuentes. El worker llama a `exportProject`, manda el avance y entrega los bytes sin copiarlos.
+- Solo hay una a la vez. Sigue si se cambia de vista. La cortan «Cancelar», otro proyecto u otro trabajo. Cancelar con el worker ya ocupado lo termina y crea otro.
+- Un fallo termina el worker. El proyecto sigue abierto y se puede reintentar.
+- En un módulo y en la ficha de un símbolo, `components/reference/copy.tsx` copia su Markdown con `createSectionRenderer`, en la página. Si el navegador no deja o no contesta en 2 s, enseña el texto para copiarlo a mano.
+- Las claves en nombres de archivo no se tapan: salen en lo exportado, y la pantalla lo dice.
+
+## Privacidad
+- `/privacidad` explica qué se queda, qué sale, qué guarda el servidor y qué registra el alojamiento. La tabla de la especificación dice qué prueba sostiene cada frase.
+- «Borrar todo» vacía los proyectos guardados y dice cuántos hay. `use-saved-projects.ts` lo comparte con la portada.
+
+## Sin red
+Con un proyecto abierto, referencia, buscador, cobertura y exportar siguen funcionando. Lo que se descarga tarde se pide al abrirlo:
+- La referencia y el diálogo del buscador.
+- Las gramáticas y consultas de color de sus lenguajes (`warmUp`, en `project/store.ts`).
+- Si la red falla, `worker/grammar-host.ts` reintenta con la copia del navegador (`cache: "force-cache"`).
+
+Límite: sin red y con el worker recreado, el código sale sin colores en WebKit.
+
 ## Repositorios de GitHub
 Los requisitos están en `docs/specs/1.9-repositorios-de-github.md`. El navegador pide el zip a `POST /api/repo` y lo abre como cualquier otro, con origen `github` (`ref` es `HEAD` si no se elige rama).
 
@@ -624,7 +654,7 @@ Los requisitos están en `docs/specs/1.9-repositorios-de-github.md`. El navegado
 - Topes: 40 MB contados sobre lo que llega, y 55 s en total (`maxDuration` es 60).
 - Streaming: antes de contestar 200 comprueba la firma de zip. Solo lee de GitHub cuando el navegador pide más. Un corte acaba en error, no en un final limpio. Si el visitante cancela, corta la descarga.
 - Errores: JSON `{ code }` de una lista cerrada. Registros: una línea con el código y la duración.
-- Límite (`server/rate-limit.ts`): por IP (`x-forwarded-for`), 10 peticiones válidas cada 10 minutos y 2 a la vez; 429 con `Retry-After`. Está en memoria de cada instancia, así que es orientativo. Las IP duran como mucho dos ventanas y hay un tope de 5.000.
+- Límite (`server/rate-limit.ts`): por IP (`x-forwarded-for`), 10 peticiones válidas cada 10 minutos y 2 a la vez; 429 con `Retry-After`. Está en memoria de cada instancia, así que es orientativo. En cada petición se borran las IP cuya ventana ha pasado y no están descargando. Hay un tope de 5.000. La duración máxima declarada de la ruta es de 60 s.
 - Está fuera del proxy porque, con él delante, Next guardaba hasta 10 MB del cuerpo antes de llamar a la ruta. No responde documentos.
 - `outbound.ts` importa `server-only`; en Vitest, un alias apunta a la copia vacía que trae Next.
 
@@ -642,7 +672,7 @@ Está en `apps/web/src/worker`. Habla el protocolo del motor. Un supervisor lo v
 | `supervisor.ts` | Hilo principal. `open`, `analyze`, `restore`, `cancel`, `progress` y `highlight`. Sin React; worker y reloj inyectados. |
 | `browser.ts` | El supervisor con el `Worker` y los temporizadores del navegador. |
 | `engine.worker.ts` | Entrada del worker. Crea el único `createCodeParser` y el único `createHighlighter`, con el mismo host. |
-| `handler.ts` | Lo que hace con cada mensaje: `openInput` para el inventario, `analyzeProject` para analizar, `highlight` para los tonos y `readStoredProject` para abrir un guardado (mensaje `open`). |
+| `handler.ts` | Lo que hace con cada mensaje: `openInput` para el inventario, `analyzeProject` para analizar, `highlight` para los tonos, `exportProject` para el zip (mensaje `export`) y `readStoredProject` para abrir un guardado (mensaje `open`). |
 | `read-ahead.ts` | Lectura adelantada de carpetas. |
 | `grammar-host.ts` | Pide los `.wasm` a `/grammars` en el mismo origen. |
 
@@ -730,7 +760,7 @@ La web añade, para pruebas, `@testing-library/dom` 10.4.2, `@testing-library/re
 `.github/workflows/ci.yml`, en pull requests y en push a `main`, con permisos de solo lectura y acciones fijadas por hash. Tres jobs en `ubuntu-latest` con Node 24:
 - `calidad`: `pnpm install --frozen-lockfile`, `pnpm check` y `pnpm typecheck`.
 - `pruebas`: `pnpm install --frozen-lockfile` y `pnpm test`.
-- `build-e2e` (15 minutos): instala los navegadores con `playwright install --with-deps chromium webkit`, y ejecuta `pnpm build` y `pnpm e2e`.
+- `build-e2e` (25 minutos): instala los navegadores con `playwright install --with-deps chromium webkit`, y ejecuta `pnpm build` y `pnpm e2e`.
 
 `.github/dependabot.yml` revisa npm y GitHub Actions cada semana, con espera de 3 días y agrupando menores y parches.
 

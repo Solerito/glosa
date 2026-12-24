@@ -3,9 +3,16 @@
 import { useSyncExternalStore } from "react";
 import { storage } from "../storage/projects";
 import { createBrowserSupervisor } from "../worker/browser";
-import { createProjectStore, type ProjectState, type RepoState, type SaveState } from "./store";
+import { saveFile } from "./download";
+import {
+  createProjectStore,
+  type ExportState,
+  type ProjectState,
+  type RepoState,
+  type SaveState,
+} from "./store";
 
-export const projectStore = createProjectStore(createBrowserSupervisor, storage);
+export const projectStore = createProjectStore(createBrowserSupervisor, storage, saveFile);
 
 export function useProject(): ProjectState {
   return useSyncExternalStore(
@@ -28,5 +35,13 @@ export function useSave(): SaveState {
     projectStore.subscribe,
     projectStore.getSave,
     projectStore.getServerSave,
+  );
+}
+
+export function useExport(): ExportState {
+  return useSyncExternalStore(
+    projectStore.subscribe,
+    projectStore.getExport,
+    projectStore.getServerExport,
   );
 }

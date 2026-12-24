@@ -14,6 +14,8 @@ interface Entry {
   suffix: string;
   anchor: string;
   level: number;
+  /** Cuántos padres tiene en la página. El nivel del título se topa; esto, no. */
+  depth: number;
 }
 
 export interface PagePlan {
@@ -41,18 +43,18 @@ export function planModule(module: ReferenceModule, file: string): PagePlan {
 
   const entries: Entry[] = [];
   // Con pila: hay árboles de miles de niveles.
-  const stack = module.symbols.map((symbol) => ({ symbol, level: 3 })).reverse();
+  const stack = module.symbols.map((symbol) => ({ symbol, depth: 0 })).reverse();
   for (let item = stack.pop(); item; item = stack.pop()) {
-    const { symbol, level } = item;
+    const { symbol, depth } = item;
     if (isPrivate(symbol)) continue;
     const name = flat(symbol.declarations[0]?.qualifiedName ?? "");
     // De `$` GitHub no saca ningún nombre al que enlazar: el título lleva además qué es.
     const kind = symbol.declarations[0]?.kind;
     const suffix = slugOf(name) === "" && kind ? ` (${KINDS[kind].toLowerCase()})` : "";
-    entries.push({ symbol, heading: name, suffix, anchor: heading(name + suffix), level });
+    const level = Math.min(depth + 3, 6);
+    entries.push({ symbol, heading: name, suffix, anchor: heading(name + suffix), level, depth });
     for (let at = symbol.children.length - 1; at >= 0; at -= 1) {
-      const child = symbol.children[at] as ReferenceSymbol;
-      stack.push({ symbol: child, level: Math.min(level + 1, 6) });
+      stack.push({ symbol: symbol.children[at] as ReferenceSymbol, depth: depth + 1 });
     }
   }
   return { module, file, entries, anchors };
@@ -263,6 +265,29 @@ function endpointTable({ module, file }: PagePlan, targets: Targets): string {
   return table([TEXTS.method, TEXTS.path, TEXTS.handler, TEXTS.lineHeader], rows);
 }
 
+/** Como van en la página, para que una parte de ella sea un trozo exacto. */
+const joined = (parts: (string | null)[]) => `${parts.filter(Boolean).join("\n\n")}\n`;
+
+/** El trozo de la página con el símbolo `at` y sus descendientes, que van seguidos detrás. */
+export function renderSymbol(
+  plan: PagePlan,
+  at: number,
+  origin: ProjectOrigin,
+  targets: Targets,
+): string {
+  const { entries } = plan;
+  const { depth } = entries[at] as Entry;
+  const parts: (string | null)[] = [];
+  let next = at;
+  do {
+    for (const part of symbolSection(entries[next] as Entry, plan, origin, targets)) {
+      parts.push(part);
+    }
+    next += 1;
+  } while ((entries[next]?.depth ?? 0) > depth);
+  return joined(parts);
+}
+
 export function renderModule(plan: PagePlan, origin: ProjectOrigin, targets: Targets): string {
   const { module, file, entries, anchors } = plan;
   const { doc, imports, importedBy } = module;
@@ -293,5 +318,5 @@ export function renderModule(plan: PagePlan, origin: ProjectOrigin, targets: Tar
   for (const entry of entries) {
     for (const part of symbolSection(entry, plan, origin, targets)) parts.push(part);
   }
-  return `${parts.filter(Boolean).join("\n\n")}\n`;
+  return joined(parts);
 }

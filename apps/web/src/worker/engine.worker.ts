@@ -12,7 +12,7 @@ import { createHandler, sha256 } from "./handler";
 interface WorkerScope {
   location: { origin: string };
   onmessage: ((event: { data: EngineRequest }) => void) | null;
-  postMessage(event: EngineEvent): void;
+  postMessage(event: EngineEvent, transfer?: ArrayBuffer[]): void;
 }
 const scope = self as unknown as WorkerScope;
 
@@ -20,7 +20,7 @@ const grammars = createFetchGrammarHost(scope.location.origin);
 const handle = createHandler({
   parser: createCodeParser(grammars),
   highlighter: createHighlighter(grammars),
-  post: (event) => scope.postMessage(event),
+  post: (event, transfer) => scope.postMessage(event, transfer),
   now: () => performance.now(),
   hash: sha256,
 });

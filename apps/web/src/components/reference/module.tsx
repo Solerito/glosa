@@ -6,6 +6,7 @@ import { Comment, InlineText } from "../comment";
 import { Notice } from "../notice";
 import { formatNumber } from "../screens/format";
 import { ScreenTitle } from "../screens/screen-title";
+import { CopyMarkdown } from "./copy";
 import {
   Breadcrumb,
   GitHubLink,
@@ -99,6 +100,7 @@ export function ModuleView({
         <p className="break-all text-faded text-sm" translate="no">
           {path}
         </p>
+        {module && <CopyMarkdown write={() => data.section({ module: path })} />}
       </header>
 
       {file.failure && (

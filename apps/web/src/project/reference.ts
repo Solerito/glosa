@@ -4,6 +4,7 @@
  */
 import type {
   FailReason,
+  MarkdownSection,
   ProjectModel,
   Reference,
   ReferenceCalls,
@@ -52,6 +53,8 @@ export interface ReferenceData {
   relations: ReadonlyMap<string, readonly Relation[]>;
   endpoints: readonly (ReferenceEndpoint & { path: string })[];
   partial: ReadonlySet<string>;
+  /** El Markdown de un módulo o de un símbolo, como va en el zip; `null`, el zip no lo lleva. */
+  section: (section: MarkdownSection) => string | null;
 }
 
 export const firstOf = (symbol: ReferenceSymbol) => symbol.declarations[0] as SymbolNode;
@@ -96,7 +99,11 @@ function joinCalls(own: ReferenceCalls, more: ReferenceCalls): ReferenceCalls {
   };
 }
 
-export function indexReference(project: StoredProject, reference: Reference): ReferenceData {
+export function indexReference(
+  project: StoredProject,
+  reference: Reference,
+  section: ReferenceData["section"] = () => null,
+): ReferenceData {
   const { model } = project;
   const files = new Map<string, IndexFile>();
   const symbols = new Map<string, SymbolEntry>();
@@ -183,6 +190,7 @@ export function indexReference(project: StoredProject, reference: Reference): Re
     relations,
     endpoints,
     partial,
+    section,
   };
 }
 
@@ -198,11 +206,13 @@ export function loadReference(project: StoredProject): Promise<ReferenceData> {
     // Cada paso en su tarea: la página atiende entre uno y otro, y ninguno se suma al de recibir
     // el resultado del análisis.
     const later = () => new Promise((resolve) => setTimeout(resolve));
-    data = import("@glosa/engine").then(async ({ buildReference }) => {
+    data = import("@glosa/engine").then(async ({ buildReference, createSectionRenderer }) => {
       await later();
       const reference = buildReference(project.model);
       await later();
-      const built = indexReference(project, reference);
+      // Los enlaces se preparan la primera vez que se copia algo.
+      const section = createSectionRenderer(project.model, reference);
+      const built = indexReference(project, reference, section);
       ready.set(project, built);
       return built;
     });
@@ -211,6 +221,22 @@ export function loadReference(project: StoredProject): Promise<ReferenceData> {
     data.catch(() => cache.delete(project));
   }
   return data;
+}
+
+const privateOnly = (symbol: ReferenceSymbol) =>
+  symbol.declarations.every(
+    ({ visibility, parentId }) => visibility === "private" && parentId !== null,
+  );
+
+/**
+ * La regla del zip, sin preparar sus páginas: un miembro privado no sale, ni lo que cuelga de él.
+ * Una prueba la compara con lo que dice el motor.
+ */
+export function isExported(entry: SymbolEntry): boolean {
+  for (let at: SymbolEntry | null = entry; at; at = at.parent) {
+    if (privateOnly(at.symbol)) return false;
+  }
+  return true;
 }
 
 /** El único símbolo que se llama así, o nada. */

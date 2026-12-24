@@ -6,10 +6,12 @@ import type {
   EngineErrorCode,
   EngineEvent,
   EngineRequest,
+  ExportOptions,
   FailReason,
   GrammarId,
   Inventory,
   ProjectInput,
+  ProjectModel,
   StoredProject,
 } from "@glosa/engine";
 
@@ -100,6 +102,17 @@ export type HighlightOutcome =
 
 type ProgressEvent = Extract<EngineEvent, { type: "progress" }>;
 
+/**
+ * El motor no lleva el proyecto en `export`: aquí viaja el modelo, sin las fuentes, y vale
+ * cualquier worker.
+ */
+export type ExportRequest = Extract<EngineRequest, { type: "export" }> & { model: ProjectModel };
+export type ExportCount = { done: number; total: number };
+export type ExportOutcome =
+  | { status: "done"; fileName: string; mimeType: string; bytes: Uint8Array }
+  | { status: "failed" }
+  | Cancelled;
+
 export interface Progress {
   /** `null`: preparando. */
   phase: ProgressEvent["phase"] | null;
@@ -123,6 +136,17 @@ export interface Supervisor {
   /** Uno cada vez, y nunca mientras hay un trabajo. */
   /** `wanted` deja de ser cierto cuando quien lo pidió ya no está. */
   highlight(request: HighlightJob, wanted?: () => boolean): Promise<HighlightOutcome>;
+  /**
+   * El zip, en el mismo worker: va antes que los tonos que esperan, y los que se piden mientras
+   * tanto esperan a que acabe. Otro trabajo lo cancela.
+   */
+  exportDocs(
+    model: ProjectModel,
+    options: ExportOptions,
+    onProgress: (count: ExportCount) => void,
+  ): Promise<ExportOutcome>;
+  /** Si el worker ya lo está haciendo, se termina y se crea otro. */
+  cancelExport(): void;
 }
 
 interface Job {
@@ -151,7 +175,7 @@ interface Handle {
 }
 
 /** La gramática depende del lenguaje y de la extensión. */
-const grammarKey = ({ language, path }: HighlightJob) =>
+export const grammarKey = ({ language, path }: HighlightJob) =>
   `${language}:${path.slice(path.lastIndexOf("."))}`;
 
 const idle: Progress = { phase: null, done: 0, total: 0, path: null, restarts: 0, avoided: [] };
@@ -184,6 +208,82 @@ export function createSupervisor(options: {
   let tint: Tint | undefined;
   let tints = 0;
 
+  interface Packing {
+    request: ExportRequest;
+    /** Ya lo tiene el worker. */
+    sent: boolean;
+    timer: unknown;
+    onProgress: (count: ExportCount) => void;
+    resolve: (outcome: ExportOutcome) => void;
+  }
+  let packing: Packing | undefined;
+  let packs = 0;
+
+  function endPacking(outcome: ExportOutcome) {
+    const current = packing;
+    if (!current) return;
+    packing = undefined;
+    clock.clearTimeout(current.timer);
+    current.resolve(outcome);
+  }
+
+  function expectPacking(current: Packing, ms: number) {
+    clock.clearTimeout(current.timer);
+    current.timer = clock.setTimeout(() => {
+      if (packing !== current) return;
+      endPacking({ status: "failed" });
+      drop();
+      nextTask();
+    }, ms);
+  }
+
+  function stopPacking() {
+    if (!packing) return false;
+    const { sent } = packing;
+    endPacking({ status: "cancelled" });
+    // Ocupado con el zip no atiende: se termina. Con unos tonos, no hace falta.
+    if (sent) drop();
+    return sent;
+  }
+
+  function sendPacking(current: Packing) {
+    const target = handle ?? spawn();
+    if (!target) {
+      endPacking({ status: "failed" });
+      return nextTask();
+    }
+    // Al estar listo vuelve a pasar por aquí.
+    if (!target.ready) return;
+    current.sent = true;
+    expectPacking(current, limits.stepTimeMs);
+    try {
+      target.worker.postMessage(current.request);
+    } catch {
+      // Copiar un modelo enorme puede agotar la memoria.
+      endPacking({ status: "failed" });
+      nextTask();
+    }
+  }
+
+  function packed(event: EngineEvent & { jobId: string }) {
+    const current = packing;
+    if (!current) return;
+    if (event.type === "progress") {
+      expectPacking(current, limits.stepTimeMs);
+      current.onProgress({ done: event.done, total: event.total });
+      return;
+    }
+    if (event.type === "result" && event.payload.kind === "export") {
+      const { fileName, mimeType, bytes } = event.payload;
+      endPacking({ status: "done", fileName, mimeType, bytes });
+    } else if (event.type === "failure" || event.type === "crashed") {
+      endPacking({ status: "failed" });
+      // Puede haber sido la memoria: el siguiente empieza en uno limpio.
+      drop();
+    } else return;
+    nextTask();
+  }
+
   function settle(outcome: HighlightOutcome) {
     const current = tint;
     if (!current) return;
@@ -197,12 +297,17 @@ export function createSupervisor(options: {
     settle({ status: "skipped" });
   }
 
-  function nextTint() {
+  function nextTask() {
     // Lo que esperaban vistas que ya no están no se pide.
     while (!tint && waiting[0] && !waiting[0].wanted()) {
       waiting.shift()?.resolve({ status: "skipped" });
     }
-    if (tint || job || waiting.length === 0) return;
+    if (tint || job) return;
+    if (packing) {
+      if (!packing.sent) sendPacking(packing);
+      return;
+    }
+    if (waiting.length === 0) return;
     const target = handle ?? spawn();
     if (!target) return skipAll();
     // Al estar listo vuelve a pasar por aquí.
@@ -216,7 +321,7 @@ export function createSupervisor(options: {
       // Colgado en este archivo: se termina ese worker y siguen los demás en otro.
       settle({ status: "failed" });
       drop();
-      nextTint();
+      nextTask();
     }, limits.highlightTimeMs + loading);
     const message: HighlightRequest = {
       type: "highlight",
@@ -235,7 +340,7 @@ export function createSupervisor(options: {
       // Un runtime roto no sirve para el siguiente.
       if (event.type === "crashed") drop();
     } else return;
-    nextTint();
+    nextTask();
   }
 
   function drop() {
@@ -382,9 +487,10 @@ export function createSupervisor(options: {
     const current = job;
     if (!current) {
       settle({ status: "failed" });
+      if (packing && (packing.sent || !source.ready)) endPacking({ status: "failed" });
       drop();
       // Sin haber arrancado, otro intento tampoco lo haría.
-      if (source.ready) nextTint();
+      if (source.ready) nextTask();
       else skipAll();
       return;
     }
@@ -419,9 +525,10 @@ export function createSupervisor(options: {
       if (source.ready) return;
       source.ready = true;
       if (job) send(source, job);
-      else nextTint();
+      else nextTask();
       return;
     }
+    if (packing?.sent && event.jobId === packing.request.jobId) return packed(event);
     if (tint && event.jobId === tint.id) return highlighted(event);
     const current = job;
     if (!current || event.jobId !== current.id) return;
@@ -461,6 +568,7 @@ export function createSupervisor(options: {
 
   function run(input: ProjectInput | null, overrides: Override[] | null, stored?: unknown) {
     cancel();
+    stopPacking();
     // Un worker ocupado con unos tonos podría no llegar a atender el trabajo.
     if (tint) drop();
     skipAll();
@@ -493,12 +601,35 @@ export function createSupervisor(options: {
     restore: (stored) => run(null, null, stored),
     cancel,
     progress: () => job?.progress ?? last,
+    exportDocs(model, options, onProgress) {
+      if (job) return Promise.resolve({ status: "cancelled" });
+      stopPacking();
+      return new Promise((resolve) => {
+        packs += 1;
+        const current: Packing = {
+          request: { type: "export", jobId: `export:${packs}`, options, model },
+          sent: false,
+          timer: undefined,
+          onProgress,
+          resolve,
+        };
+        packing = current;
+        // Lo que puede tardar en arrancar el worker o en acabar los tonos que esté haciendo.
+        expectPacking(current, limits.bootTimeMs + limits.highlightTimeMs + limits.loadTimeMs);
+        nextTask();
+      });
+    },
+    cancelExport() {
+      // Otro worker, ya, para que lo siguiente no espere.
+      if (stopPacking()) spawn();
+      nextTask();
+    },
     highlight(request, wanted = () => true) {
       if (job) return Promise.resolve({ status: "skipped" });
       return new Promise((resolve) => {
         tints += 1;
         waiting.push({ request, id: `highlight:${tints}`, timer: undefined, wanted, resolve });
-        nextTint();
+        nextTask();
       });
     },
   };

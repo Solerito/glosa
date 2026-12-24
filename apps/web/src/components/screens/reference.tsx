@@ -105,7 +105,7 @@ function indexItems(
   return items;
 }
 
-function useReference(project: StoredProject) {
+export function useReference(project: StoredProject) {
   const [data, setData] = useState(() => readyReference(project));
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -211,7 +211,13 @@ export function ReferenceScreen({
 
   return (
     <>
-      <Header homeHref="/" sections={sections} index={index} tools={<Search project={project} />} />
+      <Header
+        homeHref="/"
+        sections={sections}
+        index={index}
+        tools={<Search project={project} />}
+        privacy
+      />
       <div className="px-4 pb-16 min-[900px]:grid min-[900px]:grid-cols-[15rem_minmax(0,1fr)] min-[900px]:gap-x-8 min-[900px]:px-8">
         <div className="index-column">{index && <IndexNav {...index} />}</div>
         <main id="contenido" className="@container min-w-0 max-w-6xl pt-4">

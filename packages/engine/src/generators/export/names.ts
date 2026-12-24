@@ -131,3 +131,35 @@ export function createSlugger(): (heading: string) => string {
     return slug;
   };
 }
+
+/**
+ * Las uniones de un emoji compuesto y las marcas de una bandera como la de Inglaterra: son de formato,
+ * y sin ellas se parte. Lo que mira hacia atrás está acotado.
+ */
+const EMOJI_JOINERS =
+  /(?<=\p{Extended_Pictographic}\p{Emoji_Modifier}?\uFE0F?)\u200D(?=\p{Extended_Pictographic})|(?<=\u{1F3F4}[\u{E0020}-\u{E007E}]{0,30})[\u{E0020}-\u{E007F}]/u;
+/** Uno de esos, que se queda, o uno de los prohibidos. */
+const NOT_IN_A_ZIP_NAME = new RegExp(`(${EMOJI_JOINERS.source})|${FORBIDDEN.source}`, "gu");
+
+/** Como `cut`, sin partir tampoco lo que se ve como un solo signo. */
+function cutGraphemes(name: string, length: number): string {
+  let result = "";
+  let bytes = 0;
+  for (const { segment } of new Intl.Segmenter().segment(name)) {
+    bytes += byteLength(segment);
+    if (result.length + segment.length > length || bytes > MAX_NAME_BYTES) break;
+    result += segment;
+  }
+  return result;
+}
+
+/** El nombre del zip de un proyecto, válido en Windows (R2 de la 1.12). */
+export function zipName(name: string): string {
+  const safe = name
+    .replace(NOT_IN_A_ZIP_NAME, (_, joiner: string | undefined) => joiner ?? "_")
+    // Al principio esconden el archivo o el navegador los quita.
+    .replace(/^[.\p{Z}]+/u, "");
+  const file = `${cutGraphemes(safe, 100) || "proyecto"}-docs.zip`;
+  // Windows mira lo que hay antes del primer punto.
+  return RESERVED.test(file) ? `_${file}` : file;
+}

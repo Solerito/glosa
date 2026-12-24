@@ -99,6 +99,8 @@ describe("store", () => {
       analyze: () => new Promise(() => {}),
       restore: () => new Promise(() => {}),
       cancel: () => {},
+      exportDocs: () => new Promise(() => {}),
+      cancelExport: () => {},
       progress: () => ({}) as never,
       highlight: () => Promise.resolve({ status: "skipped" }),
     };
@@ -166,6 +168,8 @@ describe("store after the analysis", () => {
     analyze: () => Promise.resolve(outcome),
     restore: () => new Promise(() => {}),
     cancel: () => {},
+    exportDocs: () => new Promise(() => {}),
+    cancelExport: () => {},
     progress: () => ({ avoided: [{ path: "a.ts", reason: "crashed" }] }) as never,
     highlight: () => Promise.resolve({ status: "skipped" }),
   });

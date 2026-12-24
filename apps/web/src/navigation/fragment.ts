@@ -8,6 +8,7 @@ import { es } from "../texts/es";
 export const VIEWS = {
   referencia: { section: es.reference.section },
   cobertura: { section: es.coverage.section },
+  exportar: { section: es.export.section },
   resumen: { section: es.summary.section },
   revision: { section: es.review.section },
 } as const;

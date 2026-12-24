@@ -11,6 +11,7 @@ import {
   type ViewId,
   viewHref,
 } from "../../navigation/fragment";
+import { loadReference } from "../../project/reference";
 import { projectStore, useProject, useSave } from "../../project/use-project";
 import { es } from "../../texts/es";
 import { Header } from "../header";
@@ -18,6 +19,7 @@ import { Progress } from "../progress";
 import { Search } from "../search";
 import { Analysis, Failure } from "./analysis";
 import { Coverage } from "./coverage";
+import { Export } from "./export";
 import { ReferenceScreen } from "./reference";
 import { Review } from "./review";
 import { Restore, SaveNotice } from "./saved-state";
@@ -77,6 +79,13 @@ export function Project() {
   }, [free, wanted, current]);
 
   const project = state.status === "done" || state.status === "saved" ? state.project : null;
+  // Lo que se descarga tarde, ya: referencia y colores tienen que seguir sin red.
+  useEffect(() => {
+    if (!project) return;
+    projectStore.warmUp(project);
+    // Si falla, la pantalla que lo necesite lo vuelve a pedir y lo dice.
+    loadReference(project).catch(() => {});
+  }, [project]);
   // Un guardado no tiene los archivos: no hay nada que revisar.
   const shown: ViewId = state.status === "saved" && view === "revision" ? "referencia" : view;
   const sections = project
@@ -130,6 +139,7 @@ export function Project() {
     case "done":
     case "saved":
       if (shown === "cobertura") screen = <Coverage project={state.project} />;
+      else if (shown === "exportar") screen = <Export project={state.project} />;
       else if (shown === "resumen") screen = <Summary project={state.project} />;
       else if (state.status === "done") screen = <Review state={state} />;
       break;
@@ -142,7 +152,12 @@ export function Project() {
 
   return (
     <>
-      <Header homeHref="/" sections={sections} tools={project && <Search project={project} />} />
+      <Header
+        homeHref="/"
+        sections={sections}
+        tools={project && <Search project={project} />}
+        privacy
+      />
       <main id="contenido" className="mx-auto max-w-5xl px-4 pt-6 pb-16 min-[900px]:px-8">
         {notice}
         {screen}

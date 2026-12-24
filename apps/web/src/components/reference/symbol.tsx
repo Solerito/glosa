@@ -11,6 +11,7 @@ import { lineNotes, MAX_NOTES } from "../../project/notes";
 import {
   firstOf,
   githubUrl,
+  isExported,
   type ReferenceData,
   type SymbolEntry,
   uniqueSymbol,
@@ -22,6 +23,7 @@ import { Comment, InlineText, type Resolve } from "../comment";
 import { Notice } from "../notice";
 import { formatNumber } from "../screens/format";
 import { ScreenTitle } from "../screens/screen-title";
+import { CopyMarkdown } from "./copy";
 import { SymbolRow } from "./module";
 import {
   Breadcrumb,
@@ -337,6 +339,7 @@ export function SymbolView({
             .filter(Boolean)
             .join(", ")}
         </p>
+        {isExported(entry) && <CopyMarkdown write={() => data.section({ symbol: first.id })} />}
       </header>
 
       <Passage
