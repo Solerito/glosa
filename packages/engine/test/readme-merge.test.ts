@@ -13,7 +13,7 @@ import {
   renderMerge,
   renderReadme,
 } from "../src";
-import { endpoint, found, list, modelOf } from "./readme-helpers";
+import { endpoint, found, list, modelOf, ONE_SECOND } from "./readme-helpers";
 
 const FULL = modelOf(
   {
@@ -823,7 +823,7 @@ describe("R25: un README hostil de 1 MB se une en 1 s", () => {
     const started = performance.now();
     const entries = merge(existing);
     renderMerge(entries);
-    expect(performance.now() - started).toBeLessThan(1000);
+    expect(performance.now() - started).toBeLessThan(ONE_SECOND);
     expect(rebuilt(entries).length).toBe(existing.length);
   });
 });
