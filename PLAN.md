@@ -64,7 +64,7 @@ Tampoco entran: cuentas, colaboración, edición del código, análisis de binar
 | `smol-toml`, `yaml` | 1.9.1, 2.9.1 | `pyproject.toml` y Compose |
 | `zod` | 4.6.7 | Esquemas en las fronteras |
 | `idb`, `minisearch` | 8.0.4, 7.2.0 | IndexedDB y buscador |
-| `markdown-it`, `dompurify` | 15.2.0, 3.5.2 | Vista previa saneada |
+| `markdown-it`, `dompurify` | 15.2.0, 3.5.2 | Vista previa saneada. Desde la 2.2, `markdown-it` también parte el README existente en el motor |
 | `@biomejs/biome`, `vitest`, `fast-check` | 2.6.12, 5.1.2, 5.0.1 | Vitest admite Node 24 |
 | `vite`, `@types/node` | 8.4.4, 24.19.5 | Solo desarrollo. Añadidas el 2026-12-23: Vitest exige `vite` como `peerDependency`; los tipos de Node son solo para las pruebas |
 | `@types/react`, `@types/react-dom` | 19.3.4, 19.3.0 | Solo desarrollo. Añadidas el 2026-12-23: React no trae sus tipos y sin ellos `tsc` no comprueba los `.tsx` |

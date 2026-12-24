@@ -1,10 +1,9 @@
 // El índice, los endpoints y la cobertura.
 import type { ProjectModel } from "../../model/project";
+import { codeSpan, flat, inline, table } from "../markdown";
 import type { Reference, ReferenceModule } from "../reference/build";
 import { CERTAINTY, REASONS, TEXTS } from "../texts";
 import { href, linked, type Targets } from "./links";
-import { codeSpan, flat, inline } from "./markdown";
-import { table } from "./module-page";
 
 /** De la descripción de un módulo en el índice. */
 const MAX_SUMMARY = 200;

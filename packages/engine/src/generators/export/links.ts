@@ -1,7 +1,7 @@
 // A dónde lleva cada enlace entre las páginas del zip (R19 de la 1.6).
 import type { FilePath, SymbolId } from "../../model/project";
+import { codeSpan, encodePath } from "../markdown";
 import type { ReferenceLink } from "../reference/build";
-import { codeSpan } from "./markdown";
 
 export interface Target {
   file: string;
@@ -14,20 +14,6 @@ export interface Targets {
   /** Los que tienen título: un miembro privado no está. */
   symbols: ReadonlyMap<SymbolId, Target>;
 }
-
-const encodeName = (name: string) =>
-  encodeURIComponent(name).replace(
-    /[()'*!]/g,
-    (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`,
-  );
-
-/** Con cada tramo escapado. Los sustitutos sueltos harían lanzar a `encodeURIComponent`. */
-export const encodePath = (path: string): string =>
-  path
-    .replace(/\p{Cs}/gu, "\uFFFD")
-    .split("/")
-    .map(encodeName)
-    .join("/");
 
 export function href(from: string, { file, anchor }: Target): string {
   const hash = anchor === null ? "" : `#${anchor}`;

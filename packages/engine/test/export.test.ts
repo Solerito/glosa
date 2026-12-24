@@ -2,8 +2,8 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { exportProject, languageAdapters, openInput } from "../src";
-import { blocks } from "../src/generators/export/markdown";
 import { pagePaths } from "../src/generators/export/names";
+import { blocks } from "../src/generators/markdown";
 import { analyze, fixtureFiles, fixtureProjects } from "./analyze-helpers";
 import { brokenLinks, linksOf, OPTIONS, outsideFences, pages, withoutCode } from "./export-helpers";
 

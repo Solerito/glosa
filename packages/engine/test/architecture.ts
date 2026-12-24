@@ -96,6 +96,8 @@ const LAYERS = new Map<string, Layer>([
   ["generators", ONLY_MODEL],
   // Solo quien escribe el zip.
   ["generators/export", { folders: ["model"], packages: ["fflate"] }],
+  // Solo quien parte un README ya escrito, y de él solo la lectura de bloques.
+  ["generators/readme", { folders: ["model"], packages: ["markdown-it"] }],
   ["adapters", { folders: ["model", "parsing"], packages: [] }],
   ["linking", { folders: ["model"], modules: ["adapters/types"], packages: [] }],
   ["explain", { folders: ["model", "security"], packages: ["zod"] }],

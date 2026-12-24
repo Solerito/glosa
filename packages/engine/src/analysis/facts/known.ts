@@ -1,5 +1,6 @@
 // Las listas cerradas: qué dependencias se conocen y qué gestores hay. Añadir un caso no toca la
 // lógica.
+import { NODE_MANAGERS } from "../../model/conventions";
 import type { Span } from "../../model/project";
 import type { Claims } from "./reader";
 
@@ -144,11 +145,16 @@ export const NUGET: ReadonlyMap<string, KnownDependency> = new Map([
 
 export type Ecosystem = "node" | "python";
 
-export const MANAGERS: ReadonlyMap<string, { ecosystem: Ecosystem; install: string }> = new Map([
-  ["npm", { ecosystem: "node", install: "npm install" }],
-  ["pnpm", { ecosystem: "node", install: "pnpm install" }],
-  ["yarn", { ecosystem: "node", install: "yarn install" }],
-  ["bun", { ecosystem: "node", install: "bun install" }],
+interface Manager {
+  ecosystem: Ecosystem;
+  install: string;
+}
+
+export const MANAGERS: ReadonlyMap<string, Manager> = new Map<string, Manager>([
+  ...NODE_MANAGERS.map((name): [string, Manager] => [
+    name,
+    { ecosystem: "node", install: `${name} install` },
+  ]),
   ["uv", { ecosystem: "python", install: "uv sync" }],
   ["poetry", { ecosystem: "python", install: "poetry install" }],
   ["pdm", { ecosystem: "python", install: "pdm install" }],

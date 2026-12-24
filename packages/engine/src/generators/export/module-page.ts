@@ -1,10 +1,20 @@
 // La página de un módulo (R17 y R18 de la 1.6). Primero se ponen los títulos de todas, para que los
 // enlaces entre ellas sepan a dónde van; después se escribe cada una.
 import type { DocComment, ProjectOrigin, SymbolNode } from "../../model/project";
+import {
+  blocks,
+  clean,
+  codeSpan,
+  encodePath,
+  fenced,
+  fenceInfo,
+  flat,
+  inline,
+  table,
+} from "../markdown";
 import type { ReferenceLink, ReferenceModule, ReferenceSymbol } from "../reference/build";
 import { CERTAINTY, KINDS, TEXTS } from "../texts";
-import { encodePath, href, linked, referenceLink, type Targets } from "./links";
-import { blocks, clean, codeSpan, fenced, fenceInfo, flat, inline } from "./markdown";
+import { href, linked, referenceLink, type Targets } from "./links";
 import { createSlugger, slugOf } from "./names";
 
 interface Entry {
@@ -68,12 +78,6 @@ function location({ span }: SymbolNode, path: string, origin: ProjectOrigin): st
   const lines = `#L${span.startLine}${span.endLine > span.startLine ? `-L${span.endLine}` : ""}`;
   const base = `https://github.com/${encodePath(owner)}/${encodePath(repo)}/blob/${encodePath(ref)}`;
   return `[${text}](${base}/${encodePath(path)}${lines})`;
-}
-
-const tableRow = (cells: string[]) => `| ${cells.join(" | ")} |`;
-
-export function table(headers: string[], rows: string[][]): string {
-  return [tableRow(headers), tableRow(headers.map(() => "---")), ...rows.map(tableRow)].join("\n");
 }
 
 /** En una celda o detrás de una etiqueta. */

@@ -38,6 +38,27 @@ export function fenced(content: string, info: string): string {
   return `${fence}${info}\n${body}\n${fence}`;
 }
 
+const tableRow = (cells: string[]) => `| ${cells.join(" | ")} |`;
+
+/** Las celdas llegan ya escapadas. */
+export function table(headers: string[], rows: string[][]): string {
+  return [tableRow(headers), tableRow(headers.map(() => "---")), ...rows.map(tableRow)].join("\n");
+}
+
+const encodeName = (name: string) =>
+  encodeURIComponent(name).replace(
+    /[()'*!]/g,
+    (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`,
+  );
+
+/** Una ruta para un enlace, con cada tramo escapado. Los sustitutos sueltos harían lanzar. */
+export const encodePath = (path: string): string =>
+  path
+    .replace(/\p{Cs}/gu, "\uFFFD")
+    .split("/")
+    .map(encodeName)
+    .join("/");
+
 /** Los que se pueden poner tras la valla. Otros, como `mermaid`, dibujan en vez de enseñar. */
 const INFO =
   /^(?:ts|tsx|js|jsx|javascript|typescript|json|sh|bash|shell|html|css|sql|yaml|yml|python|py|csharp|cs|text|diff|md|markdown|xml|toml|ini)$/i;
@@ -143,6 +164,12 @@ function lineStart(line: string, context: TextContext): string {
   const text = inline(line, context);
   return line.startsWith("#") || line.startsWith("~~~") ? `\\${text}` : text;
 }
+
+/** Un texto en un párrafo o en un elemento de lista: nada al principio abre un bloque. */
+export const paragraph = (text: string): string =>
+  lineStart(flat(text), {})
+    .replace(/^([-+*])(?= |$)/, "\\$1")
+    .replace(/^(\d{1,9})([.)])(?= |$)/, "$1\\$2");
 
 function listItem(line: string, context: TextContext): string | null {
   let end = 0;

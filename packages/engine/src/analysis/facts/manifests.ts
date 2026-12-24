@@ -1,4 +1,5 @@
 // Qué archivos cuentan, quién lee cada uno y con qué topes (R5, R7 y R22 de la 2.1).
+import { isInExampleFolder } from "../../model/conventions";
 import type { Diagnostic, FilePath, FileRecord } from "../../model/project";
 import { compose } from "./compose";
 import { csproj } from "./csproj";
@@ -41,11 +42,6 @@ const MAX_VALUE_CHARS = 8_000;
 /** En estas, un archivo de bloqueo es de lo construido, no del proyecto. */
 const OUTPUT_FOLDERS = new Set(["dist", "coverage", "obj"]);
 
-/** Lo que hay dentro no cuenta: son ejemplos y datos de prueba. */
-const EXAMPLE_FOLDERS = new Set([
-  ...["fixtures", "__fixtures__", "testdata", "example", "examples", "sample", "samples"],
-  ...["template", "templates"],
-]);
 /** Saltado por esto, un archivo no cuenta. Uno demasiado grande sí existe. */
 const LEFT_OUT = new Set(["gitignore", "user-excluded", "unsafe-path", "dependency"]);
 export interface Entry {
@@ -75,7 +71,7 @@ const foldersOf = (path: string) => path.toLowerCase().split("/").slice(0, -1);
 /** R5. Los de prueba pasan: de ellos se encarga `manifestEntries`. */
 export function counts({ path, status }: FileRecord): boolean {
   if (status.kind === "skipped" && LEFT_OUT.has(status.reason)) return false;
-  return !foldersOf(path).some((name) => name.startsWith(".") || EXAMPLE_FOLDERS.has(name));
+  return !isInExampleFolder(path);
 }
 
 /** Los archivos que cuentan y tienen lector, de menos a más hondos. */

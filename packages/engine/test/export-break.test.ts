@@ -2,8 +2,8 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { buildReference, exportProject, readStoredProject, type StoredProject } from "../src";
-import { blocks } from "../src/generators/export/markdown";
 import { pagePaths } from "../src/generators/export/names";
+import { blocks } from "../src/generators/markdown";
 import { analyze } from "./analyze-helpers";
 import { brokenLinks, linksOf, OPTIONS, outsideFences, pages } from "./export-helpers";
 
