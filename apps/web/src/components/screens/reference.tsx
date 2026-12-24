@@ -22,6 +22,7 @@ import { SymbolView } from "../reference/symbol";
 import { Search } from "../search";
 import { formatNumber } from "./format";
 import { ScreenTitle } from "./screen-title";
+import { usePageTitle } from "./use-page-title";
 
 const texts = es.reference;
 /** Hasta aquí el índice sale desplegado entero. */
@@ -202,12 +203,7 @@ export function ReferenceScreen({
   }
 
   // El título de la página nunca lleva nombres del proyecto.
-  useEffect(() => {
-    document.title = title;
-    return () => {
-      document.title = es.project.metaTitle;
-    };
-  }, [title]);
+  usePageTitle(title);
 
   return (
     <>

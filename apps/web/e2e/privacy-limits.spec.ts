@@ -161,6 +161,8 @@ test("R7: deleting from another tab leaves nothing, and the first one notices", 
 test("R7: the confirmation is accessible at 360 px and 200 % text", async ({ page }) => {
   await savedProject(page);
   await goToSection(page, "Privacidad");
+  // Next deja el título vacío un instante al cambiar de página, y axe lo daría por un fallo.
+  await expect(page).toHaveTitle("Privacidad · Glosa");
   await page.setViewportSize({ width: 360, height: 700 });
   await page.evaluate(() => {
     document.documentElement.style.fontSize = "200%";
