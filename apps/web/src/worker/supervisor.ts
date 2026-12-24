@@ -68,6 +68,7 @@ export interface JobError {
 
 export type Failure = { status: "failed"; error: JobError };
 export type Cancelled = { status: "cancelled" };
+export type RestoreOutcome = { status: "done"; project: StoredProject } | Failure | Cancelled;
 export type OpenOutcome = { status: "done"; inventory: Inventory } | Failure | Cancelled;
 export type AnalyzeOutcome =
   { status: "done"; project: StoredProject; restarts: number } | Failure | Cancelled;
@@ -115,6 +116,8 @@ export interface Supervisor {
   /** Solo hay un trabajo a la vez: empezar otro cancela el anterior. */
   open(input: ProjectInput): Promise<OpenOutcome>;
   analyze(input: ProjectInput, overrides: Override[]): Promise<AnalyzeOutcome>;
+  /** Comprueba en el worker un proyecto guardado. */
+  restore(stored: unknown): Promise<RestoreOutcome>;
   cancel(): void;
   progress(): Progress;
   /** Uno cada vez, y nunca mientras hay un trabajo. */
@@ -123,8 +126,10 @@ export interface Supervisor {
 }
 
 interface Job {
-  input: ProjectInput;
-  /** `null`: es un inventario. */
+  /** `null`: se abre un proyecto guardado, que va en `stored`. */
+  input: ProjectInput | null;
+  stored: unknown;
+  /** `null`: es un inventario o un guardado. */
   overrides: Override[] | null;
   id: string;
   progress: Progress;
@@ -290,10 +295,13 @@ export function createSupervisor(options: {
 
   function send(target: Handle, current: Job) {
     attempts += 1;
-    current.id = `${serials.get(current.input)}:${attempts}`;
+    current.id = `${current.input ? serials.get(current.input) : "saved"}:${attempts}`;
     current.last = null;
     watch(current, limits.openTimeMs, () => fail("internal"));
     const { input, overrides, id: jobId } = current;
+    if (input === null) {
+      return target.worker.postMessage({ type: "open", jobId, stored: current.stored });
+    }
     target.worker.postMessage(
       overrides === null
         ? { type: "inventory", jobId, input }
@@ -451,18 +459,19 @@ export function createSupervisor(options: {
     spawn();
   }
 
-  function run(input: ProjectInput, overrides: Override[] | null) {
+  function run(input: ProjectInput | null, overrides: Override[] | null, stored?: unknown) {
     cancel();
     // Un worker ocupado con unos tonos podría no llegar a atender el trabajo.
     if (tint) drop();
     skipAll();
-    if (!serials.has(input)) {
+    if (input && !serials.has(input)) {
       inputs += 1;
       serials.set(input, inputs);
     }
     return new Promise<OpenOutcome & AnalyzeOutcome>((resolve) => {
       const current: Job = {
         input,
+        stored,
         overrides,
         id: "",
         progress: idle,
@@ -480,7 +489,8 @@ export function createSupervisor(options: {
 
   return {
     open: (input) => run(input, null),
-    analyze: run,
+    analyze: (input, overrides) => run(input, overrides),
+    restore: (stored) => run(null, null, stored),
     cancel,
     progress: () => job?.progress ?? last,
     highlight(request, wanted = () => true) {

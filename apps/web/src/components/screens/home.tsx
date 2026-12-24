@@ -24,6 +24,7 @@ import { Notice } from "../notice";
 import { Progress } from "../progress";
 import { formatSize } from "./format";
 import { RepoForm } from "./repo-form";
+import { SavedProjects } from "./saved-projects";
 import { useHydrated } from "./use-hydrated";
 
 const homeLink =
@@ -187,7 +188,9 @@ export function Home() {
           <p className="flex flex-wrap items-center gap-x-3">
             {es.home.repo.arrived}
             <Link
-              href={`/proyecto${viewHref(state.status === "done" ? "resumen" : "revision")}`}
+              href={`/proyecto${viewHref(
+                state.status === "done" || state.status === "saved" ? "resumen" : "revision",
+              )}`}
               className={homeLink}
             >
               {es.home.repo.seeProject}
@@ -301,6 +304,8 @@ export function Home() {
         </svg>
         <p className="glossed-note">{es.home.privacy}</p>
       </div>
+
+      <SavedProjects />
 
       <input
         ref={zipInput}

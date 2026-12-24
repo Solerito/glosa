@@ -4,6 +4,8 @@
  */
 import type { Inventory, ProjectInput, StoredProject } from "@glosa/engine";
 import { InputError, type InputErrorCode } from "../input/sources";
+import { setProjectId } from "../navigation/fragment";
+import type { ProjectStorage, SaveFailure } from "../storage/projects";
 import type {
   ClientErrorCode,
   HighlightJob,
@@ -40,7 +42,21 @@ export type ProjectState =
       restarts: number;
       /** La selección con la que se hizo el resumen. */
       analyzed: Loaded["overrides"];
-    } & Loaded);
+      /** Con el que se guarda; `null`, no se guarda. */
+      id: string | null;
+    } & Loaded)
+  /** Abriendo uno guardado. */
+  | { status: "restoring"; id: string }
+  /** Uno guardado ya abierto: no tiene los archivos de los que salió. */
+  | { status: "saved"; id: string; project: StoredProject }
+  | { status: "missing"; id: string }
+  | {
+      status: "unreadable";
+      id: string;
+      code: "stored-version" | "stored-invalid" | "storage" | "failed";
+    };
+
+export type SaveState = "saving" | "saved" | SaveFailure | null;
 
 const EMPTY: ProjectState = { status: "idle", error: null, source: null };
 
@@ -71,7 +87,7 @@ const EMPTY_REPO: RepoState = {
   arrived: false,
 };
 
-export function createProjectStore(createSupervisor: () => Supervisor) {
+export function createProjectStore(createSupervisor: () => Supervisor, storage?: ProjectStorage) {
   let state: ProjectState = EMPTY;
   let supervisor: Supervisor | undefined;
   /** Cada acción gasta un número: lo que termina tarde no pinta encima. */
@@ -80,6 +96,7 @@ export function createProjectStore(createSupervisor: () => Supervisor) {
   let repo = EMPTY_REPO;
   /** El proyecto que había al empezar a descargar: vuelve si la descarga no sale. */
   let kept: ProjectState | null = null;
+  let save: SaveState = null;
   const listeners = new Set<() => void>();
 
   function emit() {
@@ -88,7 +105,32 @@ export function createProjectStore(createSupervisor: () => Supervisor) {
 
   function set(next: ProjectState) {
     state = next;
+    // Antes de pintar, para que los enlaces ya lo lleven.
+    setProjectId("id" in next ? next.id : null);
     emit();
+  }
+
+  async function persist(id: string, project: StoredProject) {
+    if (!storage) return;
+    // Primero se pinta el resultado: copiar un proyecto grande lleva su tiempo.
+    await new Promise((resolve) => setTimeout(resolve));
+    const result = await storage.save(id, project);
+    // Mientras tanto se puede haber abierto otro, o estar este apartado por una descarga.
+    const shown = state.status === "done" && state.id === id;
+    const aside = kept?.status === "done" && kept.id === id;
+    if (!shown && !aside) return;
+    save = result.ok ? "saved" : result.reason;
+    if (!result.ok && kept?.status === "done" && aside) kept = { ...kept, id: null };
+    if (!result.ok && state.status === "done" && shown) set({ ...state, id: null });
+    else emit();
+  }
+
+  function newId(): string | null {
+    try {
+      return storage?.newId() ?? null;
+    } catch {
+      return null;
+    }
   }
 
   function setRepo(changes: Partial<RepoState>) {
@@ -115,6 +157,62 @@ export function createProjectStore(createSupervisor: () => Supervisor) {
     getServerState: () => EMPTY,
     getRepo: () => repo,
     getServerRepo: () => EMPTY_REPO,
+    getSave: () => save,
+    getServerSave: (): SaveState => null,
+
+    /** Abre uno guardado. `true`: está abierto. */
+    async openSaved(id: string): Promise<boolean> {
+      if ((state.status === "done" || state.status === "saved") && state.id === id) return true;
+      const mine = begin();
+      kept = null;
+      save = null;
+      set({ status: "restoring", id });
+      const unreadable = (code: Extract<ProjectState, { status: "unreadable" }>["code"]) => {
+        set({ status: "unreadable", id, code });
+        return false;
+      };
+      let stored: unknown;
+      try {
+        if (!storage) return unreadable("storage");
+        stored = await storage.read(id);
+      } catch {
+        return mine === generation && unreadable("storage");
+      }
+      if (mine !== generation) return false;
+      if (stored === undefined) {
+        set({ status: "missing", id });
+        return false;
+      }
+      supervisor ??= createSupervisor();
+      const outcome = await supervisor.restore(stored);
+      if (mine !== generation || outcome.status === "cancelled") return false;
+      if (outcome.status === "failed") {
+        const { code } = outcome.error;
+        return unreadable(code === "stored-version" || code === "stored-invalid" ? code : "failed");
+      }
+      set({ status: "saved", id, project: outcome.project });
+      return true;
+    },
+
+    /** Se ha borrado uno guardado, o todos con `null`. */
+    forget(id: string | null) {
+      const gone = (other: ProjectState) =>
+        "id" in other && other.id !== null && (id === null || other.id === id);
+      // El apartado por una descarga tampoco puede volver con lo borrado.
+      if (kept && gone(kept)) {
+        kept = kept.status === "done" ? { ...kept, id: null } : null;
+        save = null;
+      }
+      if (!gone(state)) return;
+      save = null;
+      if (state.status === "done") set({ ...state, id: null });
+      else {
+        // Una restauración en marcha se corta: si acaba, resucita lo borrado.
+        if (state.status === "restoring") begin();
+        set(EMPTY);
+      }
+    },
+
     /** Cambiar lo escrito quita el error de la descarga anterior. */
     setRepoValues: (values: RepoValues) => setRepo({ values, failure: null }),
     markArrived: () => setRepo({ arrived: true }),
@@ -133,7 +231,8 @@ export function createProjectStore(createSupervisor: () => Supervisor) {
       // Una descarga puede fallar por cosas ajenas: lo que hubiera abierto no se toca.
       const before = state.status === "opening" ? kept : state;
       kept = null;
-      if (source === "github" && before && before.status !== "idle") {
+      // Una restauración a medias no se aparta: nadie la terminaría.
+      if (source === "github" && before && !["idle", "restoring"].includes(before.status)) {
         kept = before.status === "analyzing" ? { status: "review", ...loaded(before) } : before;
       }
       const mine = begin();
@@ -166,6 +265,7 @@ export function createProjectStore(createSupervisor: () => Supervisor) {
         failed(outcome.error);
         return false;
       }
+      kept = null;
       set({ status: "review", input, inventory: outcome.inventory, overrides: new Map() });
       return true;
     },
@@ -179,9 +279,10 @@ export function createProjectStore(createSupervisor: () => Supervisor) {
     },
 
     async analyze(): Promise<boolean> {
-      if (state.status === "idle" || state.status === "opening" || !supervisor) return false;
+      if (!("input" in state) || !supervisor) return false;
       const project = loaded(state);
       const mine = begin();
+      save = null;
       set({ status: "analyzing", ...project });
       const overrides = Array.from(project.overrides, ([path, include]) => ({ path, include }));
       const outcome = await supervisor.analyze(project.input, overrides);
@@ -192,7 +293,11 @@ export function createProjectStore(createSupervisor: () => Supervisor) {
         return false;
       }
       const { project: result, restarts } = outcome;
-      set({ status: "done", ...project, project: result, restarts, analyzed: project.overrides });
+      const id = newId();
+      save = id === null ? (storage ? "unavailable" : null) : "saving";
+      const analyzed = project.overrides;
+      set({ status: "done", ...project, project: result, restarts, analyzed, id });
+      if (id !== null) void persist(id, result);
       return true;
     },
 

@@ -45,12 +45,15 @@ export function Header({
   sections = [],
   index,
   action,
+  tools,
 }: {
   /** Sin él, el nombre no es un enlace. */
   homeHref?: string;
   sections?: Section[];
   index?: IndexContent;
   action?: ReactNode;
+  /** A la vista a cualquier ancho. */
+  tools?: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const panel = useRef<HTMLDialogElement>(null);
@@ -144,11 +147,12 @@ export function Header({
         </nav>
       )}
       {action && <div className="ml-auto hidden min-[900px]:block">{action}</div>}
+      {tools && <div className="ml-auto">{tools}</div>}
       {hasPanel && (
         <>
           <Button
             ref={opener}
-            className="ml-auto min-[900px]:hidden"
+            className={tools ? "min-[900px]:hidden" : "ml-auto min-[900px]:hidden"}
             aria-expanded={open}
             aria-haspopup="dialog"
             onClick={() => setOpen(true)}
