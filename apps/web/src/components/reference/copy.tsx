@@ -38,7 +38,13 @@ function ByHand({ text }: { text: string }) {
 }
 
 /** Copia una parte del Markdown. `write` corre dentro del gesto: sin él no dejan copiar. */
-export function CopyMarkdown({ write }: { write: () => string | null }) {
+export function CopyMarkdown({
+  write,
+  label = texts.button,
+}: {
+  write: () => string | null;
+  label?: string;
+}) {
   const [result, setResult] = useState<Result>("idle");
   /** El plazo de la copia en curso: solo ella puede pintar. */
   const waiting = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -80,7 +86,7 @@ export function CopyMarkdown({ write }: { write: () => string | null }) {
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-x-4">
-        <Button onClick={copy}>{texts.button}</Button>
+        <Button onClick={copy}>{label}</Button>
         <p role="status">{result === "copied" && texts.done}</p>
       </div>
       {typeof result === "object" && <ByHand text={result.text} />}

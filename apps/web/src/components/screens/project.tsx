@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 import { useEffect, useLayoutEffect, useMemo } from "react";
+import { ReadmeScreen } from "../../features/readme/readme-screen";
+import { readySession } from "../../features/readme/session";
 import {
   readRoute,
   takeScroll,
@@ -16,6 +18,7 @@ import { projectStore, useProject, useSave } from "../../project/use-project";
 import { es } from "../../texts/es";
 import { Header } from "../header";
 import { Progress } from "../progress";
+import { loadMarkdown } from "../safe-markdown";
 import { Search } from "../search";
 import { Analysis, Failure } from "./analysis";
 import { Coverage } from "./coverage";
@@ -85,7 +88,14 @@ export function Project() {
     projectStore.warmUp(project);
     // Si falla, la pantalla que lo necesite lo vuelve a pedir y lo dice.
     loadReference(project).catch(() => {});
+    loadMarkdown().catch(() => {});
   }, [project]);
+  // El borrador del README solo se puede escribir con el proyecto ya guardado. Se avisa desde aquí:
+  // puede terminar de guardarse con otra vista delante.
+  const draftTarget = state.status === "saved" || save === "saved" ? current : null;
+  useEffect(() => {
+    if (project) readySession(project, draftTarget)?.attach(draftTarget);
+  }, [project, draftTarget]);
   // Un guardado no tiene los archivos: no hay nada que revisar.
   const shown: ViewId = state.status === "saved" && view === "revision" ? "referencia" : view;
   const sections = project
@@ -138,7 +148,15 @@ export function Project() {
       break;
     case "done":
     case "saved":
-      if (shown === "cobertura") screen = <Coverage project={state.project} />;
+      if (shown === "readme") {
+        screen = (
+          <ReadmeScreen
+            project={state.project}
+            target={draftTarget}
+            savingProject={save === "saving"}
+          />
+        );
+      } else if (shown === "cobertura") screen = <Coverage project={state.project} />;
       else if (shown === "exportar") screen = <Export project={state.project} />;
       else if (shown === "resumen") screen = <Summary project={state.project} />;
       else if (state.status === "done") screen = <Review state={state} />;

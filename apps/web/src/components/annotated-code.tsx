@@ -366,7 +366,7 @@ const Line = memo(function Line({
 });
 
 /** La llave tumbada: dos extremos fijos y un tramo que se estira, sin depender de medidas. */
-function FlowBrace() {
+export function FlowBrace() {
   const stroke = { stroke: "currentColor", strokeLinecap: "round" } as const;
   return (
     <div className="annotated-flow-brace" aria-hidden="true">

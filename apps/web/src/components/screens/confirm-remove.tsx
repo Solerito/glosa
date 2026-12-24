@@ -12,8 +12,13 @@ export function ConfirmRemove({
   question,
   onCancel,
   onConfirm,
+  cancel = es.saved.no,
+  confirm = es.saved.yes,
 }: {
   question: string;
+  /** Las respuestas, cuando lo que se pierde no es un guardado. */
+  cancel?: string;
+  confirm?: string;
   onCancel: () => void;
   onConfirm: () => void;
 }) {
@@ -25,9 +30,9 @@ export function ConfirmRemove({
       <legend className="mb-3 [overflow-wrap:anywhere]">{question}</legend>
       <div className="flex flex-wrap gap-3">
         <Button ref={safe} onClick={onCancel}>
-          {es.saved.no}
+          {cancel}
         </Button>
-        <Button onClick={onConfirm}>{es.saved.yes}</Button>
+        <Button onClick={onConfirm}>{confirm}</Button>
       </div>
     </fieldset>
   );
