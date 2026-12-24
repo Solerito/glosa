@@ -99,6 +99,7 @@ describe("store", () => {
       analyze: () => new Promise(() => {}),
       cancel: () => {},
       progress: () => ({}) as never,
+      highlight: () => Promise.resolve({ status: "skipped" }),
     };
     const store = createProjectStore(() => supervisor);
     const read = () => Promise.resolve({} as never);
@@ -164,6 +165,7 @@ describe("store after the analysis", () => {
     analyze: () => Promise.resolve(outcome),
     cancel: () => {},
     progress: () => ({ avoided: [{ path: "a.ts", reason: "crashed" }] }) as never,
+    highlight: () => Promise.resolve({ status: "skipped" }),
   });
 
   it("keeps the result when the choices change", async () => {

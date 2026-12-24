@@ -2,7 +2,7 @@
 
 El detalle de cada tarea (archivos, dependencias, criterios y verificación) está en la sección 10 de `PLAN.md`.
 
-**Siguiente: 1.10**, que empieza por escribir su especificación. Desde la 1.1, primero la especificación aprobada por Unai.
+**Siguiente: 1.11**, que empieza por escribir su especificación. Desde la 1.1, primero la especificación aprobada por Unai.
 
 Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `implementador-web`.
 
@@ -25,7 +25,7 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
 - **1.7** Sistema visual (W). Depende de: 0.3. Estado: `hecha`
 - **1.8** Subir, revisar y analizar (W). Depende de: 1.6 y 1.7. Estado: `hecha`
 - **1.9** Repositorios de GitHub (W). Depende de: 1.8. Estado: `hecha`
-- **1.10** Referencia y ficha de función (W). Depende de: 1.8. Estado: `pendiente`
+- **1.10** Referencia y ficha de función (W). Depende de: 1.8. Estado: `hecha`
 - **1.11** Buscador, cobertura y guardado (W). Depende de: 1.10. Estado: `pendiente`
 - **1.12** Exportar, privacidad y primer despliegue (W). Depende de: 1.9 y 1.11. Estado: `pendiente`
 
@@ -251,7 +251,7 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
   - Resuelto en la 1.5: poner tope a los endpoints por archivo. `handlerId` solo se rellena si es `exact`. Aplicar los montajes.
   - Resuelto en la 1.6: `analyzeProject` pasa a `linkProject` todas las rutas del inventario, también las saltadas, y el texto de manifiestos y configuración.
   - Resuelto en la 1.8: `limit-reached` con `params.limit` `references`, `relations`, `unresolved-imports`, `link-steps` y `call-targets` necesita texto. También `unresolved-import`.
-  - 1.10: las llamadas `inferred` y `ambiguous` son las «posibles».
+  - Resuelto en la 1.10: las llamadas `inferred` y `ambiguous` son las «posibles».
   - 3.2 y 3.4: el enlazador no cubre lo propio de Python y C#, así que el criterio de `PLAN.md` «no toca nada fuera de su adaptador» no se podrá cumplir tal cual. Decidirlo con Unai al especificar la 3.2. Falta:
     - Un namespace repartido en varios archivos (hoy sale `ambiguous` y son todos).
     - `from x import *` y `using` como origen de nombres sueltos.
@@ -284,8 +284,8 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
 - Pendiente:
   - Resuelto en la 1.8: `Progress` y el resto de piezas ya están. El nombre de archivo del progreso va con `translate="no"`.
   - Resuelto en la 1.8: `/muestras` usa textos de `es.lab`; al borrar `es.lab`, hay que moverlos.
-  - 1.10: borrar `/muestras`.
-  - 1.10: montar 10.000 líneas tarda 1,6 s en el portátil (medido antes de corregir el repintado, que no cambia el montaje). Decidir si se trocea o se virtualiza.
+  - Resuelto en la 1.10: borrar `/muestras`.
+  - Resuelto en la 1.10, pintando por tramos: montar 10.000 líneas tarda 1,6 s en el portátil (medido antes de corregir el repintado, que no cambia el montaje).
   - 1.10: a 900 px con índice, el código enseña unos 34 caracteres.
   - 4.3: `CodeNote` admite un rango y una afirmación de `PLAN.md` 6.4, hasta cuatro. Decidirlo antes.
 
@@ -328,7 +328,7 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
 - Pendiente:
   - Resuelto en la 1.8: si `hash` u `onProgress` rechazan, `analyzeProject` rechaza; hay que capturarlo.
   - Resuelto en la 1.8: `limit-reached` con `params.limit` `total-time` necesita texto, y `secret-redacted` también.
-  - 1.10: `buildReference` da los datos de la pantalla.
+  - Resuelto en la 1.10: `buildReference` da los datos de la pantalla.
   - 1.12: `fflate` entra en el paquete de la web por el índice del motor; vigilar que no llegue a la portada.
   - 2.1 y 2.6: rellenar `facts` y `entities`, hoy vacíos.
 
@@ -356,7 +356,7 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
 - Rama: `tarea/1.9-repositorios-de-github`.
 - Especificación: `docs/specs/1.9-repositorios-de-github.md`, pendiente de que Unai la revise. Autorizó programar sin aprobarla.
 - Hecho: campo de repositorio y rama en la portada, `POST /api/repo` (con `server/outbound.ts` y un límite por IP), `/api/repo` fuera del proxy, E2E sin salida a la red y capturas en `docs/capturas/1.9/`. Detalle en `docs/arquitectura.md`.
-- Comprobado: 340 pruebas en web (antes 146) y 2.064 en el motor. `pnpm verify` en verde en Windows (sus cinco pasos, con Playwright a 2 workers), con 504 E2E pasados y 57 saltados. CI de GitHub: pendiente.
+- Comprobado: 340 pruebas en web (antes 146) y 2.064 en el motor. `pnpm verify` en verde en Windows (sus cinco pasos, con Playwright a 2 workers), con 504 E2E pasados y 57 saltados. CI de GitHub en verde en el pull request 15.
 - A mano, con el build local, antes y después de las correcciones: `jonschlinkert/is-odd`, 200 y 7 kB en 0,4 s. Antes de ellas, un repositorio que no existe, 404.
 - Hallazgos corregidos, en una ronda, ninguno grave:
   - Medio: el proxy de Next guardaba hasta 10 MB del cuerpo antes de la ruta.
@@ -371,3 +371,29 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
 - Pendiente:
   - 1.12: lo de «Por comprobar en Vercel», al final de la especificación.
   - 1.12: `supportsCancellation` va en un `vercel.json`, que aún no existe.
+
+### 1.10 Referencia y ficha de función (2026-12-24)
+- Rama: `tarea/1.10-referencia-y-ficha`.
+- Especificación: `docs/specs/1.10-referencia-y-ficha.md`, pendiente de que Unai la revise. Autorizó programar sin aprobarla.
+- Hecho: referencia y ficha en `/proyecto#vista=referencia`, que se abre al terminar un análisis; resaltado en el motor (`createHighlighter`) y en el worker; código por tramos; capturas en `docs/capturas/1.10/`. Borrados `/muestras` y `e2e/samples.spec.ts`. Detalle en `docs/arquitectura.md`.
+- Comprobado: 2.109 pruebas en el motor (antes 2.064) y 369 en web (antes 340). `pnpm verify` en verde en Windows (sus cinco pasos, con Playwright a 2 workers), con 531 E2E pasados y 72 saltados. CI de GitHub: pendiente.
+- Medidas en el portátil:
+  - 10.000 líneas: peor fotograma de 35 a 65 ms.
+  - `buildReference` con 5.000 módulos y 35.000 símbolos: 58 ms.
+  - Con 240.000 símbolos, la página se para unos 180 ms al abrir la referencia.
+  - Resaltar 10.000 líneas densas: 1 s en el worker.
+- Hallazgos corregidos, en una ronda:
+  - Grave: con sobrecargas, la ficha enseñaba complejidad y errores de una firma sin cuerpo.
+  - Grave: un módulo fallido no decía su motivo.
+  - Medio: textos que afirmaban de más (endpoint dudoso, «Nadie la llama», constructores).
+  - Medio: `@throws` ocultaba errores vistos.
+  - Medio: faltaba «Tipo no escrito».
+  - Medio: enlace repetido a una línea.
+  - Medio: foco tras el último «Ver más».
+- Decisión por revisar: la frase de `PLAN.md` 5.2 «Nadie la llama en este proyecto» se cambió por «No se ha visto ninguna llamada en este proyecto», porque el motor no ve una función pasada como valor. Las demás, al final de la especificación.
+- Sin comprobar: lector de pantalla, móviles y Safari reales, y Vercel.
+- Pendiente:
+  - 1.11: los enlaces a GitHub de un proyecto guardado pueden no coincidir en líneas.
+  - Sin tarea: mover `buildReference` al worker si molesta.
+  - Sin tarea: la página general de error ya no tiene E2E.
+  - Sin tarea: un archivo que cuelgue el resaltado reinicia el worker en cada visita, y el primero tarda 35 s en cortarse.

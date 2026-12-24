@@ -18,10 +18,15 @@ export async function openHome(page: Page) {
  * Una carpeta hecha al vuelo, dada por `showDirectoryPicker`: el selector de verdad no se puede
  * manejar desde una prueba.
  */
-export async function fakeFolder(page: Page, files: Record<string, string>, name = "demo") {
+export async function fakeFolder(
+  page: Page,
+  /** Con `null`, el archivo está en la carpeta y no se puede abrir. */
+  files: Record<string, string | null>,
+  name = "demo",
+) {
   await page.evaluate(
     ([entries, folder]) => {
-      type Tree = Map<string, Tree | string>;
+      type Tree = Map<string, Tree | string | null>;
       const root: Tree = new Map();
       for (const [path, content] of entries) {
         const parts = path.split("/");
@@ -38,9 +43,13 @@ export async function fakeFolder(page: Page, files: Record<string, string>, name
         name: label,
         async *values() {
           for (const [child, value] of tree) {
-            yield typeof value === "string"
-              ? { kind: "file", name: child, getFile: async () => new File([value], child) }
-              : handle(child, value);
+            const getFile = async () => {
+              if (value === null) throw new Error("sin permiso");
+              return new File([value as string], child);
+            };
+            yield value instanceof Map
+              ? handle(child, value)
+              : { kind: "file", name: child, getFile };
           }
         },
       });
@@ -50,7 +59,7 @@ export async function fakeFolder(page: Page, files: Record<string, string>, name
   );
 }
 
-export async function openFolder(page: Page, files: Record<string, string>, name?: string) {
+export async function openFolder(page: Page, files: Record<string, string | null>, name?: string) {
   await fakeFolder(page, files, name);
   await page.getByRole("button", { name: "Elegir una carpeta" }).click();
   await expect(heading(page, "Revisa qué se va a leer")).toBeVisible();
@@ -61,9 +70,25 @@ export async function openSample(page: Page) {
   await expect(heading(page, "Revisa qué se va a leer")).toBeVisible();
 }
 
-export async function analyze(page: Page) {
+/** Analiza y espera a la referencia, que es lo que se abre. */
+export async function analyzeToReference(page: Page) {
   await page.getByRole("button", { name: "Analizar", exact: true }).click();
-  await expect(heading(page, "Resumen")).toBeVisible({ timeout: 90_000 });
+  await expect(heading(page, "Referencia")).toBeVisible({ timeout: 90_000 });
+}
+
+/** Cambia la entrada recién abierta por el resumen, sin añadir otra al historial. */
+export async function showSummary(page: Page) {
+  await expect(heading(page, "Referencia")).toBeVisible({ timeout: 90_000 });
+  await page.evaluate(() => {
+    history.replaceState(history.state, "", "#vista=resumen");
+    dispatchEvent(new HashChangeEvent("hashchange"));
+  });
+  await expect(heading(page, "Resumen")).toBeVisible();
+}
+
+export async function analyze(page: Page) {
+  await analyzeToReference(page);
+  await showSummary(page);
 }
 
 /** La cifra de una fila del resumen. */

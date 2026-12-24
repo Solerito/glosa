@@ -14,11 +14,25 @@ export class GrammarLoadError extends Error {
   }
 }
 
+type GrammarLoader = (id: GrammarId) => Promise<Language>;
+
+const loaders = new WeakMap<GrammarHost, GrammarLoader>();
+
+/** Un cargador por host: el parser y el resaltador de un mismo host no cargan nada dos veces. */
+export function grammarLoaderFor(host: GrammarHost): GrammarLoader {
+  let loader = loaders.get(host);
+  if (!loader) {
+    loader = createGrammarLoader(host);
+    loaders.set(host, loader);
+  }
+  return loader;
+}
+
 /**
  * Carga cada gramática solo cuando se pide y una sola vez. Si falla el arranque o el host, se puede
  * reintentar. Si tree-sitter rechaza los bytes, el fallo se guarda: cada intento pierde memoria.
  */
-export function createGrammarLoader(host: GrammarHost): (id: GrammarId) => Promise<Language> {
+function createGrammarLoader(host: GrammarHost): GrammarLoader {
   const languages = new Map<GrammarId, Promise<Language>>();
 
   async function fetchBytes(id: GrammarId): Promise<Uint8Array> {

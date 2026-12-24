@@ -1,6 +1,7 @@
 import {
   type CodeParser,
   createCodeParser,
+  createHighlighter,
   type EngineEvent,
   type ProjectInput,
 } from "@glosa/engine";
@@ -75,7 +76,7 @@ describe("worker handler", () => {
 
   it("ignores messages of later tasks", async () => {
     const { events, handle } = setup(unused);
-    await handle({ type: "highlight", jobId: "1:3", path: "a.ts" });
+    await handle({ type: "export", jobId: "1:3", options: {} as never });
     expect(events).toEqual([]);
   });
 
@@ -151,5 +152,43 @@ describe("worker handler", () => {
         project: { model: { diagnostics: [{ code: "read-error", params: { path: "gone.ts" } }] } },
       },
     });
+  });
+});
+
+describe("worker highlight", () => {
+  it("answers with the tones of the file, by its grammar", async () => {
+    const events: EngineEvent[] = [];
+    const host = {
+      ...nodeHost,
+      loadHighlights: () => Promise.resolve('"const" @keyword'),
+    };
+    const handle = createHandler({
+      parser: unused,
+      highlighter: createHighlighter(host),
+      post: (event) => events.push(event),
+      now: () => 0,
+      hash: sha256,
+    });
+    const request = {
+      type: "highlight" as const,
+      jobId: "highlight:1",
+      path: "a.tsx",
+      language: "typescript",
+      source: "const a = 1;",
+    };
+
+    await handle(request);
+
+    expect(events).toEqual([
+      {
+        type: "result",
+        jobId: "highlight:1",
+        payload: {
+          kind: "highlight",
+          path: "a.tsx",
+          tokens: [{ start: 0, end: 5, name: "keyword" }],
+        },
+      },
+    ]);
   });
 });

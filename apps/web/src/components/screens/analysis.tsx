@@ -18,7 +18,7 @@ const REFRESH_MS = 200;
 export async function startAnalysis() {
   if (await projectStore.analyze()) {
     // Solo si sigue en el proyecto: quien se ha ido a la portada no vuelve a la fuerza.
-    if (window.location.pathname === "/proyecto") goToView("resumen");
+    if (window.location.pathname === "/proyecto") goToView("referencia");
   }
 }
 

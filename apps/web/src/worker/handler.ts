@@ -4,18 +4,26 @@ import {
   type CodeParser,
   type EngineEvent,
   type EngineRequest,
+  type Highlighter,
   languageAdapters,
   type OpenedInput,
   openInput,
   type ProjectInput,
+  RuntimeCrashedError,
 } from "@glosa/engine";
 import type { FolderFile } from "../input/sources";
 import { createReadAhead } from "./read-ahead";
+import type { HighlightRequest } from "./supervisor";
 
 type FilesInput = Extract<ProjectInput, { kind: "files" }>;
 type BinarySource = FilesInput["files"][number]["data"];
 
+/** Con más, el resto del archivo se queda sin tonos. */
+const MAX_TOKENS = 100_000;
+const HIGHLIGHT_TIME_MS = 2000;
+
 export interface HandlerContext {
+  highlighter?: Highlighter;
   parser: CodeParser;
   post: (event: EngineEvent) => void;
   now: () => number;
@@ -47,7 +55,7 @@ function prepare(input: FilesInput, wrap: (source: BinarySource) => BinarySource
   return { ...input, files };
 }
 
-export function createHandler({ parser, post, now, hash }: HandlerContext) {
+export function createHandler({ parser, highlighter, post, now, hash }: HandlerContext) {
   const ahead = createReadAhead();
   let opened:
     | { key: string | undefined; project: OpenedInput; sources: Map<string, BinarySource> }
@@ -82,7 +90,38 @@ export function createHandler({ parser, post, now, hash }: HandlerContext) {
     );
   }
 
+  async function highlight({ jobId, path, language, source }: HighlightRequest) {
+    const adapter = languageAdapters.find(({ id }) => id === language);
+    const asked = adapter
+      ? highlighter?.highlight({
+          source,
+          grammar: adapter.grammarFor(path),
+          timeLimitMs: HIGHLIGHT_TIME_MS,
+          signal: { aborted: false },
+          now,
+          maxTokens: MAX_TOKENS,
+        })
+      : undefined;
+    // Un runtime roto se avisa igual que un archivo que lo rompe: hay que terminar el worker.
+    const result = await asked?.catch((error: unknown) => {
+      if (error instanceof RuntimeCrashedError) return { status: "crashed" as const };
+      throw error;
+    });
+    if (result?.status === "done") {
+      post({
+        type: "result",
+        jobId,
+        payload: { kind: "highlight", path, tokens: result.tokens },
+      });
+    } else if (result?.status === "crashed") {
+      post({ type: "crashed", jobId, path });
+    } else {
+      post({ type: "failure", jobId, code: "internal", params: {} });
+    }
+  }
+
   async function run(request: EngineRequest): Promise<void> {
+    if (request.type === "highlight") return highlight(request as HighlightRequest);
     if (request.type !== "inventory" && request.type !== "analyze") return;
     const { jobId } = request;
     const current = await open(jobId, request.input);

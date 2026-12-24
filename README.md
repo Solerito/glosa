@@ -2,13 +2,15 @@
 
 Glosa será una web que analiza un proyecto de código en el navegador y genera referencia, README, diagramas y explicaciones. El código analizado no saldrá del navegador, salvo el fragmento que se envíe a la IA para explicarlo, siempre con aviso previo.
 
-Estado: en desarrollo. Hoy hay un motor (`@glosa/engine`) que abre un zip o una carpeta, analiza el proyecto y lo exporta como referencia en Markdown, y una web (`@glosa/web`) con una política de seguridad de contenido (CSP) estricta que ya analiza proyectos de TypeScript y JavaScript. La web todavía no enseña la referencia ni exporta. Hay además una página provisional, `/muestras`, con las piezas de la interfaz. Todo lo demás está planeado en `PLAN.md` y su avance en `docs/tareas.md`.
+Estado: en desarrollo. Hoy hay un motor (`@glosa/engine`) que abre un zip o una carpeta, analiza el proyecto y lo exporta como referencia en Markdown, y una web (`@glosa/web`) con una política de seguridad de contenido (CSP) estricta que ya analiza proyectos de TypeScript y JavaScript y enseña su referencia. La web todavía no exporta. Todo lo demás está planeado en `PLAN.md` y su avance en `docs/tareas.md`.
 
 ## Qué se puede hacer en la web
 1. Soltar un `.zip` o una carpeta, elegirlos con un botón o abrir el ejemplo. También abrir un repositorio público de GitHub pegando su dirección, con la rama, etiqueta o commit si se quiere. Lo descarga el servidor de Glosa, sin guardarlo, y admite hasta 40 MB comprimidos.
 2. Revisar qué se va a leer y qué no, y por qué. Incluir o excluir archivos y carpetas.
 3. Analizar en el navegador, viendo el avance, y cancelar.
-4. Ver un resumen: archivos por lenguaje, símbolos, endpoints, relaciones, porcentaje documentado y avisos.
+4. Recorrer la referencia: carpetas, módulos y endpoints. De cada módulo, su comentario, imports, símbolos y código.
+5. Abrir la ficha de un símbolo: firma, comentario, parámetros, errores, su código con notas, a quién llama y quién lo llama. Las llamadas seguras van aparte de las posibles. Si viene de GitHub, enlaza a sus líneas.
+6. Ver un resumen: archivos por lenguaje, símbolos, endpoints, relaciones, porcentaje documentado y avisos.
 
 El proyecto no se guarda: al recargar hay que abrirlo otra vez.
 
@@ -40,8 +42,8 @@ pnpm verify
 `pnpm --filter @glosa/web bench:worker`. Cómo se usa y resultados en `docs/pruebas/tree-sitter-en-worker.md`.
 
 ## Estructura actual
-- `packages/engine`: el motor. Hoy abre zips y carpetas y hace el inventario (`openInput`), analiza código con tree-sitter (`createCodeParser`), saca sus símbolos (`languageAdapters`), relaciona unos archivos con otros (`linkProject`), define el modelo y los contratos, comprueba proyectos guardados (`readStoredProject`) y tiene pruebas de arquitectura. También detecta endpoints, mide la cobertura, tapa claves y exporta a Markdown (`analyzeProject` y `exportProject`).
-- `apps/web`: la web con Next.js. Hoy tiene la entrada de proyectos (con la ruta `/api/repo` para GitHub), la revisión, el análisis en un Web Worker, el resumen, la CSP y `/muestras`.
+- `packages/engine`: el motor. Hoy abre zips y carpetas y hace el inventario (`openInput`), analiza código con tree-sitter (`createCodeParser`), lo resalta (`createHighlighter`), saca sus símbolos (`languageAdapters`), relaciona unos archivos con otros (`linkProject`), define el modelo y los contratos, comprueba proyectos guardados (`readStoredProject`) y tiene pruebas de arquitectura. También detecta endpoints, mide la cobertura, tapa claves y exporta a Markdown (`analyzeProject` y `exportProject`).
+- `apps/web`: la web con Next.js. Hoy tiene la entrada de proyectos (con la ruta `/api/repo` para GitHub), la revisión, el análisis en un Web Worker, la referencia con la ficha, el resumen y la CSP.
 - `fixtures/projects`: proyectos de referencia en TypeScript, JavaScript, Python y C#.
 - `fixtures/github`, `fixtures/windows` y `fixtures/malicious`: un zip de GitHub, otro de `Compress-Archive` y otro con rutas hostiles.
 - `scripts/copy-grammars.mjs`: `pnpm grammars` copia los `.wasm` y las consultas de las gramáticas a `apps/web/public/grammars` (fuera de git).

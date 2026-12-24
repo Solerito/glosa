@@ -4,7 +4,14 @@
  */
 import type { Inventory, ProjectInput, StoredProject } from "@glosa/engine";
 import { InputError, type InputErrorCode } from "../input/sources";
-import type { ClientErrorCode, JobError, Progress, Supervisor } from "../worker/supervisor";
+import type {
+  ClientErrorCode,
+  HighlightJob,
+  HighlightOutcome,
+  JobError,
+  Progress,
+  Supervisor,
+} from "../worker/supervisor";
 
 export type OpenError = JobError | { code: InputErrorCode; params: JobError["params"] };
 export type OpenSource = "zip" | "folder" | "sample" | "github";
@@ -197,6 +204,8 @@ export function createProjectStore(createSupervisor: () => Supervisor) {
     },
 
     progress: (): Progress | undefined => supervisor?.progress(),
+    highlight: (request: HighlightJob, wanted?: () => boolean): Promise<HighlightOutcome> =>
+      supervisor?.highlight(request, wanted) ?? Promise.resolve({ status: "skipped" }),
   };
 }
 

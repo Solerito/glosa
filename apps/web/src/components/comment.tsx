@@ -1,0 +1,54 @@
+import type { ReactNode } from "react";
+import { type Inline, parseComment, parseInline } from "../project/comment";
+
+/** Dónde lleva un `{@link X}`; `null` si no hay un único símbolo con ese nombre. */
+export type Resolve = (name: string, label: ReactNode) => ReactNode | null;
+
+function parts(list: Inline[], resolve?: Resolve): ReactNode[] {
+  return list.map((part, index) => {
+    // biome-ignore-start lint/suspicious/noArrayIndexKey: salen de un texto que no cambia.
+    if (part.kind === "text") return <span key={index}>{part.text}</span>;
+    if (part.kind === "code") {
+      return (
+        <code key={index} className="font-mono text-sm" translate="no">
+          {part.text}
+        </code>
+      );
+    }
+    const label = <span translate="no">{part.label}</span>;
+    return <span key={index}>{resolve?.(part.target, label) ?? label}</span>;
+    // biome-ignore-end lint/suspicious/noArrayIndexKey: salen de un texto que no cambia.
+  });
+}
+
+/** Una sola línea: la descripción de un parámetro o de un error. */
+export function InlineText({ text, resolve }: { text: string; resolve?: Resolve }) {
+  return <>{parts(parseInline(text), resolve)}</>;
+}
+
+export function Comment({ text, resolve }: { text: string; resolve?: Resolve }) {
+  return (
+    <div className="space-y-3 [overflow-wrap:anywhere]">
+      {parseComment(text).map((block, index) => {
+        // biome-ignore-start lint/suspicious/noArrayIndexKey: salen de un texto que no cambia.
+        if (block.kind === "paragraph") return <p key={index}>{parts(block.parts, resolve)}</p>;
+        if (block.kind === "code") {
+          return (
+            <pre key={index} className="code-sample" translate="no">
+              {block.text}
+            </pre>
+          );
+        }
+        const List = block.ordered ? "ol" : "ul";
+        return (
+          <List key={index} className={`pl-5 ${block.ordered ? "list-decimal" : "list-disc"}`}>
+            {block.items.map((item, at) => (
+              <li key={at}>{parts(item, resolve)}</li>
+            ))}
+          </List>
+        );
+        // biome-ignore-end lint/suspicious/noArrayIndexKey: salen de un texto que no cambia.
+      })}
+    </div>
+  );
+}
