@@ -255,6 +255,9 @@ importers:
 
   packages/engine:
     dependencies:
+      fflate:
+        specifier: 0.8.4
+        version: 0.8.4
       web-tree-sitter:
         specifier: 0.27.3
         version: 0.27.3
@@ -288,7 +291,7 @@ importers:
         version: 8.4.4(@types/node@24.19.5)(jiti@2.7.0)
       vitest:
         specifier: 5.1.2
-        version: 5.1.2(@types/node@24.19.5)(vite@8.4.4(@types/node@24.19.5)(jiti@2.7.0))
+        version: 5.1.2(@types/node@24.19.5)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.5)(jiti@2.7.0))
 
 packages:
 
@@ -1168,6 +1171,9 @@ packages:
     peerDependenciesMeta:
       picomatch:
         optional: true
+
+  fflate@0.8.4:
+    resolution: {integrity: sha512-31zLjOeUJqsPvFbeH42HtJbWsD1yuoqmx8qkBr34rC7FbWbN8R8wdFydoXLcT2zM+LjOdXZxUQ6e7lcub5vuoQ==}
 
   fsevents@2.3.3:
     resolution: {integrity: sha512-5xoDfX+fL7faATnagmWPpbFtwh/R77WmMMqqHGS65C3vvB0YHrgF+B1YmZ3441tMj5n63k0212XNoJwzlhffQw==}
@@ -2157,6 +2163,8 @@ snapshots:
     optionalDependencies:
       picomatch: 4.0.7
 
+  fflate@0.8.4: {}
+
   fsevents@2.3.3:
     optional: true
 
@@ -2482,27 +2490,6 @@ snapshots:
     optionalDependencies:
       '@types/node': 24.19.5
       happy-dom: 21.0.4
-    transitivePeerDependencies:
-      - msw
-
-  vitest@5.1.2(@types/node@24.19.5)(vite@8.4.4(@types/node@24.19.5)(jiti@2.7.0)):
-    dependencies:
-      '@types/chai': 5.2.3
-      '@vitest/mocker': 5.1.2(vite@8.4.4(@types/node@24.19.5)(jiti@2.7.0))
-      chai: 6.3.0
-      es-module-lexer: 2.3.2
-      expect-type: 1.4.0
-      magic-string: 1.5.1
-      obug: 3.0.0
-      picomatch: 4.0.7
-      std-env: 4.3.0
-      tinybench: 6.2.5
-      tinyexec: 1.6.0
-      tinyglobby: 0.2.17
-      vite: 8.4.4(@types/node@24.19.5)(jiti@2.7.0)
-      why-is-node-running: 3.2.1
-    optionalDependencies:
-      '@types/node': 24.19.5
     transitivePeerDependencies:
       - msw
 

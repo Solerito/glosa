@@ -1,6 +1,6 @@
 # Arquitectura
 
-Describe lo que hay hoy (hasta las tareas 1.5 y 1.7). Lo planeado está en `PLAN.md`.
+Describe lo que hay hoy (hasta las tareas 1.6 y 1.7). Lo planeado está en `PLAN.md`.
 
 ## Monorepo
 - Gestor: pnpm 12.30.1. `pnpm-workspace.yaml` declara `packages/*` y `apps/*`; hoy existen `packages/engine` y `apps/web`.
@@ -17,6 +17,9 @@ Describe lo que hay hoy (hasta las tareas 1.5 y 1.7). Lo planeado está en `PLAN
 - El enlazador: `linkProject` y los tipos `LinkInput` y `LinkResult` (ver «Enlazador»).
 - La cobertura: `measureCoverage` (ver «Cobertura»).
 - El tapado de claves: `redactSecrets`, `redactDoc` y `redactSymbol` (ver «Secretos»).
+- El recorrido entero: `analyzeProject` y los tipos `AnalyzeRequest`, `AnalyzeProgress` y `AnalyzeResult` (ver «`analyzeProject`»).
+- La referencia: `buildReference` y los tipos `Reference`, `ReferenceModule`, `ReferenceSymbol`, `ReferenceLink`, `ReferenceCalls` y `ReferenceEndpoint` (ver «Referencia»).
+- La exportación: `exportProject` y `ExportResult` (ver «Markdown»).
 - Los tipos del protocolo y de los adaptadores.
 
 Carpetas y archivos:
@@ -27,11 +30,69 @@ Carpetas y archivos:
 - `src/linking`: une lo que ha dado cada archivo (ver «Enlazador»).
 - `src/analysis`: `coverage.ts` (ver «Cobertura»).
 - `src/security`: tapa claves en textos (ver «Secretos»).
+- `src/analyze.ts`: une las piezas (ver «`analyzeProject`»).
+- `src/generators`: `reference/` (ver «Referencia»), `export/` (ver «Markdown») y `texts.ts`, los textos en español de los documentos.
 - `src/parsing`: `code-parser.ts`, `runtime.ts`, `grammar-loader.ts` y `grammar-host.ts`.
 - `src`: código del motor. Su `tsconfig.json` hereda la base y añade `skipLibCheck`.
 - `test`: pruebas con Vitest. Su `tsconfig.json` añade `types: ["node"]` y `skipLibCheck`.
 - `vitest.config.ts` lleva `fsModuleCache: false`: con la caché, los archivos nuevos no se prueban y no avisa. Lleva también `server.deps.inline: ["web-tree-sitter"]`, para que `vi.resetModules` arranque un runtime nuevo.
-- Dependencias: `web-tree-sitter` 0.27.3 y `zod` 4.6.7.
+- Dependencias: `web-tree-sitter` 0.27.3, `zod` 4.6.7 y `fflate` 0.8.4 (solo en `generators/export`).
+
+## `analyzeProject`
+`analyze.ts` lleva una entrada ya abierta (`openInput`) hasta un `StoredProject`. Los requisitos están en `docs/specs/1.6-referencia-y-markdown.md`. Hoy la web no lo usa.
+
+El analizador, `hash` (SHA-256), el reloj, la señal y `onProgress` llegan de fuera. Plazos por defecto: 2 s por archivo, 120 s en total y 60 s para cargar una gramática.
+
+### Pasos
+1. `select(overrides)`, siempre. Cada archivo del inventario queda en `files`.
+2. Archivo a archivo: lee, resume sus bytes y guarda el texto en `sources`. Los manifiestos y la configuración van además al enlazador. Si es código, esconde las claves, carga la gramática si falta, analiza y extrae. `bodyHash` es el resumen de `hashText`.
+3. `linkProject` con todas las rutas del inventario. Los archivos de prueba van sin `endpoints`, `mounts`, `routers` ni `constants`.
+4. Tapa lo que falta, quita diagnósticos repetidos, monta el modelo y mide la cobertura.
+
+`facts` sale entero como `missing` y `entities`, vacío (planeados en la 2.1 y la 2.6).
+
+El progreso tiene las fases `read`, `load`, `parse`, `link` y `generate`. `read` y `parse` se alternan y `done` cuenta archivos.
+
+### Fallos
+| Qué pasa | Resultado |
+|---|---|
+| `select` falla (por ejemplo, sin código compatible) o la lectura responde `stopped` | `failed` con su código |
+| El runtime no carga | `failed`, `runtime-unavailable` |
+| Un archivo rompe el runtime | `crashed` con su ruta. Con el runtime ya muerto o roto al cargar, con `null` |
+| La señal se cancela | `cancelled`, sin proyecto |
+| Lectura, tiempo, gramática o adaptador de un archivo | El archivo queda `failed` con su diagnóstico y se sigue |
+| Se pasa el tiempo total | Lo que falta queda `skipped` (`limit`) y sale `limit-reached`, `params.limit: "total-time"` |
+
+`avoid.files` no se leen. Los archivos de una gramática de `avoid.grammars` se leen y no se analizan. Si `hash` u `onProgress` rechazan o lanzan, el error no se captura: `analyzeProject` rechaza.
+
+### Claves
+- Antes de analizar, `hideSecrets` hace una copia del código con cada carácter de una clave cambiado por una marca (`ꙮ`). Mide lo mismo y no mueve líneas, así que las posiciones valen. Lo que se recorte de ella ya va tapado.
+- El adaptador solo ve esa copia. Después, `maskHidden` cambia las marcas por `***` y `redactSecrets` vuelve a mirar los textos.
+- Se tapan símbolos, comentarios, módulos, destinos externos, rutas de endpoints, diagnósticos, nombre y origen del proyecto. Por archivo con algo tapado sale `secret-redacted` con `params.count`.
+- No se tapan `sources`, las rutas de archivos ni los identificadores (`id`, `moduleId` y `parentId`).
+
+## Referencia
+`buildReference(model)` (`generators/reference/build.ts`) devuelve datos, sin texto en español ni Markdown.
+- Módulos ordenados por ruta, con su comentario, qué importan, quién los importa, sus endpoints y sus símbolos en árbol.
+- En el árbol, los exportados van primero y las sobrecargas juntas (`declarations`).
+- De cada símbolo: `inherits`, `inheritedBy`, `calls` y `calledBy`. Las llamadas separan las `exact` de las `possible`.
+- Si el comentario de un archivo no tiene resumen ni descripción, usa el texto de `@fileoverview`, `@file`, `@overview` o `@packageDocumentation`.
+
+## Markdown
+`exportProject(project, options)` devuelve `{ ok: true, fileName, mimeType, bytes }` con un `.zip`. Otro formato que no sea `markdown` da `unsupported-format`. Hoy la web no lo usa.
+
+| Archivo de `generators/export` | Qué hace |
+|---|---|
+| `export.ts` | Une el resto y crea el zip con `fflate`, con fecha fija: mismo proyecto, mismos bytes. |
+| `module-page.ts` | La página de cada módulo. |
+| `overview-pages.ts` | Índice, endpoints y cobertura. |
+| `names.ts` | Nombres de página válidos en los tres sistemas (rutas de 180 caracteres como mucho) y anclas como las de GitHub. |
+| `links.ts` | Enlaces relativos entre páginas. |
+| `markdown.ts` | Escapa el texto del código y solo reconstruye código, listas, negrita y enlaces seguros. |
+
+- El zip lleva `indice.md` y `cobertura.md` siempre, `modulos/<ruta>.md` y `endpoints.md` (si hay) con `include.reference`, y `README.md` si se le da uno. Ese README va tal cual, sin escapar.
+- Un miembro privado no tiene sección.
+- Con origen GitHub, la línea de cada símbolo lleva enlace.
 
 ## Modelo
 Los tipos y sus requisitos están en `docs/specs/1.1-modelo-y-contratos.md` y en el código de `packages/engine/src/model`.
@@ -47,7 +108,7 @@ Los tipos y sus requisitos están en `docs/specs/1.1-modelo-y-contratos.md` y en
 | `references.ts` | Comprobaciones entre datos que el esquema no ve. |
 | `stored-project.ts` | `readStoredProject`. |
 
-Son contratos. El adaptador saca la parte de cada archivo (`FileExtraction`) y el enlazador las une (`LinkResult`), pero todavía nada construye un `ProjectModel` completo (`analyzeProject`, planeado en la 1.6).
+Son contratos. El adaptador saca la parte de cada archivo (`FileExtraction`), el enlazador las une (`LinkResult`) y `analyzeProject` monta el `ProjectModel`.
 
 ### Identificadores
 - Módulo: `m:ruta`. Símbolo: `s:ruta#nombreCualificado~n`.
@@ -249,20 +310,20 @@ Después, el proyecto entero, en `linking/routes.ts`. No conoce ningún marco: u
 Topes principales: 1.000 endpoints y 1.000 montajes por archivo, 50.000 combinaciones por archivo, 20.000 endpoints por proyecto, 100 prefijos por enrutador, nombres de 500 caracteres y rutas de 1.000 con prefijos. Al faltar rutas sale `limit-reached`, `params.limit: "endpoints"`.
 
 ## Cobertura
-`measureCoverage` (`analysis/coverage.ts`) recibe `files`, `modules`, `symbols`, `relations` y `endpoints` de un modelo y devuelve un `CoverageReport`. Todavía nadie lo llama fuera de las pruebas.
+`measureCoverage` (`analysis/coverage.ts`) recibe `files`, `modules`, `symbols`, `relations` y `endpoints` de un modelo y devuelve un `CoverageReport`. Lo llama `analyzeProject`.
 - Cuentan los símbolos exportados y los que atienden un endpoint. No cuentan los de archivos de prueba, miembros de enum, propiedades, campos, constructores, `namespace` ni lo marcado `@internal`, `@hidden`, `@ignore` o `@private` (ni lo que cuelga de ello).
 - Las sobrecargas son una sola cosa. Está documentado lo que tiene resumen, descripción o `@inheritDoc`.
 - `importance`: 3 si se exporta, 3 si atiende un endpoint, 0,5 por llamada (hasta 10) y 0,1 por punto de complejidad (hasta 20).
 - `missing` va de más a menos importancia, con sus motivos. `byModule` cuenta por módulo.
 
 ## Secretos
-`src/security` cambia claves por `***` y conserva el resto. Todavía no se aplica a ningún modelo (planeado en la 1.6).
+`src/security` cambia claves por `***` y conserva el resto. Lo aplica `analyzeProject` (ver «Claves»).
 
 | Archivo | Qué hace |
 |---|---|
-| `redact.ts` | `redactSecrets(text)`: devuelve `text` y `count`. Junta lo hallado y repite, como mucho 4 pasadas. |
+| `redact.ts` | `redactSecrets(text)`: devuelve `text` y `count`. Junta lo hallado y repite, como mucho 4 pasadas. `hideSecrets` y `maskHidden`, para el código que se analiza. |
 | `formats.ts` | Claves reconocibles por su forma, y contraseñas en URL y cadenas de conexión. |
-| `pem.ts` | Claves privadas PEM. |
+| `pem.ts` | Claves privadas PEM. En un archivo entero, una sin cerrar se tapa hasta la primera línea que no lo parece. |
 | `assignments.ts` | Texto fijo asignado a un nombre de contraseña, secreto, token o clave de API. |
 | `finding.ts` | Lo común: la marca `***` y los valores de relleno. |
 | `symbols.ts` | `redactSymbol` y `redactDoc`. No modifican lo que reciben. |
@@ -323,7 +384,7 @@ En `limits.ts` (1 MB son 1.048.576 bytes):
 `ignore` convierte las reglas en expresiones regulares, y una línea hostil (`**/a/` repetido) lo cuelga. El comparador propio no usa expresiones regulares ni vuelta atrás: avanza a la vez todos los estados del patrón. Las pruebas lo comparan con `git check-ignore`.
 
 ### `DecompressionStream`, sin `fflate`
-Con 1 MB de bloques deflate vacíos, `fflate` tardaba 24 s; como no producen nada, ningún tope de tamaño lo corta. El descompresor de la plataforma ya viene en Node y en los navegadores admitidos. Se le dan trozos de 512 bytes y la salida se corta al pasar del tope. No se leen más de 1 MB y 64 KB comprimidos por archivo. `fflate` sigue en `PLAN.md` para crear zips al exportar.
+Con 1 MB de bloques deflate vacíos, `fflate` tardaba 24 s; como no producen nada, ningún tope de tamaño lo corta. El descompresor de la plataforma ya viene en Node y en los navegadores admitidos. Se le dan trozos de 512 bytes y la salida se corta al pasar del tope. No se leen más de 1 MB y 64 KB comprimidos por archivo. `fflate` solo se usa para crear el zip al exportar.
 
 ## Análisis
 Ocurre en `packages/engine/src/parsing`. Usa `web-tree-sitter` y no ejecuta el código analizado.
@@ -530,12 +591,13 @@ El motor no debe importar React, Next ni módulos de Node, ni usar red ni DOM. H
 | `model` | `zod` |
 | `parsing` | `model`, `web-tree-sitter` |
 | `input`, `analysis`, `security`, `generators` | `model` |
+| `generators/export` | `model`, `generators`, `fflate` |
 | `adapters` | `model`, `parsing` |
 | `linking` | `model` y `adapters/types` |
 | `explain` | `model`, `security`, `zod` |
 | `protocol.ts` | `model` |
 
-`index.ts` y `analyze.ts` no tienen restricción, porque unen piezas. Una carpeta o archivo que no esté en la tabla falla. Un `import()` con nombre calculado también. De estas carpetas, hoy existen `model`, `input`, `parsing`, `adapters`, `linking`, `analysis` y `security`; `analyze.ts` no existe todavía.
+`index.ts` y `analyze.ts` no tienen restricción, porque unen piezas. Una carpeta o archivo que no esté en la tabla falla. Un `import()` con nombre calculado también. De estas carpetas, hoy existen `model`, `input`, `parsing`, `adapters`, `linking`, `analysis`, `security` y `generators`.
 
 ### Límites aceptados del detector
 No es un analizador sintáctico. Los detalles están en la cabecera de `test/architecture.ts`.
@@ -550,7 +612,7 @@ En `pnpm-workspace.yaml`:
 - `strictDepBuilds`, `dangerouslyAllowAllBuilds: false` y `allowBuilds` con las cuatro gramáticas en `false`: ningún script de instalación ni compilación. Las gramáticas traen `node-gyp-build` para un enlace nativo que no se usa; solo se leen sus `.wasm`.
 - `autoInstallPeers: false` y `saveExact: true`: versiones exactas, sin peers automáticos.
 
-Dependencias del motor: `web-tree-sitter` 0.27.3 y `zod` 4.6.7. Dependencias de desarrollo del motor: `fast-check` 5.0.1, `typescript` 7.1.2, `vitest` 5.1.2, `vite` 8.4.4, `@types/node` 24.19.5 y las gramáticas `tree-sitter-typescript` 0.23.2, `tree-sitter-javascript` 0.25.0, `tree-sitter-python` 0.25.0 y `tree-sitter-c-sharp` 0.25.0. Biome 2.6.11 va en la raíz.
+Dependencias del motor: `web-tree-sitter` 0.27.3, `zod` 4.6.7 y `fflate` 0.8.4. Dependencias de desarrollo del motor: `fast-check` 5.0.1, `typescript` 7.1.2, `vitest` 5.1.2, `vite` 8.4.4, `@types/node` 24.19.5 y las gramáticas `tree-sitter-typescript` 0.23.2, `tree-sitter-javascript` 0.25.0, `tree-sitter-python` 0.25.0 y `tree-sitter-c-sharp` 0.25.0. Biome 2.6.11 va en la raíz.
 
 La web añade, para pruebas, `@testing-library/dom` 10.4.2, `@testing-library/react` 16.3.3, `@testing-library/user-event` 14.6.15, `happy-dom` 21.0.4 y `fast-check` 5.0.1. También `@axe-core/playwright` 4.14.1, `@playwright/test` y `playwright-core` 1.66.1, `@types/react` 19.3.4 y `@types/react-dom` 19.3.0. `@types/react`, `@types/react-dom` y `playwright-core` están fuera del `PLAN.md` 3.1 original, anotados después y pendientes del visto bueno de Unai.
 

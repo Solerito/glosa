@@ -1,0 +1,131 @@
+// El índice, los endpoints y la cobertura.
+import type { ProjectModel } from "../../model/project";
+import type { Reference, ReferenceModule } from "../reference/build";
+import { CERTAINTY, REASONS, TEXTS } from "../texts";
+import { href, linked, type Targets } from "./links";
+import { codeSpan, flat, inline } from "./markdown";
+import { table } from "./module-page";
+
+/** De la descripción de un módulo en el índice. */
+const MAX_SUMMARY = 200;
+
+const page = (parts: string[]) => `${parts.join("\n\n")}\n`;
+
+const link = (text: string, from: string, file: string) =>
+  `[${text}](${href(from, { file, anchor: null })})`;
+
+function summaryOf({ doc }: ReferenceModule): string {
+  const text = flat(doc?.summary ?? "");
+  if (text === "") return "";
+  if (text.length <= MAX_SUMMARY) return `: ${inline(text)}`;
+  // Sin dejar media pareja: un emoji no se parte.
+  const last = text.charCodeAt(MAX_SUMMARY - 1);
+  const end = last >= 0xd800 && last <= 0xdbff ? MAX_SUMMARY - 1 : MAX_SUMMARY;
+  return `: ${inline(`${text.slice(0, end)}…`)}`;
+}
+
+export function indexPage(
+  name: string,
+  { modules }: Reference,
+  targets: Targets,
+  files: readonly string[],
+): string {
+  const from = "indice.md";
+  const titles: Record<string, string> = {
+    "README.md": TEXTS.readme,
+    "endpoints.md": TEXTS.endpoints,
+    "cobertura.md": TEXTS.coverage,
+  };
+  const folders = new Map<string, string[]>();
+  for (const module of modules) {
+    const slash = module.path.lastIndexOf("/");
+    const folder = slash < 0 ? "" : module.path.slice(0, slash);
+    const fileName = module.path.slice(slash + 1);
+    const line = `- ${linked(fileName, from, targets.modules.get(module.path))}${summaryOf(module)}`;
+    const lines = folders.get(folder);
+    if (lines) lines.push(line);
+    else folders.set(folder, [line]);
+  }
+  const sections = [...folders]
+    .sort(([a], [b]) => (a < b ? -1 : 1))
+    .flatMap(([folder, lines]) => [
+      `### ${folder === "" ? TEXTS.root : codeSpan(folder)}`,
+      lines.join("\n"),
+    ]);
+  const others = files.map((file) => `- ${link(titles[file] ?? file, from, file)}`);
+  return page([
+    `# ${codeSpan(name) || TEXTS.index}`,
+    others.join("\n"),
+    `## ${TEXTS.modules}`,
+    ...(sections.length > 0 ? sections : [TEXTS.noModules]),
+  ]);
+}
+
+export function endpointsPage(model: ProjectModel, targets: Targets): string {
+  const from = "endpoints.md";
+  const names = new Map(model.symbols.map(({ id, qualifiedName }) => [id, qualifiedName]));
+  const rows = [...model.endpoints]
+    .sort(
+      (a, b) =>
+        (a.path < b.path ? -1 : a.path > b.path ? 1 : 0) ||
+        (a.method < b.method ? -1 : a.method > b.method ? 1 : 0),
+    )
+    .map(({ method, path, handlerId, framework, confidence, at }) => [
+      method,
+      codeSpan(path, true),
+      `${linked(at.path, from, targets.modules.get(at.path), true)}, ${TEXTS.line} ${at.span.startLine}`,
+      handlerId === null
+        ? ""
+        : linked(names.get(handlerId) ?? "", from, targets.symbols.get(handlerId), true),
+      codeSpan(framework, true),
+      CERTAINTY[confidence],
+    ]);
+  const headers = [
+    TEXTS.method,
+    TEXTS.path,
+    TEXTS.file,
+    TEXTS.handler,
+    TEXTS.framework,
+    TEXTS.certainty,
+  ];
+  return page([`# ${TEXTS.endpoints}`, link(TEXTS.index, from, "indice.md"), table(headers, rows)]);
+}
+
+export function coveragePage(model: ProjectModel, targets: Targets): string {
+  const from = "cobertura.md";
+  const { documented, total, byModule, missing } = model.coverage;
+  const paths = new Map(model.modules.map(({ id, path }) => [id, path]));
+  const symbols = new Map(model.symbols.map((symbol) => [symbol.id, symbol]));
+  const parts = [`# ${TEXTS.coverage}`, link(TEXTS.index, from, "indice.md")];
+  if (total === 0) return page([...parts, TEXTS.nothingToCount]);
+
+  const moduleRows = byModule.map(({ moduleId, documented, total }) => {
+    const path = paths.get(moduleId) ?? "";
+    return [linked(path, from, targets.modules.get(path), true), `${documented} / ${total}`];
+  });
+  parts.push(
+    TEXTS.summary(documented, total),
+    `## ${TEXTS.byModule}`,
+    table([TEXTS.module, TEXTS.documented], moduleRows),
+  );
+  const missingRows = missing.flatMap(({ symbolId, reasons }) => {
+    const symbol = symbols.get(symbolId);
+    if (!symbol) return [];
+    const path = paths.get(symbol.moduleId) ?? "";
+    return [
+      [
+        linked(symbol.qualifiedName, from, targets.symbols.get(symbolId), true),
+        codeSpan(path, true),
+        String(symbol.span.startLine),
+        reasons.map((reason) => REASONS[reason]).join(", "),
+      ],
+    ];
+  });
+  if (missingRows.length > 0) {
+    parts.push(
+      `## ${TEXTS.missing}`,
+      table([TEXTS.symbol, TEXTS.file, TEXTS.lineHeader, TEXTS.reasons], missingRows),
+    );
+  }
+  return page(parts);
+}

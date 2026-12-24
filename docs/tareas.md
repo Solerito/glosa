@@ -2,7 +2,7 @@
 
 El detalle de cada tarea (archivos, dependencias, criterios y verificación) está en la sección 10 de `PLAN.md`.
 
-**Siguiente: 1.6**, que empieza por escribir su especificación. Desde la 1.1, primero la especificación aprobada por Unai.
+**Siguiente: 1.8**, que empieza por escribir su especificación. Desde la 1.1, primero la especificación aprobada por Unai.
 
 Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `implementador-web`.
 
@@ -21,7 +21,7 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
 - **1.3** Adaptador TypeScript: símbolos (M). Depende de: 1.1. Estado: `hecha`
 - **1.4** Enlazador y relaciones (M). Depende de: 1.3. Estado: `hecha`
 - **1.5** Endpoints, cobertura y secretos (M). Depende de: 1.4. Estado: `hecha`
-- **1.6** Referencia y Markdown (M). Depende de: 1.5. Estado: `pendiente`
+- **1.6** Referencia y Markdown (M). Depende de: 1.5. Estado: `hecha`
 - **1.7** Sistema visual (W). Depende de: 0.3. Estado: `hecha`
 - **1.8** Subir, revisar y analizar (W). Depende de: 1.6 y 1.7. Estado: `pendiente`
 - **1.9** Repositorios de GitHub (W). Depende de: 1.8. Estado: `pendiente`
@@ -170,7 +170,7 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
   - Resuelto en la 1.2: las rutas inseguras no entran en el inventario y van en un diagnóstico `unsafe-path` con `at: null` y la ruta en `params.path`. Afecta también a nombres legales en Linux y macOS, como `a\b.ts` o `C:x`.
   - Resuelto en la 1.3: `createSymbolIds` numera la `n` de `symbolId`. Un `@throws` sin tipo va como `""`.
   - 1.4: el enlazador rellena `handlerId` desde `ExtractedEndpoint.handler`.
-  - 1.6: probar que lo que produce `analyzeProject` pasa por `readStoredProject`, que es más estricto que los tipos. `adapters` y `generators` no pueden importar `security`: las funciones se pasan desde `analyze.ts`.
+  - Resuelto en la 1.6: probar que lo que produce `analyzeProject` pasa por `readStoredProject`, que es más estricto que los tipos. `adapters` y `generators` no pueden importar `security`: las funciones se pasan desde `analyze.ts`.
   - 1.8: la web adopta `packages/engine/src/protocol.ts`.
   - 1.8: `analyze` no lleva presupuesto de tiempo, así que cada reinicio vuelve a tener 120 s. Decidir si importa.
   - 1.8: probar mensajes y validación en un navegador real. El script del worker ya incluye `zod` (unos 200 kB sin comprimir) y la portada no.
@@ -192,7 +192,7 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
   - Los zips de `Compress-Archive` (PowerShell 5.1), que separan con `\`, se leen bien (R21).
   - La prueba de la bomba falló en la CI y no en Windows: Node encola 64 KB comprimidos en Linux y 16 en Windows. La salida se cortaba igual en los dos; se corrigió la prueba.
 - Pendiente:
-  - 1.6: `analyzeProject` llama siempre a `select()`, aunque sea con `[]`, porque de ahí salen `too-many-files` y `no-supported-files`.
+  - Resuelto en la 1.6: `analyzeProject` llama siempre a `select()`, aunque sea con `[]`, porque de ahí salen `too-many-files` y `no-supported-files`.
   - 1.8: `apps/web/src/worker/files.ts` se sustituye por `omittedFolderReason`.
   - 1.8: los E2E leen un zip en los dos navegadores (hay dos en `fixtures/`).
   - 1.8: textos de `limit-reached` según `params.limit` (`gitignore` o `included-files`).
@@ -224,8 +224,8 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
   - Las firmas de una función con `satisfies` o `as` no enseñan ese tipo.
 - Pendiente:
   - 1.4: rellenar `imports`, `references`, `complexity` y `throws`. `export =` y `module.exports = x` salen como `default`. Un `require` reexportado ya trae `from`.
-  - Resuelto en la 1.5: funciones para tapar secretos en firmas, decoradores, `valueType` y valores por defecto. Aplicarlas es de la 1.6.
-  - 1.6: `@fileoverview Texto` deja vacío el resumen del módulo y el texto queda en `tags`; decidir qué se enseña.
+  - Resuelto en la 1.5: funciones para tapar secretos en firmas, decoradores, `valueType` y valores por defecto. Aplicadas en la 1.6.
+  - Resuelto en la 1.6: `@fileoverview Texto` deja vacío el resumen del módulo y el texto queda en `tags`; la referencia lo usa como descripción.
   - 1.8: `limit-reached` con `params.limit` `symbols` y `depth` necesita texto.
 
 ### 1.4 Enlazador y relaciones (2026-12-23)
@@ -249,7 +249,7 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
 - Pendiente:
   - Resuelto en la 1.5: el enlazador no sabe si el nombre de un `handler`, un `router` o un `child` es de una variable local; el adaptador tiene que preguntárselo a sus ámbitos (`ScopeLog`) antes de entregarlo.
   - Resuelto en la 1.5: poner tope a los endpoints por archivo. `handlerId` solo se rellena si es `exact`. Aplicar los montajes.
-  - 1.6: `analyzeProject` pasa a `linkProject` todas las rutas del inventario, también las saltadas, y el texto de manifiestos y configuración.
+  - Resuelto en la 1.6: `analyzeProject` pasa a `linkProject` todas las rutas del inventario, también las saltadas, y el texto de manifiestos y configuración.
   - 1.8: `limit-reached` con `params.limit` `references`, `relations`, `unresolved-imports`, `link-steps` y `call-targets` necesita texto. También `unresolved-import`.
   - 1.10: las llamadas `inferred` y `ambiguous` son las «posibles».
   - 3.2 y 3.4: el enlazador no cubre lo propio de Python y C#, así que el criterio de `PLAN.md` «no toca nada fuera de su adaptador» no se podrá cumplir tal cual. Decidirlo con Unai al especificar la 3.2. Falta:
@@ -293,7 +293,7 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
 - Rama: `tarea/1.5-endpoints-cobertura-y-secretos`.
 - Especificación: `docs/specs/1.5-endpoints-cobertura-y-secretos.md`, pendiente de que Unai la revise. Autorizó programar sin aprobarla.
 - Hecho: endpoints de Express, Fastify, NestJS y Next (`adapters/typescript/endpoints` y `linking/routes.ts`), `measureCoverage`, `redactSecrets`, `redactSymbol` y `redactDoc`, y `fixtures/projects/ts-api`. Detalle en `docs/arquitectura.md`.
-- Comprobado: 1.965 pruebas en el motor (antes 1.625) y 142 en web. `pnpm verify` en verde en Windows (sus cinco pasos, con Playwright a 2 workers), con 283 E2E pasados y 14 saltados. CI de GitHub: pendiente.
+- Comprobado: 1.965 pruebas en el motor (antes 1.625) y 142 en web. `pnpm verify` en verde en Windows (sus cinco pasos, con Playwright a 2 workers), con 283 E2E pasados y 14 saltados. CI de GitHub en verde en el pull request 12.
 - Medida a mano, sin sobrar ni faltar endpoints: Navaja 0 (su API es FastAPI), StepScope 0 y finance-web 6.
 - Hallazgos corregidos, en una ronda:
   - Grave: un `.env` con BOM o con signos en el valor no se tapaba.
@@ -305,10 +305,29 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
   - Medio: el enlazador no podía montar algo sin import.
 - Límites conocidos: los del final de la especificación.
 - Pendiente:
-  - 1.6: pasar al enlazador los archivos de prueba sin endpoints, montajes, enrutadores ni constantes.
-  - 1.6: aplicar `redactSymbol` y `redactDoc`, y tapar también rutas y diagnósticos.
-  - 1.6: el aviso `limit-reached` `endpoints` sale del archivo y del enlazador; no duplicarlo.
+  - Resuelto en la 1.6: pasar al enlazador los archivos de prueba sin endpoints, montajes, enrutadores ni constantes.
+  - Resuelto en la 1.6: aplicar `redactSymbol` y `redactDoc`, y tapar también rutas y diagnósticos.
+  - Resuelto en la 1.6: el aviso `limit-reached` `endpoints` sale del archivo y del enlazador; no duplicarlo.
   - 1.8: `limit-reached` con `params.limit` `endpoints` necesita texto.
   - 3.2: el prefijo de `register_blueprint` de Flask sustituye al del `Blueprint`, y `RawMount` no sabe decirlo.
   - 3.4: los montajes de C# no llevan prefijo hasta que el enlazador busque nombres sin import.
   - 4.1: decidir si se tapan `docker run -e`, las cabeceras de `curl`, `?api_key=` y `Authorization: Basic`.
+
+### 1.6 Referencia y Markdown (2026-12-24)
+- Rama: `tarea/1.6-referencia-y-markdown`.
+- Especificación: `docs/specs/1.6-referencia-y-markdown.md`, pendiente de que Unai la revise. Autorizó programar sin aprobarla.
+- Hecho: `analyzeProject`, `buildReference` y `exportProject` (Markdown en un `.zip`), y las claves escondidas antes de analizar. Añadida `fflate` 0.8.4, solo en `generators/export`. Detalle en `docs/arquitectura.md`.
+- Comprobado: 2.055 pruebas en el motor (antes 1.965) y 142 en web. `pnpm verify` en verde en Windows (sus cinco pasos, con Playwright a 2 workers), con 283 E2E pasados y 14 saltados. CI de GitHub: pendiente.
+- Medida en Node, en el portátil: con 1.000 archivos generados y 8 MB, 3,5 s analizar y 0,9 s exportar. StepScope, 0,5 s en total. Este repositorio, 0,8 s, con 267 páginas y 5.375 enlaces, ninguno roto.
+- Hallazgos corregidos, en una ronda:
+  - Grave: los textos se recortaban antes de taparse, y una clave a caballo del corte salía casi entera.
+  - Medio: no se tapaba el cuerpo de una PEM en un comentario.
+  - Medio: fallaban los enlaces a una función `$`.
+- Límite conocido: el del final de la especificación.
+- Sin comprobar: el Markdown pintado en GitHub o VS Code, el rendimiento en el navegador y extraer el zip a mano.
+- Pendiente:
+  - 1.8: si `hash` u `onProgress` rechazan, `analyzeProject` rechaza; hay que capturarlo.
+  - 1.8: `limit-reached` con `params.limit` `total-time` necesita texto, y `secret-redacted` también.
+  - 1.10: `buildReference` da los datos de la pantalla.
+  - 1.12: `fflate` entra en el paquete de la web por el índice del motor; vigilar que no llegue a la portada.
+  - 2.1 y 2.6: rellenar `facts` y `entities`, hoy vacíos.
