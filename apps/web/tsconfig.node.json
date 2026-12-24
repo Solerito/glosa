@@ -4,7 +4,8 @@
     "lib": ["es2024", "dom", "dom.iterable"],
     "types": ["node"],
     "skipLibCheck": true,
-    "allowImportingTsExtensions": true
+    "allowImportingTsExtensions": true,
+    "jsx": "react-jsx"
   },
   "include": ["bench", "e2e", "test", "next.config.ts", "playwright.config.ts", "vitest.config.ts"]
 }

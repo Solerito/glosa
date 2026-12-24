@@ -2,7 +2,7 @@
 
 El detalle de cada tarea (archivos, dependencias, criterios y verificación) está en la sección 10 de `PLAN.md`.
 
-**Siguiente: 1.7**, que ya tiene maqueta y especificación aprobadas; después, la 1.5. Desde la 1.1, primero la especificación aprobada por Unai.
+**Siguiente: 1.5**, que empieza por escribir su especificación. Desde la 1.1, primero la especificación aprobada por Unai.
 
 Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `implementador-web`.
 
@@ -22,7 +22,7 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
 - **1.4** Enlazador y relaciones (M). Depende de: 1.3. Estado: `hecha`
 - **1.5** Endpoints, cobertura y secretos (M). Depende de: 1.4. Estado: `pendiente`
 - **1.6** Referencia y Markdown (M). Depende de: 1.5. Estado: `pendiente`
-- **1.7** Sistema visual (W). Depende de: 0.3. Estado: `pendiente`
+- **1.7** Sistema visual (W). Depende de: 0.3. Estado: `hecha`
 - **1.8** Subir, revisar y analizar (W). Depende de: 1.6 y 1.7. Estado: `pendiente`
 - **1.9** Repositorios de GitHub (W). Depende de: 1.8. Estado: `pendiente`
 - **1.10** Referencia y ficha de función (W). Depende de: 1.8. Estado: `pendiente`
@@ -108,7 +108,7 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
 - Después de fusionar: los pull requests 2 (`@types/node` 26 en el motor) y 3 (`@types/node` 24 en la web) se fusionaron seguidos y Git mezcló mal `pnpm-lock.yaml`. La CI de `main` falló con `ERR_PNPM_LOCKFILE_MISSING_DEPENDENCY`. Se arregla volviendo a la 24 en el motor.
 - Para las tareas siguientes (no hecho):
   - `next dev` muestra violaciones de `style-src` por los estilos que Next inyecta en desarrollo. La página funciona y en producción no ocurre.
-  - 1.7: favicon (hoy `/favicon.ico` renderiza el 404 completo) y `global-error.tsx` en español. Un 500 real podría seguir enseñando la página interna de Next en inglés; no se ha encontrado forma de provocarlo desde fuera.
+  - Resuelto en la 1.7: favicon (`/favicon.ico` ya no renderiza el 404 completo) y `global-error.tsx` en español. Un 500 real no se ha podido provocar desde fuera.
   - 1.12: comprobar la CSP en Vercel; la barra de las vistas previas quedará bloqueada por ella.
 
 ### 0.4 Gramáticas en Node (2026-12-23)
@@ -154,7 +154,7 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
 - Pendiente:
   - 1.8: el protocolo definitivo (`packages/engine/src/protocol.ts`, definido en la 1.1) sustituye a `apps/web/src/worker/protocol.ts`.
   - Resuelto en la 1.2 (motor): carpetas ignoradas; `bin`, `out` y `build` solo se saltan si la raíz no tiene `.gitignore`. `apps/web/src/worker/files.ts` sigue igual hasta la 1.8.
-  - 1.7 o 1.8: `translate="no"` en rutas y código, para que el traductor del navegador no los envíe fuera; `tabular-nums` en cifras; estado `hover` en los botones.
+  - Resuelto en la 1.7: `translate="no"` en rutas y código, para que el traductor del navegador no los envíe fuera; `tabular-nums` en cifras; estado `hover` en los botones.
   - 1.8: probar lecturas en paralelo, por la lentitud de la primera lectura.
   - 1.8, al borrar `/laboratorio`: borrar `es.lab`; llevar a la pantalla definitiva las pruebas de `e2e/lab.spec.ts` sobre CSP del worker, peticiones externas y archivos hostiles; decidir qué pasa con `bench/`, que depende de esa página.
   - Sin tarea: `PLAN.md` 4.5 pide vigilar en CI los 200 kB de JavaScript inicial y todavía no se hace. Propuesta: 1.12.
@@ -257,3 +257,34 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
     - `from x import *` y `using` como origen de nombres sueltos.
     - `static` accesible desde `self` o sin receptor.
     - Que un método buscado por nombre no salte de un lenguaje a otro.
+
+### 1.7 Sistema visual (2026-12-24)
+- Rama: `tarea/1.7-sistema-visual`.
+- Especificación: `docs/specs/1.7-sistema-visual.md`, aprobada por Unai el 2026-12-23. R9 se aclaró el 2026-12-24, con su visto bueno.
+- Hecho: tokens y tema en `globals.css`, fuentes propias en `apps/web/src/fonts`, piezas en `apps/web/src/components` (con el código anotado), favicon, página de error general y la página provisional `/muestras`. La portada, el 404 y `/laboratorio` usan las piezas. Detalle en `docs/arquitectura.md`.
+- Comprobado: 142 pruebas en web (antes 61) y 1.625 en el motor; E2E 283 pasados y 14 saltados. Las dos fuentes pesan 112 kB. `pnpm verify` en verde en Windows. CI de GitHub: pendiente.
+- Capturas: Unai vio `/muestras` y las aprobó el 2026-12-24.
+- Hallazgos corregidos, en una ronda:
+  - Grave: en móvil, seguir un enlace del índice devolvía la página arriba.
+  - Grave: con notas anidadas, cada una quedaba a cientos de píxeles de su llave.
+  - Medio: enlaces sueltos de 24 px.
+  - Medio: `AnnotatedCode` repintaba todo el código con cada cambio.
+  - Medio: «Saltar al contenido» cambiaba el fragmento, que guardará el estado.
+- Decisiones (baratas de deshacer):
+  - Ninguna nota elegida al entrar.
+  - Portada sin cabecera.
+  - Enlaces del índice de 44 px, más separados que en la maqueta.
+  - Dependencia `fast-check` también en la web, solo para pruebas.
+- Límites conocidos:
+  - En escritorio, antes de hidratar y sin JavaScript, las notas salen bajo sus líneas; después pasan al margen.
+  - Con muchas notas apiladas, las líneas de unión cruzan alguna llave.
+  - Con notas anidadas, el orden que se ve no es el del tabulador (R9).
+- Sin comprobar: Firefox, lector de pantalla real, móvil real y alto contraste real de Windows. `global-error.tsx` no está en las pruebas automáticas; el `probador` lo provocó a mano en una copia y salió bien.
+- Vigilar: «never repeats a nonce…» (`server.spec.ts`) falló una vez con `ECONNREFUSED` (abre 300 conexiones a la vez) y pasó al repetirla.
+- Pendiente:
+  - 1.8: `Progress` y el resto de piezas ya están. El nombre de archivo del progreso va en `<span translate="no">`.
+  - 1.8: `/muestras` usa textos de `es.lab`; al borrar `es.lab`, hay que moverlos.
+  - 1.10: borrar `/muestras`.
+  - 1.10: montar 10.000 líneas tarda 1,6 s en el portátil (medido antes de corregir el repintado, que no cambia el montaje). Decidir si se trocea o se virtualiza.
+  - 1.10: a 900 px con índice, el código enseña unos 34 caracteres.
+  - 4.3: `CodeNote` admite un rango y una afirmación de `PLAN.md` 6.4, hasta cuatro. Decidirlo antes.

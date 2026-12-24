@@ -1,4 +1,6 @@
 * text=auto eol=lf
 *.wasm binary
+*.woff2 binary
+*.ico binary
 # Los proyectos de prueba se guardan byte a byte: CRLF y codificaciones raras incluidas.
 fixtures/** -text

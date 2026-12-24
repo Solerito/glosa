@@ -79,7 +79,6 @@ const oddRequests: [method: string, path: string, headers?: Record<string, strin
   ["GET", "/500"],
   ["GET", "/404"],
   ["GET", "/index"],
-  ["GET", "/favicon.ico"],
   ["GET", "/%E0%A4%A"],
   ["GET", "/%"],
   ["GET", `/${"a".repeat(8000)}`],
@@ -107,6 +106,14 @@ test("every odd request that returns HTML can run under its own policy", async (
   }
 
   expect(failures).toEqual([]);
+});
+
+test("serves a real favicon instead of the whole 404 page", async ({ baseURL }) => {
+  const reply = await send(Number(new URL(baseURL ?? "").port), "/favicon.ico");
+
+  expect(reply.status).toBe(200);
+  expect(reply.headers["content-type"]).toContain("image/");
+  expect(reply.body).not.toContain("<html");
 });
 
 // Next prerenderiza `_global-error` sin nonce, en inglés y cacheable un año.
