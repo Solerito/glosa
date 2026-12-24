@@ -2,7 +2,7 @@
 
 El detalle de cada tarea (archivos, dependencias, criterios y verificación) está en la sección 10 de `PLAN.md`.
 
-**Siguiente: 1.9**, que empieza por escribir su especificación. Desde la 1.1, primero la especificación aprobada por Unai.
+**Siguiente: 1.10**, que empieza por escribir su especificación. Desde la 1.1, primero la especificación aprobada por Unai.
 
 Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `implementador-web`.
 
@@ -24,7 +24,7 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
 - **1.6** Referencia y Markdown (M). Depende de: 1.5. Estado: `hecha`
 - **1.7** Sistema visual (W). Depende de: 0.3. Estado: `hecha`
 - **1.8** Subir, revisar y analizar (W). Depende de: 1.6 y 1.7. Estado: `hecha`
-- **1.9** Repositorios de GitHub (W). Depende de: 1.8. Estado: `pendiente`
+- **1.9** Repositorios de GitHub (W). Depende de: 1.8. Estado: `hecha`
 - **1.10** Referencia y ficha de función (W). Depende de: 1.8. Estado: `pendiente`
 - **1.11** Buscador, cobertura y guardado (W). Depende de: 1.10. Estado: `pendiente`
 - **1.12** Exportar, privacidad y primer despliegue (W). Depende de: 1.9 y 1.11. Estado: `pendiente`
@@ -336,7 +336,7 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
 - Rama: `tarea/1.8-subir-revisar-y-analizar`.
 - Especificación: `docs/specs/1.8-subir-revisar-y-analizar.md`, pendiente de que Unai la revise. Autorizó programar sin aprobarla.
 - Hecho: entrada en `/`, revisión, análisis y resumen en `/proyecto`; la web sobre el protocolo del motor, con lectura adelantada; ejemplo (`fixtures/projects/sample` y `scripts/pack-sample.mjs`); capturas en `docs/capturas/1.8/`. Borrados `/laboratorio` y el protocolo propio del worker. Detalle en `docs/arquitectura.md`.
-- Comprobado: 2064 pruebas en el motor y 146 en web. `pnpm verify` en verde en Windows (sus cinco pasos, con Playwright a 2 workers), con 433 E2E pasados y 35 saltados. Dos E2E de WebKit eran intermitentes: uno destapó que el título cogía el foco tarde (corregido) y el otro era de la prueba. CI de GitHub: pendiente.
+- Comprobado: 2064 pruebas en el motor y 146 en web. `pnpm verify` en verde en Windows (sus cinco pasos, con Playwright a 2 workers), con 433 E2E pasados y 35 saltados. Dos E2E de WebKit eran intermitentes: uno destapó que el título cogía el foco tarde (corregido) y el otro era de la prueba. CI de GitHub en verde en el pull request 14.
 - Medidas en Chromium, en el portátil, en `docs/pruebas/tree-sitter-en-worker.md`: 1.000 archivos en 5 s (17 s sin adelantar lecturas) y 3,6 s en caliente; JavaScript inicial de `/`, 171 kB.
 - Hallazgos corregidos, en una ronda:
   - Grave: el botón Atrás dejaba la portada con la dirección del resumen (Next ignora las entradas creadas con `location.hash`).
@@ -351,3 +351,23 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
   - Cancelar un segundo análisis pierde el resumen anterior.
   - Si se cambia el archivo de `scratch/` del ejemplo, hace falta `git add -f`.
   - 1.10 o 1.11: recibir un resultado grande (600 archivos, 17 MB) ocupa el hilo principal unos 0,7 s.
+
+### 1.9 Repositorios de GitHub (2026-12-24)
+- Rama: `tarea/1.9-repositorios-de-github`.
+- Especificación: `docs/specs/1.9-repositorios-de-github.md`, pendiente de que Unai la revise. Autorizó programar sin aprobarla.
+- Hecho: campo de repositorio y rama en la portada, `POST /api/repo` (con `server/outbound.ts` y un límite por IP), `/api/repo` fuera del proxy, E2E sin salida a la red y capturas en `docs/capturas/1.9/`. Detalle en `docs/arquitectura.md`.
+- Comprobado: 340 pruebas en web (antes 146) y 2.064 en el motor. `pnpm verify` en verde en Windows (sus cinco pasos, con Playwright a 2 workers), con 504 E2E pasados y 57 saltados. CI de GitHub: pendiente.
+- A mano, con el build local, antes y después de las correcciones: `jonschlinkert/is-odd`, 200 y 7 kB en 0,4 s. Antes de ellas, un repositorio que no existe, 404.
+- Hallazgos corregidos, en una ronda, ninguno grave:
+  - Medio: el proxy de Next guardaba hasta 10 MB del cuerpo antes de la ruta.
+  - Medio: se rechazaban direcciones de carpeta válidas.
+  - Medio: los E2E podían salir a la red.
+  - Medio: el error de una descarga se perdía al cambiar de pantalla.
+  - Leves: un cuerpo que no llega, `Retry-After` y la purga de IP.
+- Límites conocidos:
+  - `/api/repo/` (con barra final) da un 308 de Next sin CSP.
+  - Un repositorio renombrado puede dar «GitHub no ha respondido bien» (sin comprobar).
+- Para Unai: `Solerito/glosa` es privado, así que Glosa no puede abrirse a sí misma hasta que sea público.
+- Pendiente:
+  - 1.12: lo de «Por comprobar en Vercel», al final de la especificación.
+  - 1.12: `supportsCancellation` va en un `vercel.json`, que aún no existe.

@@ -12,7 +12,21 @@ interface Watch {
   requests: string[];
 }
 
-export const test = base.extend<{ watch: Watch }>({
+export const test = base.extend<{ watch: Watch; repoGuard: undefined }>({
+  // Toda prueba simula `/api/repo`: si una petición se escapa, no llega al servidor y falla.
+  repoGuard: [
+    async ({ context }, use) => {
+      const unexpected: string[] = [];
+      // Las rutas de la página van antes que esta.
+      await context.route("**/api/repo**", (route) => {
+        unexpected.push(route.request().url());
+        return route.abort();
+      });
+      await use(undefined);
+      expect(unexpected, "peticiones a /api/repo sin simular").toEqual([]);
+    },
+    { auto: true },
+  ],
   watch: async ({ page }, use) => {
     const consoleViolations: string[] = [];
     const requests: string[] = [];

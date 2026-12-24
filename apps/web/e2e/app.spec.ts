@@ -605,7 +605,9 @@ test.describe("without JavaScript", () => {
     // Desactivarlo por el protocolo no hace que el navegador pinte `noscript`: se mira el HTML.
     const html = await (await request.get("/")).text();
     expect(html).toMatch(/<noscript>.*Glosa necesita JavaScript.*<\/noscript>/);
-    await expect(page.getByText("El código se lee y se analiza en tu navegador.")).toBeVisible();
+    await expect(
+      page.getByText("El código se analiza en tu navegador y no se ejecuta."),
+    ).toBeVisible();
   });
 });
 

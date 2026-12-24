@@ -90,6 +90,17 @@ const oddRequests: [method: string, path: string, headers?: Record<string, strin
   ["GET", "/", { "next-action": "abc" }],
   ["GET", "/", { "x-middleware-rewrite": "/_global-error" }],
   ["GET", "/", { "x-matched-path": "/_global-error" }],
+  // Vecinas de la única ruta fuera del proxy, `/api/repo`.
+  ["GET", "/API/repo"],
+  ["POST", "/api/REPO"],
+  ["GET", "/api/%72epo"],
+  ["GET", "/%61pi/repo"],
+  ["GET", "/api/repo.json"],
+  ["GET", "/api/repo/x"],
+  ["GET", "/api/repo%2F"],
+  ["GET", "/api/repo;x"],
+  ["GET", "/api/repository"],
+  ["GET", "/_next/data/x/api/repo"],
 ];
 
 test("every odd request that returns HTML can run under its own policy", async ({ baseURL }) => {
@@ -106,6 +117,17 @@ test("every odd request that returns HTML can run under its own policy", async (
   }
 
   expect(failures).toEqual([]);
+});
+
+test("answers the slashed forms of the repository route without a document", async ({
+  baseURL,
+}) => {
+  const port = Number(new URL(baseURL ?? "").port);
+  for (const path of ["/api/repo/", "//api/repo", "/api//repo"]) {
+    const reply = await send(port, path);
+    expect([reply.status, reply.headers.location], path).toEqual([308, "/api/repo"]);
+    expect(reply.headers["content-type"], path).toBeUndefined();
+  }
 });
 
 test("serves a real favicon instead of the whole 404 page", async ({ baseURL }) => {

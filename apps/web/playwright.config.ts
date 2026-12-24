@@ -6,6 +6,7 @@ const baseURL = `http://localhost:${port}`;
 // `pnpm e2e` da por hecho que el build existe.
 export default defineConfig({
   testDir: "e2e",
+  globalSetup: "./e2e/global-setup.ts",
   fullyParallel: true,
   forbidOnly: Boolean(process.env.CI),
   reporter: process.env.CI ? [["list"], ["github"]] : "list",
@@ -15,8 +16,9 @@ export default defineConfig({
     { name: "webkit", use: { ...devices["Desktop Safari"] } },
     { name: "mobile", use: { ...devices["Pixel 7"], viewport: { width: 360, height: 780 } } },
   ],
+  // Como `pnpm start`, con el GitHub de mentira cargado: el servidor no sale a la red.
   webServer: {
-    command: `pnpm start --port ${port}`,
+    command: `node --require ./e2e/fake-github.cjs node_modules/next/dist/bin/next start --port ${port}`,
     url: baseURL,
     reuseExistingServer: false,
     env: { NEXT_TELEMETRY_DISABLED: "1" },
