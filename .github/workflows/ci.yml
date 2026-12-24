@@ -44,9 +44,20 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm test
 
+  # Un trabajo por proyecto de Playwright: seguidos tardaban 18 minutos.
   build-e2e:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - project: chromium
+            browser: chromium
+          - project: webkit
+            browser: webkit
+          - project: mobile
+            browser: chromium
     env:
       NEXT_TELEMETRY_DISABLED: 1
     steps:
@@ -59,6 +70,6 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @glosa/web exec playwright install --with-deps chromium webkit
+      - run: pnpm --filter @glosa/web exec playwright install --with-deps ${{ matrix.browser }}
       - run: pnpm build
-      - run: pnpm e2e
+      - run: pnpm --filter @glosa/web e2e --project=${{ matrix.project }}
