@@ -225,6 +225,19 @@ async function repoFailure(response: Response, ref: string | null): Promise<Repo
 }
 
 /**
+ * Si el zip trae su registro final. Vercel cierra como completa una descarga que el servidor ha
+ * cortado, así que no basta con que el flujo acabe bien.
+ */
+async function hasZipEnd(zip: Blob): Promise<boolean> {
+  const tail = new DataView(await zip.slice(-(22 + 0xffff)).arrayBuffer());
+  for (let at = tail.byteLength - 22; at >= 0; at -= 1) {
+    if (tail.getUint32(at, true) !== 0x06054b50) continue;
+    if (at + 22 + tail.getUint16(at + 20, true) === tail.byteLength) return true;
+  }
+  return false;
+}
+
+/**
  * Lo único que sale del navegador con el nombre de un proyecto, y va en el cuerpo. `onBytes` recibe
  * lo descargado hasta el momento.
  */
@@ -251,6 +264,13 @@ export async function fromGitHub(
   const chunks: BlobPart[] = [];
   let received = 0;
   const tooLarge = () => new InputError("repo-too-large");
+  // El servidor corta el flujo sin poder decir por qué: se deduce de lo que ha llegado.
+  const cut = () => {
+    if (!navigator.onLine) return offline();
+    if (received > MAX_REPO_BYTES - 2 * 1024 * 1024) return tooLarge();
+    if (Date.now() - started > REPO_TIMEOUT_MS - 2000) return new InputError("repo-timeout");
+    return new InputError("repo-unavailable");
+  };
   try {
     const reader = response.body?.getReader();
     while (reader) {
@@ -265,13 +285,10 @@ export async function fromGitHub(
       onBytes(received);
     }
   } catch (error) {
-    if (error instanceof InputError) throw error;
-    // El servidor corta el flujo sin poder decir por qué: se deduce de lo que ha llegado.
-    if (!navigator.onLine) throw offline();
-    if (received > MAX_REPO_BYTES - 2 * 1024 * 1024) throw tooLarge();
-    if (Date.now() - started > REPO_TIMEOUT_MS - 2000) throw new InputError("repo-timeout");
-    throw new InputError("repo-unavailable");
+    throw error instanceof InputError ? error : cut();
   }
+  const data = new Blob(chunks);
+  if (!(await hasZipEnd(data))) throw cut();
   const origin = { kind: "github" as const, owner, repo, ref: ref ?? "HEAD" };
-  return { kind: "zip", origin, data: new Blob(chunks) };
+  return { kind: "zip", origin, data };
 }

@@ -12,7 +12,7 @@ La web compilada para producción, con la CSP puesta, en la página `/laboratori
 |---|---|---|---|
 | StepScope | 107 | 0,38 | 86 `.ts`, 20 `.tsx`, 1 `.mjs` |
 | Navaja | 179 | 1,57 | 79 `.py`, 64 `.ts`, 35 `.tsx`, 1 `.mts` |
-| Project-PSWDDS | 200 | 0,84 | 200 `.cs` |
+| Un proyecto en C# | 200 | 0,84 | 200 `.cs` |
 | Sintético | 1.000 | 8,37 | 732 `.ts`, 268 `.tsx` |
 
 En estas tablas, 1 MB de tamaño son 1.000.000 de bytes. El conjunto sintético junta archivos `.ts` y `.tsx` reales de los proyectos, hasta unos 8 KB por archivo. Repite contenido.
@@ -57,8 +57,8 @@ El código está en `apps/web/bench/`.
 | StepScope | WebKit | 0,52 s | 0,74 / 0,46 / 0,52 s | 0,28 s |
 | Navaja | Chromium | 0,73 s | 2,30 / 0,73 / 0,71 s | 0,58 s |
 | Navaja | WebKit | 0,88 s | 2,38 / 0,88 / 0,88 s | 0,62 s |
-| Project-PSWDDS | Chromium | 0,59 s | 1,28 / 0,54 / 0,59 s | 0,46 s |
-| Project-PSWDDS | WebKit | 0,90 s | 1,42 / 0,90 / 0,80 s | 0,48 s |
+| Un proyecto en C# | Chromium | 0,59 s | 1,28 / 0,54 / 0,59 s | 0,46 s |
+| Un proyecto en C# | WebKit | 0,90 s | 1,42 / 0,90 / 0,80 s | 0,48 s |
 | Sintético | Chromium | 3,6 s | **13,2** / 2,5 / 3,6 s | 3,0 s |
 | Sintético | WebKit | 3,4 s | **13,1** / 3,4 / 3,4 s | 3,2 s |
 
@@ -75,8 +75,8 @@ Milisegundos. Las medianas de cada fase no suman la mediana del total.
 | StepScope | WebKit | 48 | 95 | 206 | 96 | 47 |
 | Navaja | Chromium | 30 | 92 | 150 | 315 | 122 |
 | Navaja | WebKit | 47 | 105 | 302 | 281 | 105 |
-| Project-PSWDDS | Chromium | 29 | 76 | 137 | 221 | 67 |
-| Project-PSWDDS | WebKit | 44 | 109 | 393 | 221 | 63 |
+| Un proyecto en C# | Chromium | 29 | 76 | 137 | 221 | 67 |
+| Un proyecto en C# | WebKit | 44 | 109 | 393 | 221 | 63 |
 | Sintético | Chromium | 27 | 62 | 877 | 1.726 | 803 |
 | Sintético | WebKit | 33 | 135 | 1.246 | 1.389 | 555 |
 
@@ -86,11 +86,11 @@ Milisegundos. Las medianas de cada fase no suman la mediana del total.
 |---|---|---|---|---|---|
 | StepScope | Chromium | 0 tareas largas | 4 a 18 ms | 21 a 27 ms | 93 MB |
 | Navaja | Chromium | 0 tareas largas | 3 a 7 ms | 23 a 31 ms | 100 MB |
-| Project-PSWDDS | Chromium | 0 tareas largas | 3 ms | 20 a 25 ms | 116 MB |
+| Un proyecto en C# | Chromium | 0 tareas largas | 3 ms | 20 a 25 ms | 116 MB |
 | Sintético | Chromium | 0 tareas largas | 4 a 7 ms | 21 a 35 ms | 109 MB |
 | StepScope | WebKit | hueco máximo 44 ms | 18 a 22 ms | 75 a 94 ms | no se mide |
 | Navaja | WebKit | hueco máximo 36 ms | 22 a 23 ms | 59 a 92 ms | no se mide |
-| Project-PSWDDS | WebKit | hueco máximo 63 ms | 19 a 20 ms | 47 a 76 ms | no se mide |
+| Un proyecto en C# | WebKit | hueco máximo 63 ms | 19 a 20 ms | 47 a 76 ms | no se mide |
 | Sintético | WebKit | hueco máximo 38 ms | 19 a 21 ms | 78 a 94 ms | no se mide |
 
 La memoria es la privada del proceso de la pestaña según el sistema operativo, donde 1 MB son 1.048.576 bytes. La columna es la mediana de los picos; el peor pico fue 132 MB. Antes de analizar ocupaba entre 30 y 34 MB.

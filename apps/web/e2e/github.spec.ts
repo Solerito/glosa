@@ -73,7 +73,7 @@ const failures: [name: string, status: number, body: string, message: string][] 
   ["slow", 504, '{"code":"timeout"}', "más de 55 segundos"],
   ["github down", 502, '{"code":"unavailable"}', "GitHub no ha respondido bien"],
   ["too many", 429, "<html>firewall</html>", "Demasiadas descargas"],
-  ["not a zip", 200, "PK no es un zip", "No se puede leer el zip"],
+  ["not a zip", 200, "PK no es un zip", "GitHub no ha respondido bien"],
 ];
 
 for (const [name, status, body, message] of failures) {
