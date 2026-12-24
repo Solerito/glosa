@@ -1,6 +1,6 @@
 # Arquitectura
 
-Describe lo que hay hoy (tarea 1.4). Lo planeado está en `PLAN.md`.
+Describe lo que hay hoy (tarea 1.7). Lo planeado está en `PLAN.md`.
 
 ## Monorepo
 - Gestor: pnpm 12.30.1. `pnpm-workspace.yaml` declara `packages/*` y `apps/*`; hoy existen `packages/engine` y `apps/web`.
@@ -341,14 +341,15 @@ Para la entrada hay tres zips, cada uno con su `ORIGEN.md`: `fixtures/github/slu
 ## Web
 `apps/web` (`@glosa/web`, privado). Next 16.5.3, React 19.3.1 y Tailwind 4.3.5 (con `@tailwindcss/turbopack`).
 - Depende de `@glosa/engine`.
-- `src/app`: `layout.tsx`, `page.tsx`, `not-found.tsx`, `globals.css` y `laboratorio/` (ver «Laboratorio»).
+- `src/app`: `layout.tsx`, `page.tsx`, `not-found.tsx`, `error.tsx`, `global-error.tsx`, `globals.css`, `fonts.ts`, `favicon.ico`, `laboratorio/` (ver «Laboratorio») y `muestras/` (ver «Interfaz»).
+- `src/components` y `src/fonts`: piezas y fuentes (ver «Interfaz»).
 - `src/worker`: el análisis en un Web Worker (ver «Worker»).
 - `bench/`: banco de medidas del worker. Resultados y uso en `docs/pruebas/tree-sitter-en-worker.md`.
 - `src/texts/es.ts`: textos de la interfaz en español.
 - `src/proxy.ts` y `src/server/csp.ts`: la CSP (ver abajo).
 - `next.config.ts`: cabeceras, imágenes y ajustes de Next.
-- `test`: pruebas de Vitest (`csp.test.ts`, `job.test.ts`, `supervisor.test.ts` y `worker-loop.test.ts`).
-- `e2e`: pruebas de Playwright (`csp.spec.ts`, `page.spec.ts`, `server.spec.ts`, `lab.spec.ts` y `fixtures.ts`). Cubren CSP, accesibilidad con axe, desbordes a 360 y 320 px, la página sin JavaScript y el análisis en el worker.
+- `test`: pruebas de Vitest (`csp.test.ts`, `job.test.ts`, `supervisor.test.ts`, `worker-loop.test.ts`, `colors.test.ts`, `components.test.tsx` y `place-notes.test.ts`).
+- `e2e`: pruebas de Playwright (`csp.spec.ts`, `page.spec.ts`, `server.spec.ts`, `lab.spec.ts`, `samples.spec.ts` y `fixtures.ts`). Cubren CSP, accesibilidad con axe, desbordes a 360 y 320 px, la página sin JavaScript, el análisis en el worker y `/muestras`.
 - Los dos `tsconfig` de la web llevan `skipLibCheck`, por los tipos de `web-tree-sitter`. No afecta a la pureza del motor.
 
 Dos configuraciones de TypeScript, ambas con `types: ["node"]` y `lib` con DOM:
@@ -370,7 +371,39 @@ Playwright (`playwright.config.ts`) tiene tres proyectos: `chromium`, `webkit` y
 - Next prerenderiza un `_global-error` interno sin nonce. El proxy reescribe `/_global-error` a la ruta inexistente `/no-encontrado` y responde nuestro 404. Un `global-error.tsx` propio no lo sustituye.
 - Otros ajustes en `next.config.ts`: `images.unoptimized` (sin optimizador, `/_next/image` responde 404), `poweredByHeader: false`, `agentRules: false`, `experimental.agentUpgrade: false`, y las cabeceras `X-Content-Type-Options: nosniff` y `Referrer-Policy: no-referrer`.
 - En `next dev` aparecen violaciones de `style-src` por los estilos que Next inyecta; en producción no.
-- Pendiente: favicon y `global-error.tsx` en español (1.7); comprobar la CSP en Vercel (1.12).
+- Pendiente: comprobar la CSP en Vercel (1.12).
+
+## Interfaz
+Los requisitos están en `docs/specs/1.7-sistema-visual.md`.
+
+### Color y letra
+- Los únicos colores son los tokens de `globals.css`: `paper`, `leaf`, `ink`, `faded`, `verdigris`, `minium` y `tint`. El `@theme` borra los de Tailwind.
+- El tema es el del sistema, con `prefers-color-scheme`. No hay botón ni script.
+- Literata (texto) y Commit Mono (código) están en `src/fonts`, recortadas y con su licencia. `fonts.ts` las carga con `next/font/local`. Commit Mono no se precarga. El origen y el recorte, en `src/fonts/ORIGEN.md`.
+
+### Piezas (`src/components`)
+| Archivo | Qué hay |
+|---|---|
+| `annotated-code.tsx` | `AnnotatedCode`: código con notas y llaves. |
+| `place-notes.ts` | Cálculo puro: orden, carriles, posición de las notas y trazo de la llave. |
+| `header.tsx` | Cabecera. Por debajo de 900 px, secciones e índice van en un `dialog`. |
+| `index-nav.tsx` | Índice. |
+| `button.tsx`, `text-link.tsx` | Botón (principal y secundario) y enlace. |
+| `notice.tsx`, `empty-state.tsx`, `progress.tsx` | Aviso, estado vacío y progreso. |
+| `error-view.tsx` | Página de error, para `error.tsx` y `global-error.tsx`. No enseña el mensaje del error. |
+
+«Saltar al contenido» mueve el foco a `#contenido` sin cambiar el fragmento de la URL. Sin JavaScript es un enlace normal.
+
+### Código anotado
+- Hay un solo DOM, en orden de lectura: el código se parte detrás de la última línea de cada nota y la nota va ahí. Las que tienen un rango no válido van al final, sin llave.
+- Del servidor llega cada nota bajo sus líneas, con la llave tumbada (`data-layout="flow"`).
+- Desde 900 px de ventana, y si el bloque mide al menos 34 rem, el navegador mide líneas y notas y pasa a `margin`.
+- En el margen las notas van por la altura de la punta de su llave y no se tapan.
+- La colocación va por CSSOM (`element.style`) y atributos de SVG: la CSP no admite `style` en el HTML del servidor.
+- Se vuelve a medir con `ResizeObserver`, al cambiar de ancho y al cargar las fuentes.
+
+### `/muestras`
+Página **provisional** que enseña las piezas y sus estados. Nadie la enlaza y pide no ser indexada. Se borra en la 1.10.
 
 ## Worker
 Está en `apps/web/src/worker`. El análisis corre en un Web Worker y un supervisor lo vigila desde el hilo principal.
@@ -474,7 +507,7 @@ En `pnpm-workspace.yaml`:
 
 Dependencias del motor: `web-tree-sitter` 0.27.3 y `zod` 4.6.7. Dependencias de desarrollo del motor: `fast-check` 5.0.1, `typescript` 7.1.2, `vitest` 5.1.2, `vite` 8.4.4, `@types/node` 24.19.5 y las gramáticas `tree-sitter-typescript` 0.23.2, `tree-sitter-javascript` 0.25.0, `tree-sitter-python` 0.25.0 y `tree-sitter-c-sharp` 0.25.0. Biome 2.6.11 va en la raíz.
 
-La web añade `@axe-core/playwright` 4.14.1, `@playwright/test` y `playwright-core` 1.66.1, `@types/react` 19.3.4 y `@types/react-dom` 19.3.0. `@types/react`, `@types/react-dom` y `playwright-core` están fuera del `PLAN.md` 3.1 original, anotados después y pendientes del visto bueno de Unai.
+La web añade, para pruebas, `@testing-library/dom` 10.4.2, `@testing-library/react` 16.3.3, `@testing-library/user-event` 14.6.15, `happy-dom` 21.0.4 y `fast-check` 5.0.1. También `@axe-core/playwright` 4.14.1, `@playwright/test` y `playwright-core` 1.66.1, `@types/react` 19.3.4 y `@types/react-dom` 19.3.0. `@types/react`, `@types/react-dom` y `playwright-core` están fuera del `PLAN.md` 3.1 original, anotados después y pendientes del visto bueno de Unai.
 
 ## CI
 `.github/workflows/ci.yml`, en pull requests y en push a `main`, con permisos de solo lectura y acciones fijadas por hash. Tres jobs en `ubuntu-latest` con Node 24:

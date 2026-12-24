@@ -1,6 +1,11 @@
 "use client";
 
 import { type ChangeEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Button } from "../../components/button";
+import { EmptyState } from "../../components/empty-state";
+import { Header } from "../../components/header";
+import { Notice } from "../../components/notice";
+import { Progress as ProgressBar } from "../../components/progress";
 import { es } from "../../texts/es";
 import { createBrowserSupervisor } from "../../worker/browser";
 import { grammarFor, type Selection, selectFiles } from "../../worker/files";
@@ -28,10 +33,9 @@ interface Result {
   responsiveness: Responsiveness | null;
 }
 
-const button =
-  "rounded border border-ink px-4 py-2 font-semibold disabled:border-faded disabled:text-faded";
+// El botón del propio selector de archivos, con el aspecto del secundario.
 const input =
-  "block w-full text-faded file:mr-3 file:rounded file:border file:border-ink file:bg-leaf file:px-3 file:py-2 file:text-ink";
+  "block min-h-11 w-full text-faded file:mr-3 file:min-h-11 file:rounded file:border file:border-ink file:bg-transparent file:px-4 file:font-serif file:text-ink hover:file:bg-tint disabled:file:border-dashed disabled:file:border-faded disabled:file:text-faded";
 
 const seconds = (ms: number) =>
   `${(ms / 1000).toLocaleString("es", { maximumFractionDigits: 2 })} s`;
@@ -153,88 +157,86 @@ export function Lab() {
   }
 
   return (
-    <main className="mx-auto max-w-3xl space-y-6 px-5 py-10">
-      <h1 className="font-serif text-3xl">{texts.title}</h1>
-      <p className="leading-relaxed text-faded">{texts.lead}</p>
+    <>
+      <Header homeHref="/" />
+      <main className="mx-auto max-w-3xl space-y-6 px-4 py-6">
+        <h1 className="font-medium text-[2rem] leading-10">{texts.title}</h1>
+        <p className="text-faded">{texts.lead}</p>
 
-      <div className="space-y-4">
-        <label className="block space-y-1">
-          <span className="font-semibold">{texts.chooseFolder}</span>
-          <input
-            type="file"
-            className={input}
-            data-testid="folder"
-            webkitdirectory=""
-            disabled={running}
-            onChange={choose}
-          />
-        </label>
-        <label className="block space-y-1">
-          <span className="font-semibold">{texts.chooseFiles}</span>
-          <input
-            type="file"
-            className={input}
-            data-testid="files"
-            multiple
-            disabled={running}
-            onChange={choose}
-          />
-        </label>
-        <div className="flex flex-wrap gap-3">
-          <button
-            ref={analyzeButton}
-            type="button"
-            className={button}
-            disabled={!selection || running}
-            onClick={analyze}
-          >
-            {texts.analyze}
-          </button>
-          <button type="button" className={button} disabled={!running} onClick={cancel}>
-            {texts.cancel}
-          </button>
-        </div>
-      </div>
-
-      <div className="space-y-2">
-        {/* Con el corte y el error dentro, el lector de pantalla los dice junto al estado. */}
-        <div role="status" className="space-y-2">
-          <p className="font-semibold">{status}</p>
-          {result?.report.error && (
-            <p className="text-minium">{texts.fatal[result.report.error]}</p>
-          )}
-          {result?.report.truncated && <p className="text-minium">{texts.truncated}</p>}
-        </div>
-        {selection && selection.ignored > 0 && <p>{texts.ignored(selection.ignored)}</p>}
-        {overLimit && <p className="text-minium">{texts.tooMany(DEFAULT_LIMITS.maxFiles)}</p>}
-        {progress && (
-          <>
-            <progress
-              className="w-full accent-verdigris"
-              aria-label={texts.progressLabel}
-              max={Math.max(1, progress.total)}
-              value={progress.done}
+        <div className="space-y-4">
+          <label className="block space-y-1">
+            <span className="font-semibold">{texts.chooseFolder}</span>
+            <input
+              type="file"
+              className={input}
+              data-testid="folder"
+              webkitdirectory=""
+              disabled={running}
+              onChange={choose}
             />
-            <p className="text-faded">
+          </label>
+          <label className="block space-y-1">
+            <span className="font-semibold">{texts.chooseFiles}</span>
+            <input
+              type="file"
+              className={input}
+              data-testid="files"
+              multiple
+              disabled={running}
+              onChange={choose}
+            />
+          </label>
+          <div className="flex flex-wrap gap-3">
+            <Button
+              ref={analyzeButton}
+              variant="primary"
+              disabled={!selection || running}
+              onClick={analyze}
+            >
+              {texts.analyze}
+            </Button>
+            <Button disabled={!running} onClick={cancel}>
+              {texts.cancel}
+            </Button>
+          </div>
+        </div>
+
+        <div className="space-y-2">
+          {/* Con el corte y el error dentro, el lector de pantalla los dice junto al estado. */}
+          <div role="status" className="space-y-2">
+            <p className="font-semibold">{status}</p>
+            {result?.report.error && (
+              <Notice kind="error">{texts.fatal[result.report.error]}</Notice>
+            )}
+            {result?.report.truncated && <Notice kind="warning">{texts.truncated}</Notice>}
+          </div>
+          {selection && selection.ignored > 0 && <p>{texts.ignored(selection.ignored)}</p>}
+          {overLimit && <Notice kind="warning">{texts.tooMany(DEFAULT_LIMITS.maxFiles)}</Notice>}
+          {progress && (
+            <ProgressBar label={texts.progressLabel} value={progress.done} max={progress.total}>
               {texts.progress(progress.done, progress.total, seconds(progress.elapsedMs))}
-            </p>
-          </>
-        )}
-      </div>
-
-      {cancellation && (
-        <p data-testid="lab-cancel" data-json={JSON.stringify(cancellation)}>
-          {texts.cancelled(
-            cancellation.uiMs === null ? texts.pending : millis(cancellation.uiMs),
-            cancellation.workerReadyMs === null
-              ? texts.pending
-              : millis(cancellation.workerReadyMs),
+            </ProgressBar>
           )}
-        </p>
-      )}
+        </div>
 
-      {result && <Report result={result} />}
-    </main>
+        {cancellation && (
+          <p
+            className="tabular-nums"
+            data-testid="lab-cancel"
+            data-json={JSON.stringify(cancellation)}
+          >
+            {texts.cancelled(
+              cancellation.uiMs === null ? texts.pending : millis(cancellation.uiMs),
+              cancellation.workerReadyMs === null
+                ? texts.pending
+                : millis(cancellation.workerReadyMs),
+            )}
+          </p>
+        )}
+
+        {result && <Report result={result} />}
+      </main>
+    </>
   );
 }
 
@@ -275,14 +277,14 @@ function Report({ result }: { result: Result }) {
 
   return (
     <section className="space-y-4" aria-labelledby="lab-results">
-      <h2 id="lab-results" className="font-serif text-2xl">
+      <h2 id="lab-results" className="font-semibold text-[1.375rem] leading-7">
         {texts.results}
       </h2>
       {report.status === "done" && (report.skipped.unsupported ?? 0) === report.files && (
-        <p>{texts.nothing}</p>
+        <EmptyState>{texts.nothing}</EmptyState>
       )}
 
-      <dl className="rounded bg-leaf p-4">
+      <dl className="rounded bg-leaf p-4 tabular-nums">
         {rows.map(([term, value]) => (
           <div key={term} className="flex flex-wrap justify-between gap-x-4 py-1">
             <dt className="text-faded">{term}</dt>
@@ -293,10 +295,10 @@ function Report({ result }: { result: Result }) {
 
       {Object.keys(report.grammars).length > 0 && (
         <>
-          <h3 className="font-serif text-xl">{texts.slowest}</h3>
-          <ul className="space-y-1">
+          <h3 className="font-semibold text-lg">{texts.slowest}</h3>
+          <ul className="space-y-1 tabular-nums">
             {Object.entries(report.grammars).map(([grammar, stats]) => (
-              <li key={grammar} className="break-all">
+              <li key={grammar} className="break-all" translate="no">
                 {texts.slowestFile(grammar, stats.slowest.path, millis(stats.slowest.ms))}
               </li>
             ))}
@@ -306,8 +308,8 @@ function Report({ result }: { result: Result }) {
 
       {skipped.length > 0 && (
         <>
-          <h3 className="font-serif text-xl">{texts.skipped}</h3>
-          <ul>
+          <h3 className="font-semibold text-lg">{texts.skipped}</h3>
+          <ul className="tabular-nums">
             {skipped.map(([reason, count]) => (
               <li key={reason}>{texts.skippedCount(texts.reasons[reason], count)}</li>
             ))}
@@ -317,7 +319,7 @@ function Report({ result }: { result: Result }) {
               // Puede haber dos archivos sueltos con el mismo nombre.
               // biome-ignore lint/suspicious/noArrayIndexKey: la lista no cambia.
               <li key={index} className="break-all">
-                {path}: {texts.reasons[reason]}
+                <span translate="no">{path}</span>: {texts.reasons[reason]}
               </li>
             ))}
           </ul>
@@ -328,9 +330,12 @@ function Report({ result }: { result: Result }) {
       )}
 
       <details>
-        <summary className="cursor-pointer font-semibold">{texts.json}</summary>
+        <summary className="min-h-11 cursor-pointer py-2.5 font-semibold hover:underline">
+          {texts.json}
+        </summary>
         <pre
-          className="mt-2 max-h-96 overflow-auto rounded bg-leaf p-3 text-sm"
+          className="mt-2 max-h-96 overflow-auto rounded bg-leaf p-3 font-mono text-sm tabular-nums"
+          translate="no"
           data-testid="lab-report"
           data-run={responsiveness ? result.run : undefined}
           // biome-ignore lint/a11y/noNoninteractiveTabindex: con desplazamiento, se recorre con teclado.

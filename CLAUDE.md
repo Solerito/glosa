@@ -74,3 +74,4 @@ Nada de push directo a `main` (salvo el primer commit), push forzado, `reset`, `
 - `fast-check` 5: `fc.assert` es asíncrono; sin `await`, una propiedad que falla no pone la prueba en rojo.
 - No llamar a `Parser.init` fuera del motor: sin la pila propia, un archivo de 4 KB cuelga el análisis.
 - Antes de instalar una skill de terceros, lee todos sus archivos y descártala si algo es dudoso.
+- La CSP bloquea `style` en el HTML del servidor (tampoco `style={}` de React): usa clases, o CSSOM en el cliente.
