@@ -6,13 +6,15 @@ import type { Inventory, ProjectInput, StoredProject } from "@glosa/engine";
 import { InputError, type InputErrorCode } from "../input/sources";
 import { setProjectId } from "../navigation/fragment";
 import type { ProjectStorage, SaveFailure } from "../storage/projects";
-import type {
-  ClientErrorCode,
-  HighlightJob,
-  HighlightOutcome,
-  JobError,
-  Progress,
-  Supervisor,
+import {
+  type ClientErrorCode,
+  type ExportCount,
+  grammarKey,
+  type HighlightJob,
+  type HighlightOutcome,
+  type JobError,
+  type Progress,
+  type Supervisor,
 } from "../worker/supervisor";
 
 export type OpenError = JobError | { code: InputErrorCode; params: JobError["params"] };
@@ -58,6 +60,17 @@ export type ProjectState =
 
 export type SaveState = "saving" | "saved" | SaveFailure | null;
 
+export type ExportState =
+  | { status: "idle" }
+  /** `total` 0: todavía preparando. */
+  | ({ status: "working" } & ExportCount)
+  | { status: "done"; fileName: string }
+  | { status: "failed" };
+
+const NO_EXPORT: ExportState = { status: "idle" };
+
+export type SaveFile = (fileName: string, mimeType: string, bytes: Uint8Array) => void;
+
 const EMPTY: ProjectState = { status: "idle", error: null, source: null };
 
 export interface RepoValues {
@@ -87,7 +100,11 @@ const EMPTY_REPO: RepoState = {
   arrived: false,
 };
 
-export function createProjectStore(createSupervisor: () => Supervisor, storage?: ProjectStorage) {
+export function createProjectStore(
+  createSupervisor: () => Supervisor,
+  storage?: ProjectStorage,
+  saveFile?: SaveFile,
+) {
   let state: ProjectState = EMPTY;
   let supervisor: Supervisor | undefined;
   /** Cada acción gasta un número: lo que termina tarde no pinta encima. */
@@ -97,7 +114,12 @@ export function createProjectStore(createSupervisor: () => Supervisor, storage?:
   /** El proyecto que había al empezar a descargar: vuelve si la descarga no sale. */
   let kept: ProjectState | null = null;
   let save: SaveState = null;
+  let exported = NO_EXPORT;
+  /** De qué proyecto es `exported`. */
+  let exportOf: StoredProject | null = null;
+  let exports = 0;
   const listeners = new Set<() => void>();
+  const saveListeners = new Set<() => void>();
 
   function emit() {
     for (const listener of listeners) listener();
@@ -105,6 +127,13 @@ export function createProjectStore(createSupervisor: () => Supervisor, storage?:
 
   function set(next: ProjectState) {
     state = next;
+    // Con otro proyecto a la vista, el zip del anterior no sigue.
+    if (exportOf && (!("project" in next) || next.project !== exportOf)) {
+      exportOf = null;
+      exports += 1;
+      exported = NO_EXPORT;
+      supervisor?.cancelExport();
+    }
     // Antes de pintar, para que los enlaces ya lo lleven.
     setProjectId("id" in next ? next.id : null);
     emit();
@@ -115,6 +144,8 @@ export function createProjectStore(createSupervisor: () => Supervisor, storage?:
     // Primero se pinta el resultado: copiar un proyecto grande lleva su tiempo.
     await new Promise((resolve) => setTimeout(resolve));
     const result = await storage.save(id, project);
+    // Aunque ya se vea otro proyecto: la lista de guardados ha podido cambiar.
+    for (const listener of saveListeners) listener();
     // Mientras tanto se puede haber abierto otro, o estar este apartado por una descarga.
     const shown = state.status === "done" && state.id === id;
     const aside = kept?.status === "done" && kept.id === id;
@@ -123,6 +154,11 @@ export function createProjectStore(createSupervisor: () => Supervisor, storage?:
     if (!result.ok && kept?.status === "done" && aside) kept = { ...kept, id: null };
     if (!result.ok && state.status === "done" && shown) set({ ...state, id: null });
     else emit();
+  }
+
+  function setExport(next: ExportState) {
+    exported = next;
+    emit();
   }
 
   function newId(): string | null {
@@ -159,6 +195,63 @@ export function createProjectStore(createSupervisor: () => Supervisor, storage?:
     getServerRepo: () => EMPTY_REPO,
     getSave: () => save,
     getServerSave: (): SaveState => null,
+    getExport: () => exported,
+    getServerExport: () => NO_EXPORT,
+
+    /** Avisa cada vez que termina un guardado, salga bien o mal. */
+    onSaveEnd(listener: () => void) {
+      saveListeners.add(listener);
+      return () => {
+        saveListeners.delete(listener);
+      };
+    },
+
+    /** El zip del proyecto a la vista. Con uno en marcha no hace nada: una descarga por vez. */
+    async exportDocs(): Promise<void> {
+      if (state.status !== "done" && state.status !== "saved") return;
+      if (exported.status === "working") return;
+      const { project } = state;
+      exportOf = project;
+      exports += 1;
+      const mine = exports;
+      setExport({ status: "working", done: 0, total: 0 });
+      supervisor ??= createSupervisor();
+      const outcome = await supervisor.exportDocs(
+        project.model,
+        { format: "markdown", include: { reference: true, diagrams: false }, readme: null },
+        ({ done, total }) => {
+          if (mine === exports) setExport({ status: "working", done, total });
+        },
+      );
+      if (mine !== exports) return;
+      if (outcome.status === "cancelled") return setExport(NO_EXPORT);
+      if (outcome.status === "failed") return setExport({ status: "failed" });
+      try {
+        saveFile?.(outcome.fileName, outcome.mimeType, outcome.bytes);
+      } catch {
+        return setExport({ status: "failed" });
+      }
+      setExport({ status: "done", fileName: outcome.fileName });
+    },
+
+    cancelExport() {
+      if (exported.status !== "working") return;
+      exports += 1;
+      supervisor?.cancelExport();
+      setExport(NO_EXPORT);
+    },
+
+    /** Deja cargadas las gramáticas y las consultas de color, para que sigan estando sin red. */
+    warmUp({ model }: StoredProject) {
+      const grammars = new Map<string, HighlightJob>();
+      for (const { path, language, status } of model.files) {
+        if (!language || status.kind === "failed" || status.kind === "skipped") continue;
+        const job = { path, language, source: "" };
+        const key = grammarKey(job);
+        if (!grammars.has(key)) grammars.set(key, job);
+      }
+      for (const job of grammars.values()) void supervisor?.highlight(job);
+    },
 
     /** Abre uno guardado. `true`: está abierto. */
     async openSaved(id: string): Promise<boolean> {

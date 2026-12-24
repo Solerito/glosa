@@ -1,21 +1,16 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { routeHref } from "../../navigation/fragment";
 import { projectStore } from "../../project/use-project";
-import {
-  deleteAllProjects,
-  deleteProject,
-  type ListEntry,
-  listProjects,
-  type SavedProject,
-} from "../../storage/projects";
+import type { ListEntry, SavedProject } from "../../storage/projects";
 import { es } from "../../texts/es";
 import { Button } from "../button";
 import { Notice } from "../notice";
 import { ConfirmRemove } from "./confirm-remove";
 import { formatSize } from "./format";
+import { useSavedProjects } from "./use-saved-projects";
 
 const texts = es.saved;
 const date = () => new Intl.DateTimeFormat("es", { dateStyle: "medium", timeStyle: "short" });
@@ -36,26 +31,10 @@ type Asking = string | null;
 
 export function SavedProjects() {
   const router = useRouter();
-  /** `null`: todavía no se ha mirado. */
-  const [entries, setEntries] = useState<ListEntry[] | "unavailable" | null>(null);
+  const { entries, outcome, clearOutcome, remove: erase } = useSavedProjects();
   const [asking, setAsking] = useState<Asking>(null);
-  const [outcome, setOutcome] = useState<"removed" | "failed" | null>(null);
   const title = useRef<HTMLHeadingElement>(null);
   const openers = useRef(new Map<string, HTMLButtonElement>());
-
-  const load = useCallback(
-    () =>
-      listProjects().then(setEntries, () => {
-        setEntries("unavailable");
-      }),
-    [],
-  );
-  useEffect(() => {
-    void load();
-    // Otra pestaña puede haber guardado o borrado.
-    window.addEventListener("focus", load);
-    return () => window.removeEventListener("focus", load);
-  }, [load]);
 
   function open(id: string) {
     void projectStore.openSaved(id);
@@ -64,16 +43,8 @@ export function SavedProjects() {
   }
 
   async function remove(which: string) {
-    try {
-      if (which === "all") await deleteAllProjects();
-      else await deleteProject(which);
-      projectStore.forget(which === "all" ? null : which);
-      setOutcome("removed");
-    } catch {
-      setOutcome("failed");
-    }
+    await erase(which);
     setAsking(null);
-    await load();
     title.current?.focus();
   }
 
@@ -84,7 +55,7 @@ export function SavedProjects() {
   }
 
   function ask(which: string) {
-    setOutcome(null);
+    clearOutcome();
     setAsking(which);
   }
 

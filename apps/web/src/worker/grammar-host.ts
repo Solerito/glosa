@@ -3,7 +3,9 @@ import type { GrammarHost, HighlightHost } from "@glosa/engine";
 /** Los `.wasm` y sus consultas salen de `public/grammars`, del mismo origen. */
 export function createFetchGrammarHost(origin: string): GrammarHost & HighlightHost {
   async function get(file: string): Promise<Response> {
-    const response = await fetch(new URL(`/grammars/${file}`, origin));
+    const url = new URL(`/grammars/${file}`, origin);
+    // Con red, lo de siempre. Si falla, vale la copia del navegador aunque no se pueda revalidar.
+    const response = await fetch(url).catch(() => fetch(url, { cache: "force-cache" }));
     if (!response.ok) throw new Error(`respuesta ${response.status}`);
     return response;
   }

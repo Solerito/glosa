@@ -4,6 +4,7 @@ import {
   type CodeParser,
   type EngineEvent,
   type EngineRequest,
+  exportProject,
   type Highlighter,
   languageAdapters,
   type OpenedInput,
@@ -14,7 +15,7 @@ import {
 } from "@glosa/engine";
 import type { FolderFile } from "../input/sources";
 import { createReadAhead } from "./read-ahead";
-import type { HighlightRequest } from "./supervisor";
+import type { ExportRequest, HighlightRequest } from "./supervisor";
 
 type FilesInput = Extract<ProjectInput, { kind: "files" }>;
 type BinarySource = FilesInput["files"][number]["data"];
@@ -26,7 +27,8 @@ const HIGHLIGHT_TIME_MS = 2000;
 export interface HandlerContext {
   highlighter?: Highlighter;
   parser: CodeParser;
-  post: (event: EngineEvent) => void;
+  /** `transfer`: lo que se entrega sin copiarlo. */
+  post: (event: EngineEvent, transfer?: ArrayBuffer[]) => void;
   now: () => number;
   hash: (bytes: Uint8Array) => Promise<string>;
 }
@@ -121,6 +123,26 @@ export function createHandler({ parser, highlighter, post, now, hash }: HandlerC
     }
   }
 
+  function pack({ jobId, model, options }: ExportRequest) {
+    // El zip solo sale del modelo: las fuentes no viajan.
+    const result = exportProject({ model, sources: [] }, options, ({ done, total }) =>
+      post({
+        type: "progress",
+        jobId,
+        phase: "generate",
+        done,
+        total,
+        path: null,
+        grammar: null,
+      }),
+    );
+    if (!result.ok) return post({ type: "failure", jobId, code: "internal", params: {} });
+    const { fileName, mimeType, bytes } = result;
+    post({ type: "result", jobId, payload: { kind: "export", fileName, mimeType, bytes } }, [
+      bytes.buffer as ArrayBuffer,
+    ]);
+  }
+
   /** Lo guardado llega sin comprobar. */
   function restore(jobId: string, stored: unknown) {
     const result = readStoredProject(stored);
@@ -134,6 +156,7 @@ export function createHandler({ parser, highlighter, post, now, hash }: HandlerC
   async function run(request: EngineRequest): Promise<void> {
     if (request.type === "highlight") return highlight(request as HighlightRequest);
     if (request.type === "open") return restore(request.jobId, request.stored);
+    if (request.type === "export") return pack(request as ExportRequest);
     if (request.type !== "inventory" && request.type !== "analyze") return;
     const { jobId } = request;
     const current = await open(jobId, request.input);

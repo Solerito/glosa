@@ -95,3 +95,12 @@ export async function analyze(page: Page) {
 /** La cifra de una fila del resumen. */
 export const count = (page: Page, label: string) =>
   page.locator("dl > div").filter({ hasText: label }).locator("dd");
+
+/** A una sección desde la cabecera; a 360 px está en el panel. */
+export async function goToSection(page: Page, name: string) {
+  const index = page.getByRole("button", { name: "Índice" });
+  // La cabecera tiene que estar ya pintada para saber si hay panel.
+  await expect(page.getByRole("banner")).toBeVisible();
+  if (await index.isVisible()) await index.click();
+  await page.getByRole("link", { name, exact: true }).click();
+}

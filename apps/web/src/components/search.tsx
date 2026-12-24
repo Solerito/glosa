@@ -24,6 +24,11 @@ export function Search({ project }: { project: StoredProject }) {
   /** Donde estaba el foco al abrir. */
   const origin = useRef<HTMLElement | null>(null);
 
+  // Con el proyecto abierto ya se descarga, para que buscar funcione también sin red.
+  useEffect(() => {
+    import("./search-dialog").catch(() => {});
+  }, []);
+
   const show = useCallback(() => {
     origin.current =
       document.activeElement instanceof HTMLElement && document.activeElement !== document.body

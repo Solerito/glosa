@@ -367,6 +367,92 @@ export const es = {
     endpoint: "Endpoint",
     list: "Resultados",
   },
+  export: {
+    section: "Exportar",
+    title: "Exportar",
+    lead: "La documentación del proyecto en Markdown, dentro de un .zip. Se prepara en tu navegador.",
+    contents: "Lo que lleva el zip",
+    indexPage: "La lista de módulos",
+    coveragePage: "Cuánto está documentado y qué falta",
+    endpointsPage: "Los endpoints encontrados",
+    modulePages: (count: number, shown: string) =>
+      count === 1 ? "1 página, la de tu único módulo" : `${shown} páginas, una por módulo`,
+    noModulePages: "No hay ningún módulo: el zip lleva solo lo de arriba.",
+    secrets:
+      "Las claves que Glosa reconoce salen tapadas. Las que estén en el nombre de un archivo o de una carpeta, no: revísalo antes de compartirlo.",
+    large:
+      "Es un proyecto grande: preparar el zip puede tardar unos segundos y ocupar bastante memoria.",
+    counting: "Contando los módulos…",
+    countingLabel: "Contenido del zip",
+    countFailed: "No se ha podido saber qué lleva. Comprueba la conexión y reintenta.",
+    download: "Descargar el .zip",
+    cancel: "Cancelar",
+    retry: "Reintentar",
+    progressLabel: "Preparación del zip",
+    preparing: "Preparando las páginas…",
+    count: (done: string, total: string) => `${done} de ${total} archivos.`,
+    done: "Descargado:",
+    failed:
+      "No se ha podido preparar el zip; puede haber faltado memoria. El proyecto sigue abierto. Reintenta y, si vuelve a fallar, copia los módulos que necesites desde la referencia.",
+  },
+  copy: {
+    button: "Copiar en Markdown",
+    done: "Copiado en Markdown.",
+    failed: "El navegador no ha dejado copiar. Copia este texto a mano.",
+  },
+  privacy: {
+    section: "Privacidad",
+    title: "Privacidad",
+    metaTitle: "Privacidad · Glosa",
+    lead: "Glosa lee el código en tu navegador y no lo ejecuta. Esto es lo que se queda, lo que sale y quién lo ve.",
+    back: "Volver al proyecto",
+    stays: {
+      title: "Lo que se queda en tu navegador",
+      note: "No sale de este equipo.",
+      body: [
+        "El código, el análisis y lo que exportas o copias.",
+        "Cada proyecto que analizas se guarda automáticamente, con su código, en este navegador, y aparece en la portada. En un equipo compartido, bórralo al terminar.",
+        "Lo que va detrás de # en la dirección, como el archivo o la función que estás viendo: el navegador no lo envía al servidor.",
+      ],
+    },
+    leaves: {
+      title: "Lo que sale",
+      note: "Va al servidor de Glosa, a GitHub o a ambos.",
+      body: [
+        "Al abrir un repositorio de GitHub, el dueño, el nombre y la rama van al servidor de Glosa y de ahí a GitHub. El código del repositorio vuelve en un .zip que pasa por el servidor, sin guardarse.",
+        "Un enlace a GitHub que pulses te lleva allí.",
+        "La página pide a Glosa sus propios archivos, entre ellos el analizador de cada lenguaje de tu proyecto: el servidor puede saber qué lenguajes has abierto. No pide nada a otros dominios.",
+        "La explicación con IA todavía no existe. Cuando exista, pedirá un código de acceso y avisará antes de enviar nada.",
+      ],
+    },
+    server: {
+      title: "Lo que guarda el servidor de Glosa",
+      note: "Ni archivos ni proyectos.",
+      body: [
+        "Al descargar un repositorio, tiene en memoria tu dirección IP para limitar las descargas: cuenta las de los últimos 10\u00a0minutos. Pasado ese tiempo la borra cuando llegan otras descargas, o se pierde al reiniciarse.",
+        "De cada descarga registra un código con el resultado y lo que ha tardado. Nada de lo que pediste.",
+      ],
+    },
+    hosting: {
+      title: "El alojamiento",
+      note: "Fuera del control de Glosa.",
+      body: [
+        "La web se aloja en Vercel, que como cualquier alojamiento registra las peticiones que recibe, con datos como tu dirección IP y la página pedida.",
+        "Su panel puede enseñar la dirección que Glosa pide a GitHub, y esa dirección lleva el dueño, el nombre y la rama del repositorio.",
+      ],
+    },
+    erase: {
+      title: "Borrar lo guardado",
+      counting: "Contando lo guardado…",
+      count: (count: number, shown: string) =>
+        count === 1
+          ? "Hay 1 proyecto guardado en este navegador."
+          : `Hay ${shown} proyectos guardados en este navegador.`,
+      none: "No hay ningún proyecto guardado en este navegador, así que no hay nada que borrar.",
+      button: "Borrar todo",
+      open: "Un proyecto recién analizado seguirá a la vista hasta que cierres o recargues la pestaña; uno recuperado de lo guardado se cierra.",
+    },
+  },
   units: {
     file: (count: number, shown: string) => `${shown} ${count === 1 ? "archivo" : "archivos"}`,
     folder: (count: number, shown: string) => `${shown} ${count === 1 ? "carpeta" : "carpetas"}`,

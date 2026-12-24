@@ -264,10 +264,13 @@ test("cancels in under 500 ms and keeps the choices", async ({ page, watch }) =>
 });
 
 test("offers to retry when the runtime cannot load", async ({ page }) => {
-  let requests = 0;
+  // Falla hasta que se reintenta: un fallo suelto ya lo salva la segunda petición del worker.
+  let isDown = true;
+  let served = 0;
   await page.context().route(/\/grammars\/runtime\.wasm/, (route) => {
-    requests += 1;
-    return requests === 1 ? route.abort() : route.continue();
+    if (isDown) return route.abort();
+    served += 1;
+    return route.continue();
   });
   await openHome(page);
   await openFolder(page, one);
@@ -275,10 +278,11 @@ test("offers to retry when the runtime cannot load", async ({ page }) => {
   await expect(heading(page, "El análisis no ha terminado")).toBeFocused();
   await expect(page.getByText("No se ha podido cargar el analizador.")).toBeVisible();
 
+  isDown = false;
   await page.getByRole("button", { name: "Reintentar" }).click();
 
   await expect(heading(page, "Referencia")).toBeVisible();
-  expect(requests).toBe(2);
+  expect(served).toBe(1);
 });
 
 test("goes on when one grammar is not there and says it", async ({ page }) => {
@@ -444,7 +448,8 @@ test("causes no long task in the main thread while analyzing", async ({ page, br
       constructor(url: string | URL, options?: WorkerOptions) {
         super(url, options);
         this.addEventListener("message", (event) => {
-          if (event.data.type === "result") {
+          // Solo el del proyecto: después llegan los de los tonos.
+          if (event.data.payload?.kind === "project") {
             Object.assign(window, { resultAt: performance.now() });
           }
         });

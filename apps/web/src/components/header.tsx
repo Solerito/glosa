@@ -46,6 +46,7 @@ export function Header({
   index,
   action,
   tools,
+  privacy = false,
 }: {
   /** Sin él, el nombre no es un enlace. */
   homeHref?: string;
@@ -54,6 +55,8 @@ export function Header({
   action?: ReactNode;
   /** A la vista a cualquier ancho. */
   tools?: ReactNode;
+  /** El enlace a la privacidad; por debajo de 900 px, dentro del panel si lo hay. */
+  privacy?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const panel = useRef<HTMLDialogElement>(null);
@@ -101,6 +104,18 @@ export function Header({
     if (focusContent()) event.preventDefault();
   }
 
+  // Sin precarga: su código no hace falta hasta que se pide.
+  const privacyLink = (className: string, onNavigate?: () => void) => (
+    <Link
+      href="/privacidad"
+      prefetch={false}
+      className={`${sectionLink} ${className}`}
+      onClick={onNavigate}
+    >
+      {es.privacy.section}
+    </Link>
+  );
+
   const brand = "flex min-h-11 items-center font-semibold text-[1.375rem]";
   const brandLink = `${brand} underline-offset-8 hover:underline`;
   const links = (onNavigate?: () => void) =>
@@ -121,7 +136,7 @@ export function Header({
     ));
 
   return (
-    <header className="flex min-h-16 flex-wrap items-center gap-x-10 gap-y-2 px-4 py-2 min-[900px]:px-8">
+    <header className="flex min-h-16 flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2 min-[900px]:gap-x-8 min-[900px]:px-8">
       {hasPanel && (
         // biome-ignore lint/a11y/useValidAnchor: es un enlace de verdad; el `onClick` solo cuida el fragmento.
         <a
@@ -146,6 +161,7 @@ export function Header({
           <ul className="flex flex-wrap gap-x-7">{links()}</ul>
         </nav>
       )}
+      {privacy && privacyLink(hasPanel ? "ml-auto hidden min-[900px]:flex" : "ml-auto")}
       {action && <div className="ml-auto hidden min-[900px]:block">{action}</div>}
       {tools && <div className="ml-auto">{tools}</div>}
       {hasPanel && (
@@ -181,6 +197,7 @@ export function Header({
                 )}
                 {index && <IndexNav {...index} onNavigate={follow} />}
                 {action}
+                {privacy && privacyLink("", follow)}
               </div>
             )}
           </dialog>

@@ -2,7 +2,7 @@
 
 El detalle de cada tarea (archivos, dependencias, criterios y verificación) está en la sección 10 de `PLAN.md`.
 
-**Siguiente: 1.12.** Desde la 1.1, primero la especificación aprobada por Unai.
+**Siguiente: terminar la 1.12.** Solo falta el despliegue (R16 y R17), cuando Unai fusione; pasos en `docs/despliegue.md`. Después, la 2.1: primero su especificación, aprobada por Unai.
 
 Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `implementador-web`.
 
@@ -27,7 +27,7 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
 - **1.9** Repositorios de GitHub (W). Depende de: 1.8. Estado: `hecha`
 - **1.10** Referencia y ficha de función (W). Depende de: 1.8. Estado: `hecha`
 - **1.11** Buscador, cobertura y guardado (W). Depende de: 1.10. Estado: `hecha`
-- **1.12** Exportar, privacidad y primer despliegue (W). Depende de: 1.9 y 1.11. Estado: `pendiente`
+- **1.12** Exportar, privacidad y primer despliegue (W). Depende de: 1.9 y 1.11. Estado: `en curso`
 
 ## Fase 2: README y diagramas
 
@@ -109,7 +109,7 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
 - Para las tareas siguientes (no hecho):
   - `next dev` muestra violaciones de `style-src` por los estilos que Next inyecta en desarrollo. La página funciona y en producción no ocurre.
   - Resuelto en la 1.7: favicon (`/favicon.ico` ya no renderiza el 404 completo) y `global-error.tsx` en español. Un 500 real no se ha podido provocar desde fuera.
-  - 1.12: comprobar la CSP en Vercel; la barra de las vistas previas quedará bloqueada por ella.
+  - 1.12: comprobar la CSP en Vercel; la barra de las vistas previas quedará bloqueada por ella. Abierto hasta R17.
 
 ### 0.4 Gramáticas en Node (2026-12-23)
 - Rama: `tarea/0.4-gramaticas-node`.
@@ -157,7 +157,7 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
   - Resuelto en la 1.7: `translate="no"` en rutas y código, para que el traductor del navegador no los envíe fuera; `tabular-nums` en cifras; estado `hover` en los botones.
   - Resuelto en la 1.8: probar lecturas en paralelo, por la lentitud de la primera lectura.
   - Resuelto en la 1.8, al borrar `/laboratorio`: borrar `es.lab`; llevar a la pantalla definitiva las pruebas de `e2e/lab.spec.ts` sobre CSP del worker, peticiones externas y archivos hostiles; decidir qué pasa con `bench/`, que depende de esa página.
-  - Sin tarea: `PLAN.md` 4.5 pide vigilar en CI los 200 kB de JavaScript inicial y todavía no se hace. Propuesta: 1.12.
+  - Resuelto en la 1.12: `e2e/bundle.spec.ts` vigila en CI los 200 kB de JavaScript inicial (`PLAN.md` 4.5).
   - Resuelto en la 1.3 (fuera de la tarea): `next dev` creaba un `AGENTS.md` en `apps/web` pese a `agentRules: false`. Con `experimental.agentUpgrade: false` ya no lo crea.
 
 ### 1.1 Modelo y contratos (2026-12-23)
@@ -329,7 +329,7 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
   - Resuelto en la 1.8: si `hash` u `onProgress` rechazan, `analyzeProject` rechaza; hay que capturarlo.
   - Resuelto en la 1.8: `limit-reached` con `params.limit` `total-time` necesita texto, y `secret-redacted` también.
   - Resuelto en la 1.10: `buildReference` da los datos de la pantalla.
-  - 1.12: `fflate` entra en el paquete de la web por el índice del motor; vigilar que no llegue a la portada.
+  - Resuelto en la 1.12: `e2e/bundle.spec.ts` comprueba que `fflate` no llega a la portada.
   - 2.1 y 2.6: rellenar `facts` y `entities`, hoy vacíos.
 
 ### 1.8 Subir, revisar y analizar (2026-12-24)
@@ -369,8 +369,8 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
   - Un repositorio renombrado puede dar «GitHub no ha respondido bien» (sin comprobar).
 - Para Unai: `Solerito/glosa` es privado, así que Glosa no puede abrirse a sí misma hasta que sea público.
 - Pendiente:
-  - 1.12: lo de «Por comprobar en Vercel», al final de la especificación.
-  - 1.12: `supportsCancellation` va en un `vercel.json`, que aún no existe.
+  - 1.12: lo de «Por comprobar en Vercel», al final de la especificación. Abierto hasta R17.
+  - Resuelto en la 1.12: `apps/web/vercel.json` lleva `supportsCancellation`. Su efecto se mira en R17.
 
 ### 1.10 Referencia y ficha de función (2026-12-24)
 - Rama: `tarea/1.10-referencia-y-ficha`.
@@ -421,3 +421,29 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
 - Pendiente:
   - Sin tarea: guardar desde el worker, para no parar la página con proyectos enormes.
   - Sin tarea: abrir un guardado mientras se analiza otro cancela el análisis sin avisar.
+
+### 1.12 Exportar, privacidad y primer despliegue (2026-12-24, en curso)
+- Rama: `tarea/1.12-exportar-y-privacidad`.
+- Especificación: `docs/specs/1.12-exportar-privacidad-y-despliegue.md`, aprobada por Unai el 2026-12-24.
+- Hecho: exportar en `#vista=exportar`, copiar en Markdown un módulo o una ficha, `/privacidad` con «Borrar todo», uso sin red con un proyecto abierto, tope de JavaScript inicial en CI, `check:headers`, `apps/web/vercel.json`, `docs/despliegue.md` y capturas en `docs/capturas/1.12/`. Detalle en `docs/arquitectura.md`.
+- Comprobado: los cinco pasos de `pnpm verify` en verde en Windows (Playwright a 2 workers): 2.160 pruebas del motor, 454 de la web y 712 E2E (146 saltados). CI de GitHub: en el pull request. Tras las correcciones no hubo segunda pasada de `probador` ni de `guardian`.
+- Hallazgos corregidos, en una ronda, ninguno grave:
+  - Una frase falsa sobre el proyecto abierto tras borrar.
+  - La cuenta de guardados no se actualizaba.
+  - El foco se perdía al reintentar.
+  - Un doble clic daba dos descargas.
+  - Una IP caducada duraba casi 20 minutos.
+- Medidas:
+  - JavaScript inicial de `/`: 165 kB de 200.
+  - Exportar 5.000 módulos y 40.000 símbolos: de 1,1 a 1,2 s en Chromium.
+  - Al mandar el modelo al worker, tareas de 140 a 165 ms en el hilo principal.
+- Límites conocidos:
+  - Una clave en un nombre de archivo sale en el zip.
+  - Sin red y con el worker recreado, el código sale sin colores en WebKit.
+  - Sin red, «Privacidad» lleva a la página de error de Chromium y se pierde un proyecto sin guardar.
+- Sin comprobar: Vercel, lector de pantalla, Safari y móviles reales, y memoria agotada de verdad.
+- Pendiente:
+  - Que Unai fusione el pull request.
+  - R16: crear el proyecto en Vercel, desplegar `main` y la regla del cortafuegos.
+  - R17: comprobar la web desplegada. Lo que falle, en otra rama.
+  - Proteger `main`: opcional, de Unai.

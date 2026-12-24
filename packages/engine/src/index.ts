@@ -8,6 +8,7 @@ export {
   analyzeProject,
 } from "./analyze";
 export { type ExportResult, exportProject } from "./generators/export/export";
+export { createSectionRenderer, type MarkdownSection } from "./generators/export/section";
 export {
   buildReference,
   type Reference,

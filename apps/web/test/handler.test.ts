@@ -76,7 +76,7 @@ describe("worker handler", () => {
 
   it("ignores messages of later tasks", async () => {
     const { events, handle } = setup(unused);
-    await handle({ type: "export", jobId: "1:3", options: {} as never });
+    await handle({ type: "layout", jobId: "1:3", graph: {} as never });
     expect(events).toEqual([]);
   });
 

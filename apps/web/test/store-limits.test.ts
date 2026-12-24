@@ -11,6 +11,8 @@ function supervisor(changes: Partial<Supervisor> = {}): Supervisor {
     analyze: () => Promise.resolve({ status: "done", project, restarts: 0 }),
     restore: () => Promise.resolve({ status: "done", project }),
     cancel: () => {},
+    exportDocs: () => new Promise(() => {}),
+    cancelExport: () => {},
     progress: () => ({ avoided: [] }) as never,
     highlight: () => Promise.resolve({ status: "skipped" }),
     ...changes,

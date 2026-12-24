@@ -248,7 +248,7 @@ describe("handleRepo", () => {
     expect(limit.size()).toBe(3);
   });
 
-  it("forgets expired addresses, once per window at most", () => {
+  it("forgets expired addresses on the next download", () => {
     let time = 0;
     const limit = createRateLimit({
       max: 1,

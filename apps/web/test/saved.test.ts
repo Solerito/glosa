@@ -15,6 +15,8 @@ function supervisor(restored: RestoreOutcome = { status: "done", project }): Sup
     analyze: () => Promise.resolve({ status: "done", project, restarts: 0 }),
     restore: vi.fn(() => Promise.resolve(restored)),
     cancel: () => {},
+    exportDocs: () => new Promise(() => {}),
+    cancelExport: () => {},
     progress: () => ({ avoided: [] }) as never,
     highlight: () => Promise.resolve({ status: "skipped" }),
   };

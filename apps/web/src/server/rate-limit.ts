@@ -22,19 +22,15 @@ interface Entry {
 export function createRateLimit({ max, windowMs, maxActive, maxKeys, now }: RateLimitOptions) {
   const entries = new Map<string, Entry>();
 
-  let purgedAt = Number.NEGATIVE_INFINITY;
-
   /** Fuera las IP cuya ventana ya ha pasado y no están descargando. */
   function purge(time: number) {
-    purgedAt = time;
     for (const [key, { starts, active }] of entries) {
       if (active === 0 && (starts.at(-1) ?? 0) <= time - windowMs) entries.delete(key);
     }
   }
 
-  /** Fuera las caducadas; si no basta, la más antigua que no esté descargando. */
-  function makeRoom(time: number) {
-    purge(time);
+  /** Sin caducadas que quitar, fuera la más antigua que no esté descargando. */
+  function makeRoom() {
     for (const [key, { active }] of entries) {
       if (entries.size < maxKeys) return;
       if (active === 0) entries.delete(key);
@@ -45,11 +41,11 @@ export function createRateLimit({ max, windowMs, maxActive, maxKeys, now }: Rate
     size: () => entries.size,
     acquire(key: string): Admission {
       const time = now();
-      // Como mucho una vez por ventana: ninguna IP se queda más de dos.
-      if (time - purgedAt >= windowMs) purge(time);
+      // En cada petición: una IP caducada no sobrevive a la siguiente descarga.
+      purge(time);
       let entry = entries.get(key);
       if (!entry) {
-        if (entries.size >= maxKeys) makeRoom(time);
+        if (entries.size >= maxKeys) makeRoom();
         entry = { starts: [], active: 0 };
         entries.set(key, entry);
       }
