@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import type { Locator, Page } from "@playwright/test";
+import { openFolder, openHome } from "./app.ts";
 import { expect, isHydrated, test } from "./fixtures.ts";
 
 // `/muestras` es provisional: estas pruebas del sistema visual se mueven con sus piezas en la 1.10.
@@ -367,7 +368,7 @@ test("serves its own fonts, within 200 kB, and asks nothing of other origins", a
 });
 
 test("is linked from nowhere and asks not to be indexed", async ({ page }) => {
-  for (const path of ["/", "/no-existe", "/laboratorio"]) {
+  for (const path of ["/", "/no-existe", "/proyecto"]) {
     await page.goto(path);
     await expect(page.locator('a[href*="muestras"]')).toHaveCount(0);
   }
@@ -540,19 +541,13 @@ test("R14: keeps every file name of the samples away from translators", async ({
   expect(exposed).toEqual([]);
 });
 
-test("R14: keeps the file names of the lab report away from translators", async ({ page }) => {
-  await page.goto("/laboratorio");
-  await expect.poll(() => isHydrated(page)).toBe(true);
-  await page.getByTestId("files").setInputFiles(
-    ["secreto-cliente.js", "datos-privados.xyz"].map((name) => ({
-      name,
-      mimeType: "text/plain",
-      buffer: Buffer.from("export const a = 1;\n"),
-    })),
-  );
-  await page.getByRole("button", { name: "Analizar" }).click();
-  await expect(page.getByText("datos-privados.xyz").first()).toBeAttached();
-  await expect(page.getByTestId("lab-report")).toHaveAttribute("data-run", "1");
+test("R14: keeps the project names away from translators", async ({ page }) => {
+  await openHome(page);
+  await openFolder(page, {
+    "secreto-cliente.js": "export const a = 1;\n",
+    "datos-privados.xyz": "",
+  });
+  await expect(page.getByText("datos-privados.xyz")).toBeVisible();
 
   const exposed = await page.evaluate(() => {
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);

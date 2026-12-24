@@ -2,7 +2,15 @@
 
 Glosa será una web que analiza un proyecto de código en el navegador y genera referencia, README, diagramas y explicaciones. El código analizado no saldrá del navegador, salvo el fragmento que se envíe a la IA para explicarlo, siempre con aviso previo.
 
-Estado: en desarrollo. Hoy hay un motor (`@glosa/engine`) que abre un zip o una carpeta, analiza el proyecto y lo exporta como referencia en Markdown, y una web (`@glosa/web`) con una página de inicio, una página 404 y una política de seguridad de contenido (CSP) estricta. Hay además dos páginas provisionales: `/laboratorio`, que analiza una carpeta o unos archivos en el navegador y muestra tiempos y errores, y `/muestras`, que enseña las piezas de la interfaz. La web todavía no genera documentación. Todo lo demás está planeado en `PLAN.md` y su avance en `docs/tareas.md`.
+Estado: en desarrollo. Hoy hay un motor (`@glosa/engine`) que abre un zip o una carpeta, analiza el proyecto y lo exporta como referencia en Markdown, y una web (`@glosa/web`) con una política de seguridad de contenido (CSP) estricta que ya analiza proyectos de TypeScript y JavaScript. La web todavía no enseña la referencia ni exporta. Hay además una página provisional, `/muestras`, con las piezas de la interfaz. Todo lo demás está planeado en `PLAN.md` y su avance en `docs/tareas.md`.
+
+## Qué se puede hacer en la web
+1. Soltar un `.zip` o una carpeta, elegirlos con un botón o abrir el ejemplo.
+2. Revisar qué se va a leer y qué no, y por qué. Incluir o excluir archivos y carpetas.
+3. Analizar en el navegador, viendo el avance, y cancelar.
+4. Ver un resumen: archivos por lenguaje, símbolos, endpoints, relaciones, porcentaje documentado y avisos.
+
+El proyecto no se guarda: al recargar hay que abrirlo otra vez.
 
 ## Requisitos
 - Node 24 o posterior.
@@ -26,17 +34,18 @@ pnpm verify
 - Desarrollo: `pnpm --filter @glosa/web dev`. Next en desarrollo muestra avisos de `style-src` en la consola; la página funciona.
 - Producción: `pnpm --filter @glosa/web build` y después `pnpm --filter @glosa/web start`.
 
-`dev` y `build` copian antes las gramáticas.
+`dev` y `build` copian antes las gramáticas y empaquetan el ejemplo.
 
 ## Medir el worker
 `pnpm --filter @glosa/web bench:worker`. Cómo se usa y resultados en `docs/pruebas/tree-sitter-en-worker.md`.
 
 ## Estructura actual
 - `packages/engine`: el motor. Hoy abre zips y carpetas y hace el inventario (`openInput`), analiza código con tree-sitter (`createCodeParser`), saca sus símbolos (`languageAdapters`), relaciona unos archivos con otros (`linkProject`), define el modelo y los contratos, comprueba proyectos guardados (`readStoredProject`) y tiene pruebas de arquitectura. También detecta endpoints, mide la cobertura, tapa claves y exporta a Markdown (`analyzeProject` y `exportProject`).
-- `apps/web`: la web con Next.js. Hoy tiene la página de inicio, el 404, la página de error, la CSP, las piezas de la interfaz, el análisis en un Web Worker, `/laboratorio` y `/muestras`.
+- `apps/web`: la web con Next.js. Hoy tiene la entrada de proyectos, la revisión, el análisis en un Web Worker, el resumen, la CSP y `/muestras`.
 - `fixtures/projects`: proyectos de referencia en TypeScript, JavaScript, Python y C#.
 - `fixtures/github`, `fixtures/windows` y `fixtures/malicious`: un zip de GitHub, otro de `Compress-Archive` y otro con rutas hostiles.
 - `scripts/copy-grammars.mjs`: `pnpm grammars` copia los `.wasm` y las consultas de las gramáticas a `apps/web/public/grammars` (fuera de git).
+- `scripts/pack-sample.mjs`: empaqueta `fixtures/projects/sample`, el ejemplo de la web, en `apps/web/public/sample` (fuera de git).
 - `docs/`: tareas, arquitectura, especificaciones y pruebas medidas.
 - `.github/`: CI y Dependabot.
 

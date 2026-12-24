@@ -2,7 +2,7 @@
 
 El detalle de cada tarea (archivos, dependencias, criterios y verificación) está en la sección 10 de `PLAN.md`.
 
-**Siguiente: 1.8**, que empieza por escribir su especificación. Desde la 1.1, primero la especificación aprobada por Unai.
+**Siguiente: 1.9**, que empieza por escribir su especificación. Desde la 1.1, primero la especificación aprobada por Unai.
 
 Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `implementador-web`.
 
@@ -23,7 +23,7 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
 - **1.5** Endpoints, cobertura y secretos (M). Depende de: 1.4. Estado: `hecha`
 - **1.6** Referencia y Markdown (M). Depende de: 1.5. Estado: `hecha`
 - **1.7** Sistema visual (W). Depende de: 0.3. Estado: `hecha`
-- **1.8** Subir, revisar y analizar (W). Depende de: 1.6 y 1.7. Estado: `pendiente`
+- **1.8** Subir, revisar y analizar (W). Depende de: 1.6 y 1.7. Estado: `hecha`
 - **1.9** Repositorios de GitHub (W). Depende de: 1.8. Estado: `pendiente`
 - **1.10** Referencia y ficha de función (W). Depende de: 1.8. Estado: `pendiente`
 - **1.11** Buscador, cobertura y guardado (W). Depende de: 1.10. Estado: `pendiente`
@@ -152,11 +152,11 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
   - El worker se reutiliza entre análisis; tras cancelar se crea otro.
   - «El runtime funciona» no se olvida al crear otro worker.
 - Pendiente:
-  - 1.8: el protocolo definitivo (`packages/engine/src/protocol.ts`, definido en la 1.1) sustituye a `apps/web/src/worker/protocol.ts`.
-  - Resuelto en la 1.2 (motor): carpetas ignoradas; `bin`, `out` y `build` solo se saltan si la raíz no tiene `.gitignore`. `apps/web/src/worker/files.ts` sigue igual hasta la 1.8.
+  - Resuelto en la 1.8: el protocolo definitivo (`packages/engine/src/protocol.ts`, definido en la 1.1) sustituye a `apps/web/src/worker/protocol.ts`.
+  - Resuelto en la 1.2 (motor) y en la 1.8 (web): carpetas ignoradas; `bin`, `out` y `build` solo se saltan si la raíz no tiene `.gitignore`.
   - Resuelto en la 1.7: `translate="no"` en rutas y código, para que el traductor del navegador no los envíe fuera; `tabular-nums` en cifras; estado `hover` en los botones.
-  - 1.8: probar lecturas en paralelo, por la lentitud de la primera lectura.
-  - 1.8, al borrar `/laboratorio`: borrar `es.lab`; llevar a la pantalla definitiva las pruebas de `e2e/lab.spec.ts` sobre CSP del worker, peticiones externas y archivos hostiles; decidir qué pasa con `bench/`, que depende de esa página.
+  - Resuelto en la 1.8: probar lecturas en paralelo, por la lentitud de la primera lectura.
+  - Resuelto en la 1.8, al borrar `/laboratorio`: borrar `es.lab`; llevar a la pantalla definitiva las pruebas de `e2e/lab.spec.ts` sobre CSP del worker, peticiones externas y archivos hostiles; decidir qué pasa con `bench/`, que depende de esa página.
   - Sin tarea: `PLAN.md` 4.5 pide vigilar en CI los 200 kB de JavaScript inicial y todavía no se hace. Propuesta: 1.12.
   - Resuelto en la 1.3 (fuera de la tarea): `next dev` creaba un `AGENTS.md` en `apps/web` pese a `agentRules: false`. Con `experimental.agentUpgrade: false` ya no lo crea.
 
@@ -171,9 +171,9 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
   - Resuelto en la 1.3: `createSymbolIds` numera la `n` de `symbolId`. Un `@throws` sin tipo va como `""`.
   - 1.4: el enlazador rellena `handlerId` desde `ExtractedEndpoint.handler`.
   - Resuelto en la 1.6: probar que lo que produce `analyzeProject` pasa por `readStoredProject`, que es más estricto que los tipos. `adapters` y `generators` no pueden importar `security`: las funciones se pasan desde `analyze.ts`.
-  - 1.8: la web adopta `packages/engine/src/protocol.ts`.
-  - 1.8: `analyze` no lleva presupuesto de tiempo, así que cada reinicio vuelve a tener 120 s. Decidir si importa.
-  - 1.8: probar mensajes y validación en un navegador real. El script del worker ya incluye `zod` (unos 200 kB sin comprimir) y la portada no.
+  - Resuelto en la 1.8: la web adopta `packages/engine/src/protocol.ts`.
+  - Resuelto en la 1.8: `analyze` no lleva presupuesto de tiempo; cada intento tiene sus 120 s (decisión 3 de la especificación, por revisar).
+  - Resuelto en la 1.8 para los mensajes, probados en navegador. La web aún no llama a `readStoredProject`: probar la validación en la 1.11.
   - 2.1: todo dato encontrado cita al menos un origen, también `structure`. La raíz del proyecto no se puede escribir como `""` ni `"."`.
   - 2.6: hará falta un código de diagnóstico para SQL que no se entiende.
   - 4.1: `z.config({ jitless: true })` solo sirve si se ejecuta antes de crear esquemas. Al añadir los de `explain/` conviene un módulo común que configure `zod`.
@@ -193,11 +193,11 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
   - La prueba de la bomba falló en la CI y no en Windows: Node encola 64 KB comprimidos en Linux y 16 en Windows. La salida se cortaba igual en los dos; se corrigió la prueba.
 - Pendiente:
   - Resuelto en la 1.6: `analyzeProject` llama siempre a `select()`, aunque sea con `[]`, porque de ahí salen `too-many-files` y `no-supported-files`.
-  - 1.8: `apps/web/src/worker/files.ts` se sustituye por `omittedFolderReason`.
-  - 1.8: los E2E leen un zip en los dos navegadores (hay dos en `fixtures/`).
-  - 1.8: textos de `limit-reached` según `params.limit` (`gitignore` o `included-files`).
-  - 1.8: las lecturas van de una en una; la idea de leer en paralelo se decide midiendo.
-  - 1.8: un `arrayBuffer()` que no termina bloquea las lecturas siguientes; lo cubre el vigilante.
+  - Resuelto en la 1.8: `apps/web/src/worker/files.ts` se sustituye por `omittedFolderReason`.
+  - Resuelto en la 1.8: los E2E leen un zip en los dos navegadores (hay dos en `fixtures/`).
+  - Resuelto en la 1.8: textos de `limit-reached` según `params.limit` (`gitignore` o `included-files`).
+  - Resuelto en la 1.8: el motor sigue leyendo de una en una; la web adelanta las lecturas de carpetas.
+  - Resuelto en la 1.8: un `arrayBuffer()` que no termina bloquea las lecturas siguientes; lo cubre el vigilante.
   - 1.9: el repositorio `Solerito/glosa` está en privado y GitHub responde 404 a su zip sin cuenta.
   - 2.1: `read()` no entrega los `.env`, así que leer solo los nombres de las variables pide un método aparte.
   - Sin comprobar: zips del Finder de macOS y el pico de memoria.
@@ -226,7 +226,7 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
   - 1.4: rellenar `imports`, `references`, `complexity` y `throws`. `export =` y `module.exports = x` salen como `default`. Un `require` reexportado ya trae `from`.
   - Resuelto en la 1.5: funciones para tapar secretos en firmas, decoradores, `valueType` y valores por defecto. Aplicadas en la 1.6.
   - Resuelto en la 1.6: `@fileoverview Texto` deja vacío el resumen del módulo y el texto queda en `tags`; la referencia lo usa como descripción.
-  - 1.8: `limit-reached` con `params.limit` `symbols` y `depth` necesita texto.
+  - Resuelto en la 1.8: `limit-reached` con `params.limit` `symbols` y `depth` necesita texto.
 
 ### 1.4 Enlazador y relaciones (2026-12-23)
 - Rama: `tarea/1.4-enlazador-y-relaciones`.
@@ -250,7 +250,7 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
   - Resuelto en la 1.5: el enlazador no sabe si el nombre de un `handler`, un `router` o un `child` es de una variable local; el adaptador tiene que preguntárselo a sus ámbitos (`ScopeLog`) antes de entregarlo.
   - Resuelto en la 1.5: poner tope a los endpoints por archivo. `handlerId` solo se rellena si es `exact`. Aplicar los montajes.
   - Resuelto en la 1.6: `analyzeProject` pasa a `linkProject` todas las rutas del inventario, también las saltadas, y el texto de manifiestos y configuración.
-  - 1.8: `limit-reached` con `params.limit` `references`, `relations`, `unresolved-imports`, `link-steps` y `call-targets` necesita texto. También `unresolved-import`.
+  - Resuelto en la 1.8: `limit-reached` con `params.limit` `references`, `relations`, `unresolved-imports`, `link-steps` y `call-targets` necesita texto. También `unresolved-import`.
   - 1.10: las llamadas `inferred` y `ambiguous` son las «posibles».
   - 3.2 y 3.4: el enlazador no cubre lo propio de Python y C#, así que el criterio de `PLAN.md` «no toca nada fuera de su adaptador» no se podrá cumplir tal cual. Decidirlo con Unai al especificar la 3.2. Falta:
     - Un namespace repartido en varios archivos (hoy sale `ambiguous` y son todos).
@@ -282,8 +282,8 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
 - Sin comprobar: Firefox, lector de pantalla real, móvil real y alto contraste real de Windows. `global-error.tsx` no está en las pruebas automáticas; el `probador` lo provocó a mano en una copia y salió bien.
 - Vigilar: «never repeats a nonce…» (`server.spec.ts`) falló una vez con `ECONNREFUSED` (abre 300 conexiones a la vez) y pasó al repetirla.
 - Pendiente:
-  - 1.8: `Progress` y el resto de piezas ya están. El nombre de archivo del progreso va en `<span translate="no">`.
-  - 1.8: `/muestras` usa textos de `es.lab`; al borrar `es.lab`, hay que moverlos.
+  - Resuelto en la 1.8: `Progress` y el resto de piezas ya están. El nombre de archivo del progreso va con `translate="no"`.
+  - Resuelto en la 1.8: `/muestras` usa textos de `es.lab`; al borrar `es.lab`, hay que moverlos.
   - 1.10: borrar `/muestras`.
   - 1.10: montar 10.000 líneas tarda 1,6 s en el portátil (medido antes de corregir el repintado, que no cambia el montaje). Decidir si se trocea o se virtualiza.
   - 1.10: a 900 px con índice, el código enseña unos 34 caracteres.
@@ -308,7 +308,7 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
   - Resuelto en la 1.6: pasar al enlazador los archivos de prueba sin endpoints, montajes, enrutadores ni constantes.
   - Resuelto en la 1.6: aplicar `redactSymbol` y `redactDoc`, y tapar también rutas y diagnósticos.
   - Resuelto en la 1.6: el aviso `limit-reached` `endpoints` sale del archivo y del enlazador; no duplicarlo.
-  - 1.8: `limit-reached` con `params.limit` `endpoints` necesita texto.
+  - Resuelto en la 1.8: `limit-reached` con `params.limit` `endpoints` necesita texto.
   - 3.2: el prefijo de `register_blueprint` de Flask sustituye al del `Blueprint`, y `RawMount` no sabe decirlo.
   - 3.4: los montajes de C# no llevan prefijo hasta que el enlazador busque nombres sin import.
   - 4.1: decidir si se tapan `docker run -e`, las cabeceras de `curl`, `?api_key=` y `Authorization: Basic`.
@@ -317,7 +317,7 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
 - Rama: `tarea/1.6-referencia-y-markdown`.
 - Especificación: `docs/specs/1.6-referencia-y-markdown.md`, pendiente de que Unai la revise. Autorizó programar sin aprobarla.
 - Hecho: `analyzeProject`, `buildReference` y `exportProject` (Markdown en un `.zip`), y las claves escondidas antes de analizar. Añadida `fflate` 0.8.4, solo en `generators/export`. Detalle en `docs/arquitectura.md`.
-- Comprobado: 2.055 pruebas en el motor (antes 1.965) y 142 en web. `pnpm verify` en verde en Windows (sus cinco pasos, con Playwright a 2 workers), con 283 E2E pasados y 14 saltados. CI de GitHub: pendiente.
+- Comprobado: 2.055 pruebas en el motor (antes 1.965) y 142 en web. `pnpm verify` en verde en Windows (sus cinco pasos, con Playwright a 2 workers), con 283 E2E pasados y 14 saltados. CI de GitHub en verde en el pull request 13.
 - Medida en Node, en el portátil: con 1.000 archivos generados y 8 MB, 3,5 s analizar y 0,9 s exportar. StepScope, 0,5 s en total. Este repositorio, 0,8 s, con 267 páginas y 5.375 enlaces, ninguno roto.
 - Hallazgos corregidos, en una ronda:
   - Grave: los textos se recortaban antes de taparse, y una clave a caballo del corte salía casi entera.
@@ -326,8 +326,28 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
 - Límite conocido: el del final de la especificación.
 - Sin comprobar: el Markdown pintado en GitHub o VS Code, el rendimiento en el navegador y extraer el zip a mano.
 - Pendiente:
-  - 1.8: si `hash` u `onProgress` rechazan, `analyzeProject` rechaza; hay que capturarlo.
-  - 1.8: `limit-reached` con `params.limit` `total-time` necesita texto, y `secret-redacted` también.
+  - Resuelto en la 1.8: si `hash` u `onProgress` rechazan, `analyzeProject` rechaza; hay que capturarlo.
+  - Resuelto en la 1.8: `limit-reached` con `params.limit` `total-time` necesita texto, y `secret-redacted` también.
   - 1.10: `buildReference` da los datos de la pantalla.
   - 1.12: `fflate` entra en el paquete de la web por el índice del motor; vigilar que no llegue a la portada.
   - 2.1 y 2.6: rellenar `facts` y `entities`, hoy vacíos.
+
+### 1.8 Subir, revisar y analizar (2026-12-24)
+- Rama: `tarea/1.8-subir-revisar-y-analizar`.
+- Especificación: `docs/specs/1.8-subir-revisar-y-analizar.md`, pendiente de que Unai la revise. Autorizó programar sin aprobarla.
+- Hecho: entrada en `/`, revisión, análisis y resumen en `/proyecto`; la web sobre el protocolo del motor, con lectura adelantada; ejemplo (`fixtures/projects/sample` y `scripts/pack-sample.mjs`); capturas en `docs/capturas/1.8/`. Borrados `/laboratorio` y el protocolo propio del worker. Detalle en `docs/arquitectura.md`.
+- Comprobado: 2064 pruebas en el motor y 146 en web. `pnpm verify` en verde en Windows (sus cinco pasos, con Playwright a 2 workers), con 433 E2E pasados y 35 saltados. Dos E2E de WebKit eran intermitentes: uno destapó que el título cogía el foco tarde (corregido) y el otro era de la prueba. CI de GitHub: pendiente.
+- Medidas en Chromium, en el portátil, en `docs/pruebas/tree-sitter-en-worker.md`: 1.000 archivos en 5 s (17 s sin adelantar lecturas) y 3,6 s en caliente; JavaScript inicial de `/`, 171 kB.
+- Hallazgos corregidos, en una ronda:
+  - Grave: el botón Atrás dejaba la portada con la dirección del resumen (Next ignora las entradas creadas con `location.hash`).
+  - Medio: un archivo ilegible desaparecía sin aviso.
+  - Medio: pruebas perdidas del supervisor.
+  - Leves de foco y avisos.
+  - Una prueba intermitente del motor (R21 de la 1.6) era un fallo de la prueba, no del saneado; corregida y repetida con 60.000 casos.
+- Sin comprobar: Safari y móviles reales, lector de pantalla, selector de carpetas y arrastre reales (simulados) y build de Vercel.
+- Pendiente:
+  - Con un fragmento escrito a mano, salir a la portada y volver con Atrás sigue pintando la portada.
+  - Un archivo ilegible sale como «0 B» en la revisión y se anota al analizar.
+  - Cancelar un segundo análisis pierde el resumen anterior.
+  - Si se cambia el archivo de `scratch/` del ejemplo, hace falta `git add -f`.
+  - 1.10 o 1.11: recibir un resultado grande (600 archivos, 17 MB) ocupa el hilo principal unos 0,7 s.

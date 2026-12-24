@@ -1,97 +1,149 @@
 /**
- * El lado del hilo principal: crea el worker, lo vigila y decide qué hacer cuando algo falla.
- * Sin React; el worker, el reloj y los temporizadores se inyectan.
+ * El lado del hilo principal: crea el worker, lo vigila y decide qué hacer cuando algo falla. Sin
+ * React; el worker, el reloj y los temporizadores se inyectan.
  */
-import { grammarFor, type InputFile } from "./files";
-import { DEFAULT_LIMITS, type Limits } from "./limits";
-import type { WorkerEvent, WorkerRequest } from "./protocol";
-import { buildReport, type Entry, type FatalCode, type JobReport, type SkipReason } from "./report";
+import type {
+  EngineErrorCode,
+  EngineEvent,
+  EngineRequest,
+  FailReason,
+  GrammarId,
+  Inventory,
+  ProjectInput,
+  StoredProject,
+} from "@glosa/engine";
 
 export interface WorkerLike {
-  onmessage: ((event: { data: WorkerEvent }) => void) | null;
+  onmessage: ((event: { data: EngineEvent }) => void) | null;
   onerror: ((event: { preventDefault?: () => void }) => void) | null;
   onmessageerror: (() => void) | null;
-  postMessage(request: WorkerRequest): void;
+  postMessage(request: EngineRequest): void;
   terminate(): void;
 }
 
 export interface Clock {
-  now(): number;
   setTimeout(callback: () => void, ms: number): unknown;
   clearTimeout(handle: unknown): void;
 }
 
-export interface SupervisorOptions {
-  createWorker: () => WorkerLike;
-  clock: Clock;
-  limits?: Partial<Limits>;
+export interface Limits {
+  /** Hasta que el worker anuncia que está listo. */
+  bootTimeMs: number;
+  /** Inventario, incluida la lectura del zip. */
+  openTimeMs: number;
+  /** Lectura de un archivo. */
+  readTimeMs: number;
+  /** Los 2 s por archivo del motor más el margen. */
+  parseTimeMs: number;
+  /** Carga del runtime y de una gramática. */
+  loadTimeMs: number;
+  /** Enlazar y generar. */
+  stepTimeMs: number;
+  maxRestarts: number;
+  /** Muertes que no se achacan a un archivo antes de saltarlo. */
+  maxRetries: number;
 }
 
+export const DEFAULT_LIMITS: Limits = {
+  bootTimeMs: 15_000,
+  openTimeMs: 60_000,
+  readTimeMs: 10_000,
+  parseTimeMs: 3000,
+  loadTimeMs: 30_000,
+  stepTimeMs: 60_000,
+  maxRestarts: 5,
+  maxRetries: 2,
+};
+
+export type ClientErrorCode =
+  EngineErrorCode | "worker-start" | "load-timeout" | "too-many-restarts";
+
+export interface JobError {
+  code: ClientErrorCode;
+  params: Record<string, string | number>;
+}
+
+export type Failure = { status: "failed"; error: JobError };
+export type Cancelled = { status: "cancelled" };
+export type OpenOutcome = { status: "done"; inventory: Inventory } | Failure | Cancelled;
+export type AnalyzeOutcome =
+  { status: "done"; project: StoredProject; restarts: number } | Failure | Cancelled;
+
+export interface Override {
+  path: string;
+  include: boolean;
+}
+
+type ProgressEvent = Extract<EngineEvent, { type: "progress" }>;
+
 export interface Progress {
+  /** `null`: preparando. */
+  phase: ProgressEvent["phase"] | null;
+  /** Archivos, no gramáticas. */
   done: number;
   total: number;
-  elapsedMs: number;
+  path: string | null;
   restarts: number;
+  /** Lo que ha roto a un worker y se está saltando. */
+  avoided: { path: string; reason: FailReason }[];
 }
 
 export interface Supervisor {
   /** Solo hay un trabajo a la vez: empezar otro cancela el anterior. */
-  analyze(files: readonly InputFile[]): Promise<JobReport>;
+  open(input: ProjectInput): Promise<OpenOutcome>;
+  analyze(input: ProjectInput, overrides: Override[]): Promise<AnalyzeOutcome>;
   cancel(): void;
   progress(): Progress;
-  /** Se resuelve con `true` cuando hay un worker arrancado. */
-  whenReady(): Promise<boolean>;
-  dispose(): void;
+}
+
+interface Job {
+  input: ProjectInput;
+  /** `null`: es un inventario. */
+  overrides: Override[] | null;
+  id: string;
+  progress: Progress;
+  /** El último aviso del intento en curso. */
+  last: ProgressEvent | null;
+  grammars: Set<GrammarId>;
+  retries: Map<string, number>;
+  /** Ya se ha saltado una gramática colgada sin saber si el runtime arranca. */
+  blindSkip: boolean;
+  watchdog: unknown;
+  resolve: (outcome: OpenOutcome & AnalyzeOutcome) => void;
 }
 
 interface Handle {
   worker: WorkerLike;
   ready: boolean;
-  createdAt: number;
-  waiting: ((ready: boolean) => void)[];
 }
 
-interface Job {
-  id: string;
-  entries: Entry[];
-  done: number;
-  startedAt: number;
-  restarts: number;
-  /** Intentos gastados: por archivo (su posición) o, al cargar, por gramática (su nombre). */
-  retries: Map<number | string, number>;
-  /** Ya se ha saltado una gramática colgada sin saber si el runtime arranca. */
-  blindSkip: boolean;
-  workerStartMs: number | null;
-  loadMs: JobReport["loadMs"];
-  /** El archivo en curso y si ya corre su tiempo. */
-  current: { index: number; phase: "loading" | "reading" | "parsing" } | undefined;
-  watchdog: unknown;
-  totalTimer: unknown;
-  resolve: (report: JobReport) => void;
-}
+const idle: Progress = { phase: null, done: 0, total: 0, path: null, restarts: 0, avoided: [] };
 
-export function createSupervisor(options: SupervisorOptions): Supervisor {
+export function createSupervisor(options: {
+  createWorker: () => WorkerLike;
+  clock: Clock;
+  limits?: Partial<Limits>;
+}): Supervisor {
   const { createWorker, clock } = options;
   const limits = { ...DEFAULT_LIMITS, ...options.limits };
+  /** Cada entrada tiene un número, para que el worker sepa si ya la tiene abierta. */
+  const serials = new WeakMap<ProjectInput, number>();
+  let inputs = 0;
+  let attempts = 0;
   let handle: Handle | undefined;
   let job: Job | undefined;
-  let last: Progress = { done: 0, total: 0, elapsedMs: 0, restarts: 0 };
-  let jobs = 0;
-  /**
-   * Alguna gramática cargada o algún archivo devuelto. No se olvida al cambiar de worker: el
-   * siguiente pide los mismos archivos al mismo origen, así que la prueba sigue valiendo.
-   */
+  let last = idle;
+  /** Algún archivo se ha llegado a analizar: el runtime arranca. */
   let runtimeWorks = false;
 
   function drop() {
     if (!handle) return;
-    const { worker, waiting } = handle;
+    const { worker } = handle;
     handle = undefined;
     worker.onmessage = null;
     worker.onerror = null;
     worker.onmessageerror = null;
     worker.terminate();
-    for (const resolve of waiting) resolve(false);
   }
 
   function spawn(): Handle | undefined {
@@ -101,7 +153,7 @@ export function createSupervisor(options: SupervisorOptions): Supervisor {
     } catch {
       return undefined;
     }
-    const created: Handle = { worker, ready: false, createdAt: clock.now(), waiting: [] };
+    const created: Handle = { worker, ready: false };
     worker.onmessage = ({ data }) => {
       if (handle === created) receive(created, data);
     };
@@ -116,45 +168,19 @@ export function createSupervisor(options: SupervisorOptions): Supervisor {
     return created;
   }
 
-  function settle(current: Job, index: number, reason: SkipReason) {
-    const entry = current.entries[index];
-    if (!entry || entry.outcome) return;
-    entry.outcome = { status: "skipped", reason };
-    current.done += 1;
-  }
-
-  function snapshot(current: Job): Progress {
-    return {
-      done: current.done,
-      total: current.entries.length,
-      elapsedMs: clock.now() - current.startedAt,
-      restarts: current.restarts,
-    };
-  }
-
-  function finish(status: JobReport["status"], error: FatalCode | null, truncated = false) {
+  function finish(outcome: AnalyzeOutcome | OpenOutcome) {
     const current = job;
     if (!current) return;
     job = undefined;
     clock.clearTimeout(current.watchdog);
-    clock.clearTimeout(current.totalTimer);
-    last = snapshot(current);
-    current.resolve(
-      buildReport(current.entries, {
-        status,
-        error,
-        truncated,
-        totalMs: last.elapsedMs,
-        workerStartMs: current.workerStartMs,
-        loadMs: current.loadMs,
-        restarts: current.restarts,
-      }),
-    );
+    last = current.progress;
+    current.resolve(outcome as OpenOutcome & AnalyzeOutcome);
   }
 
-  function fail(code: FatalCode) {
+  function fail(code: ClientErrorCode, params: JobError["params"] = {}) {
+    // Un worker que ha fallado no se reutiliza.
     drop();
-    finish("failed", code);
+    finish({ status: "failed", error: { code, params } });
   }
 
   function watch(current: Job, ms: number, expired: () => void) {
@@ -164,83 +190,85 @@ export function createSupervisor(options: SupervisorOptions): Supervisor {
     }, ms);
   }
 
-  /** Manda al worker listo todo lo que queda, o cierra el trabajo si no queda nada. */
   function send(target: Handle, current: Job) {
-    const files = current.entries.flatMap(({ input, grammar, outcome }, index) =>
-      grammar && !outcome ? [{ index, grammar, file: input.file }] : [],
+    attempts += 1;
+    current.id = `${serials.get(current.input)}:${attempts}`;
+    current.last = null;
+    watch(current, limits.openTimeMs, () => fail("internal"));
+    const { input, overrides, id: jobId } = current;
+    target.worker.postMessage(
+      overrides === null
+        ? { type: "inventory", jobId, input }
+        : {
+            type: "analyze",
+            jobId,
+            input,
+            overrides,
+            avoid: { files: current.progress.avoided, grammars: [...current.grammars] },
+          },
     );
-    if (files.length === 0) return finish("done", null);
-    watch(current, limits.loadTimeMs, stalledLoad);
-    target.worker.postMessage({
-      type: "analyze",
-      jobId: current.id,
-      files,
-      fileTimeMs: limits.fileTimeMs,
-    });
   }
 
   /** Arranca un worker para el trabajo, o usa el que ya hay. */
   function start(current: Job) {
     if (handle?.ready) return send(handle, current);
-    const target = handle ?? spawn();
-    if (!target) return fail("worker-start");
+    if (!handle && !spawn()) return fail("worker-start");
     watch(current, limits.bootTimeMs, () => fail("worker-start"));
   }
 
+  /** Otro worker y el análisis desde el principio, con lo que haya que saltar. */
   function restart(current: Job) {
     drop();
-    current.restarts += 1;
-    current.current = undefined;
-    // Sin nada pendiente no hace falta otro worker.
-    if (current.entries.every((entry) => !entry.grammar || entry.outcome)) {
-      return finish("done", null);
-    }
+    if (current.progress.restarts >= limits.maxRestarts) return fail("too-many-restarts");
+    current.progress = {
+      ...current.progress,
+      restarts: current.progress.restarts + 1,
+      phase: null,
+      done: 0,
+      path: null,
+    };
     start(current);
   }
 
-  /**
-   * Otro worker y lo mismo, con tope para que no haya bucle. Si ha muerto cargando, el tope es de
-   * la gramática: con uno por archivo se repetiría con cada archivo de ese lenguaje.
-   */
-  function retry(current: Job, index: number, reason: SkipReason) {
-    const loading = current.current?.phase === "loading";
-    const grammar = loading ? current.entries[index]?.grammar : undefined;
-    const key = grammar ?? index;
+  function avoid(current: Job, path: string, reason: FailReason) {
+    const { avoided } = current.progress;
+    current.progress = { ...current.progress, avoided: [...avoided, { path, reason }] };
+  }
+
+  /** El worker ha muerto sin que se sepa que sea culpa de un archivo concreto. */
+  function died(current: Job) {
+    const at = current.last;
+    if (at?.phase === "parse" && at.path !== null) {
+      avoid(current, at.path, "crashed");
+      return restart(current);
+    }
+    const key = (at?.phase === "load" ? at.grammar : at?.path) ?? "";
     const tries = (current.retries.get(key) ?? 0) + 1;
     current.retries.set(key, tries);
     if (tries > limits.maxRetries) {
-      if (grammar) skipGrammar(current, grammar);
-      else settle(current, index, reason);
+      if (at?.phase === "load" && at.grammar) current.grammars.add(at.grammar);
+      else if (at?.path) avoid(current, at.path, "crashed");
     }
     restart(current);
   }
 
-  function skipAndRestart(current: Job, index: number, reason: SkipReason) {
-    settle(current, index, reason);
-    restart(current);
-  }
-
-  function stalledLoad() {
-    const current = job;
-    if (!current) return;
-    const stalled = current.current && current.entries[current.current.index]?.grammar;
-    if (!stalled) return fail("load-timeout");
-    // Sin prueba de que el runtime arranca, puede ser él: se prueba con otra gramática, una vez.
-    if (!runtimeWorks) {
-      const another = current.entries.some(
-        ({ grammar, outcome }) => grammar && grammar !== stalled && !outcome,
-      );
-      if (current.blindSkip || !another) return fail("load-timeout");
-      current.blindSkip = true;
+  function stalled(current: Job) {
+    const at = current.last;
+    if (at?.phase === "read" && at.path !== null) {
+      avoid(current, at.path, "read-error");
+    } else if (at?.phase === "parse" && at.path !== null) {
+      avoid(current, at.path, "timeout");
+    } else if (at?.phase === "load" && at.grammar) {
+      // Sin prueba de que el runtime arranca, puede ser él: se prueba con otra gramática, una vez.
+      if (!runtimeWorks) {
+        if (current.blindSkip || at.total < 2) return fail("load-timeout");
+        current.blindSkip = true;
+      }
+      current.grammars.add(at.grammar);
+    } else {
+      return fail("internal");
     }
-    skipGrammar(current, stalled);
     restart(current);
-  }
-
-  function skipGrammar(current: Job, grammar: string) {
-    current.entries.forEach((entry, index) => {
-      if (entry.grammar === grammar) settle(current, index, "grammar-failed");
-    });
   }
 
   /** `error`, `messageerror` o un worker que no llega a arrancar. */
@@ -248,77 +276,62 @@ export function createSupervisor(options: SupervisorOptions): Supervisor {
     const current = job;
     if (!current) return drop();
     if (!source.ready) return fail("worker-start");
-    const at = current.current;
-    if (at?.phase === "parsing") return skipAndRestart(current, at.index, "worker-error");
-    const index =
-      at?.index ?? current.entries.findIndex((entry) => entry.grammar && !entry.outcome);
-    retry(current, index, "worker-error");
+    if (current.overrides === null) return fail("internal");
+    died(current);
   }
 
-  function receive(source: Handle, event: WorkerEvent) {
+  function track(current: Job, event: ProgressEvent) {
+    current.last = event;
+    const counts = event.phase === "read" || event.phase === "parse";
+    if (event.phase === "parse") runtimeWorks = true;
+    current.progress = {
+      ...current.progress,
+      phase: event.phase,
+      path: event.path,
+      ...(counts && { done: event.done, total: event.total }),
+      ...(event.phase === "link" && { done: current.progress.total }),
+    };
+    const ms = {
+      read: limits.readTimeMs,
+      parse: limits.parseTimeMs,
+      load: limits.loadTimeMs,
+      link: limits.stepTimeMs,
+      generate: limits.stepTimeMs,
+    }[event.phase];
+    watch(current, ms, () => stalled(current));
+  }
+
+  function receive(source: Handle, event: EngineEvent) {
     if (event.type === "ready") {
       if (source.ready) return;
       source.ready = true;
-      for (const resolve of source.waiting.splice(0)) resolve(true);
-      if (job) {
-        job.workerStartMs ??= clock.now() - source.createdAt;
-        send(source, job);
-      }
+      if (job) send(source, job);
       return;
     }
     const current = job;
     if (!current || event.jobId !== current.id) return;
 
     switch (event.type) {
-      case "loading":
-        current.current = { index: event.index, phase: "loading" };
-        watch(current, limits.loadTimeMs, stalledLoad);
+      case "progress":
+        track(current, event);
         break;
-      case "loaded":
-        runtimeWorks = true;
-        current.loadMs[event.grammar] = event.ms;
+      case "result":
+        if (event.payload.kind === "inventory" && current.overrides === null) {
+          finish({ status: "done", inventory: event.payload.inventory });
+        } else if (event.payload.kind === "project") {
+          const { restarts } = current.progress;
+          finish({ status: "done", project: event.payload.project, restarts });
+        }
         break;
-      case "grammar-failed":
-        skipGrammar(current, event.grammar);
-        current.current = undefined;
+      case "failure":
+        fail(event.code, event.params);
         break;
-      case "reading":
-        current.current = { index: event.index, phase: "reading" };
-        watch(current, limits.readTimeMs, () => skipAndRestart(current, event.index, "read-error"));
-        break;
-      case "parsing":
-        current.current = { index: event.index, phase: "parsing" };
-        watch(current, limits.fileTimeMs + limits.watchdogMarginMs, () =>
-          skipAndRestart(current, event.index, "timeout"),
-        );
-        break;
-      case "file": {
-        runtimeWorks = true;
-        const entry = current.entries[event.index];
-        if (!entry || entry.outcome) break;
-        entry.outcome =
-          event.result.status === "parsed"
-            ? event.result
-            : { status: "skipped", reason: event.result.status };
-        current.done += 1;
-        current.current = undefined;
-        watch(current, limits.loadTimeMs, stalledLoad);
-        break;
-      }
       case "crashed":
-        skipAndRestart(current, event.index, "crashed");
-        break;
-      case "runtime-crashed":
-        retry(current, event.index, "runtime-crashed");
-        break;
-      case "runtime-load-failed":
-        fail("runtime-load");
-        break;
-      case "done":
-        current.entries.forEach((_, index) => {
-          settle(current, index, "failed");
-        });
-        finish("done", null);
+        if (event.path === null) died(current);
+        else {
+          avoid(current, event.path, "crashed");
+          restart(current);
+        }
         break;
     }
   }
@@ -326,69 +339,39 @@ export function createSupervisor(options: SupervisorOptions): Supervisor {
   function cancel() {
     if (!job) return;
     drop();
-    finish("cancelled", null);
-    // Otro worker, ya, para que el siguiente análisis no espere.
+    finish({ status: "cancelled" });
+    // Otro worker, ya, para que el siguiente trabajo no espere.
     spawn();
   }
 
-  function plan(files: readonly InputFile[]): Entry[] {
-    let accepted = 0;
-    return files.map((input) => {
-      const grammar = grammarFor(input.path);
-      let reason: SkipReason | undefined;
-      if (!grammar) reason = "unsupported";
-      else if (input.size > limits.maxFileBytes) reason = "too-large";
-      else if (accepted >= limits.maxFiles) reason = "too-many-files";
-      else accepted += 1;
-      return { input, grammar, outcome: reason && { status: "skipped", reason } };
+  function run(input: ProjectInput, overrides: Override[] | null) {
+    cancel();
+    if (!serials.has(input)) {
+      inputs += 1;
+      serials.set(input, inputs);
+    }
+    return new Promise<OpenOutcome & AnalyzeOutcome>((resolve) => {
+      const current: Job = {
+        input,
+        overrides,
+        id: "",
+        progress: idle,
+        last: null,
+        grammars: new Set(),
+        retries: new Map(),
+        blindSkip: false,
+        watchdog: undefined,
+        resolve,
+      };
+      job = current;
+      start(current);
     });
   }
 
   return {
-    analyze(files) {
-      cancel();
-      return new Promise((resolve) => {
-        const entries = plan(files);
-        jobs += 1;
-        const current: Job = {
-          id: `job-${jobs}`,
-          entries,
-          done: entries.filter((entry) => entry.outcome).length,
-          startedAt: clock.now(),
-          restarts: 0,
-          retries: new Map(),
-          blindSkip: false,
-          workerStartMs: null,
-          loadMs: {},
-          current: undefined,
-          watchdog: undefined,
-          totalTimer: undefined,
-          resolve,
-        };
-        job = current;
-        if (current.done === entries.length) return finish("done", null);
-        current.totalTimer = clock.setTimeout(() => {
-          if (job !== current) return;
-          current.entries.forEach((_, index) => {
-            settle(current, index, "total-time");
-          });
-          drop();
-          finish("done", null, true);
-        }, limits.totalTimeMs);
-        start(current);
-      });
-    },
+    open: (input) => run(input, null),
+    analyze: run,
     cancel,
-    progress: () => (job ? snapshot(job) : last),
-    whenReady() {
-      if (!handle) return Promise.resolve(false);
-      if (handle.ready) return Promise.resolve(true);
-      const { waiting } = handle;
-      return new Promise((resolve) => waiting.push(resolve));
-    },
-    dispose() {
-      drop();
-      finish("cancelled", null);
-    },
+    progress: () => job?.progress ?? last,
   };
 }

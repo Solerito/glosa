@@ -5,8 +5,8 @@
   "license": "MIT",
   "type": "module",
   "scripts": {
-    "dev": "node ../../scripts/copy-grammars.mjs && next dev",
-    "build": "node ../../scripts/copy-grammars.mjs && next build",
+    "dev": "node ../../scripts/copy-grammars.mjs && node ../../scripts/pack-sample.mjs && next dev",
+    "build": "node ../../scripts/copy-grammars.mjs && node ../../scripts/pack-sample.mjs && next build",
     "start": "next start",
     "typecheck": "next typegen && tsc -p tsconfig.json && tsc -p tsconfig.node.json",
     "test": "vitest run",

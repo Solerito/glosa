@@ -1,0 +1,5 @@
+node_modules/
+.env
+
+# Pruebas sueltas de cada uno.
+scratch/

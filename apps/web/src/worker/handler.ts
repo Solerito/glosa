@@ -1,0 +1,125 @@
+/** Lo que hace el worker con cada mensaje, separado de `self` para poder probarlo. */
+import {
+  analyzeProject,
+  type CodeParser,
+  type EngineEvent,
+  type EngineRequest,
+  languageAdapters,
+  type OpenedInput,
+  openInput,
+  type ProjectInput,
+} from "@glosa/engine";
+import type { FolderFile } from "../input/sources";
+import { createReadAhead } from "./read-ahead";
+
+type FilesInput = Extract<ProjectInput, { kind: "files" }>;
+type BinarySource = FilesInput["files"][number]["data"];
+
+export interface HandlerContext {
+  parser: CodeParser;
+  post: (event: EngineEvent) => void;
+  now: () => number;
+  hash: (bytes: Uint8Array) => Promise<string>;
+}
+
+export async function sha256(bytes: Uint8Array): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", bytes as Uint8Array<ArrayBuffer>);
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+/**
+ * La primera parte del `jobId` identifica la entrada: con la misma no se repite el inventario. El
+ * resto distingue cada intento.
+ */
+const inputKey = (jobId: string) => jobId.split(":")[0];
+
+const UNREADABLE = { size: 0, arrayBuffer: () => Promise.reject(new Error("unreadable")) };
+
+/**
+ * Las fuentes de una carpeta, como las lee el motor: lo que la página marcó como ilegible falla y
+ * queda anotado, y el resto se puede pedir por adelantado.
+ */
+function prepare(input: FilesInput, wrap: (source: BinarySource) => BinarySource) {
+  const files = input.files.map(({ path, data, unreadable }: FolderFile) => ({
+    path,
+    data: wrap(unreadable ? UNREADABLE : data),
+  }));
+  return { ...input, files };
+}
+
+export function createHandler({ parser, post, now, hash }: HandlerContext) {
+  const ahead = createReadAhead();
+  let opened:
+    | { key: string | undefined; project: OpenedInput; sources: Map<string, BinarySource> }
+    | undefined;
+
+  async function open(jobId: string, input: ProjectInput) {
+    const key = inputKey(jobId);
+    if (opened && opened.key === key) return opened;
+    opened = undefined;
+    const source = input.kind === "files" ? prepare(input, ahead.wrap) : input;
+    const result = await openInput(source, languageAdapters);
+    if (!result.ok) {
+      post({ type: "failure", jobId, code: result.code, params: result.params });
+      return null;
+    }
+    const files = source.kind === "files" ? source.files : [];
+    const sources = new Map(files.map(({ path, data }) => [path, data]));
+    opened = { key, project: result.project, sources };
+    return opened;
+  }
+
+  /** Lo que el motor va a pedir, en su orden. Si la selección no vale, lo dirá él. */
+  function coming(
+    { project, sources }: NonNullable<typeof opened>,
+    { overrides, avoid }: Extract<EngineRequest, { type: "analyze" }>,
+  ): BinarySource[] {
+    const selection = sources.size > 0 ? project.select(overrides) : null;
+    if (!selection?.ok) return [];
+    const avoided = new Set(avoid.files.map(({ path }) => path));
+    return selection.inventory.files.flatMap(({ path, decision }) =>
+      decision.kind === "include" && !avoided.has(path) ? (sources.get(path) ?? []) : [],
+    );
+  }
+
+  async function run(request: EngineRequest): Promise<void> {
+    if (request.type !== "inventory" && request.type !== "analyze") return;
+    const { jobId } = request;
+    const current = await open(jobId, request.input);
+    if (!current) return;
+    const { project } = current;
+    if (request.type === "inventory") {
+      post({
+        type: "result",
+        jobId,
+        payload: { kind: "inventory", inventory: project.inventory },
+      });
+      return;
+    }
+    ahead.plan(coming(current, request));
+    const result = await analyzeProject({
+      input: project,
+      overrides: request.overrides,
+      avoid: request.avoid,
+      parser,
+      hash,
+      now,
+      // Cancelar es terminar el worker.
+      signal: { aborted: false },
+      onProgress: (progress) => post({ type: "progress", jobId, ...progress }),
+    }).finally(() => ahead.plan());
+    if (result.status === "done") {
+      post({ type: "result", jobId, payload: { kind: "project", project: result.project } });
+    } else if (result.status === "failed") {
+      post({ type: "failure", jobId, code: result.code, params: result.params });
+    } else if (result.status === "crashed") {
+      post({ type: "crashed", jobId, path: result.path });
+    }
+  }
+
+  return (request: EngineRequest): Promise<void> =>
+    run(request).catch(() => {
+      // Sin el mensaje de la excepción: podría llevar nombres o código.
+      post({ type: "failure", jobId: request.jobId, code: "internal", params: {} });
+    });
+}
