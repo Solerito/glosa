@@ -42,7 +42,28 @@ export interface FileExtraction {
   references: RawReference[];
   endpoints: ExtractedEndpoint[];
   mounts: RawMount[];
+  routers: RawRouter[];
+  /** Las constantes del módulo que son una ruta: pueden ser el prefijo de un montaje de otro. */
+  constants: RawConstant[];
   diagnostics: Diagnostic[];
+}
+
+export interface RawConstant {
+  name: string;
+  /** Ya normalizada: empieza por `/`. */
+  value: string;
+}
+
+/** Algo del archivo en lo que se declaran rutas. */
+export interface RawRouter {
+  /**
+   * Su nombre en el módulo, o el de la función que lo crea o lo recibe; `default` si no tiene. Con
+   * una `/` es algo de dentro de una función, que no se busca desde otro archivo.
+   */
+  name: string;
+  framework: string;
+  /** Es la aplicación: si nadie la monta, sus rutas están completas. */
+  isRoot: boolean;
 }
 
 /**
@@ -51,12 +72,17 @@ export interface FileExtraction {
  */
 export type ExtractedSymbol = Omit<SymbolNode, "bodyHash"> & { hashText: string };
 
-export type ExtractedEndpoint = Endpoint & {
+export type ExtractedEndpoint = Omit<Endpoint, "framework"> & {
+  /** `null`: lo sabe quien declara el enrutador, en otro archivo. Si no aparece, no es una ruta. */
+  framework: string | null;
   /** El objeto donde se declara, para aplicarle después su prefijo. */
   router: string | null;
   /** Quien lo atiende, si tiene nombre. El enlazador rellena `handlerId`. */
-  handler: { name: string; receiver: RawReference["receiver"] } | null;
+  handler: { name: string; receiver: HandlerReceiver } | null;
 };
+
+/** `export`: lo que el propio módulo exporta con ese nombre, como `export { GET } from "./x"`. */
+export type HandlerReceiver = RawReference["receiver"] | { kind: "export" };
 
 /**
  * `app.use("/api", router)`: suele estar en otro archivo que las rutas. `router: null`: se monta en
@@ -64,8 +90,25 @@ export type ExtractedEndpoint = Endpoint & {
  */
 export interface RawMount {
   router: string | null;
-  child: string;
+  child:
+    | { kind: "name"; name: string }
+    /**
+     * `require("./x")` o `import("./x")` en el sitio. `member`: lo que se toma de él, como en
+     * `require("./x").router`; `null`, lo que exporta por defecto.
+     */
+    | { kind: "module"; specifier: string; member: string | null }
+    /** Todos los de ese marco, estén donde estén. Si hay varios distintos, no se aplica ninguno. */
+    | { kind: "framework"; framework: string };
   prefix: string;
+  /**
+   * Un nombre de otro archivo que puede ser el prefijo. Si es una constante de ruta, se pone en
+   * lugar de `prefix`; si se puede llamar o es de un paquete y `prefix` es `/`, no lo era.
+   */
+  prefixFrom: string | null;
+  /** El prefijo se conoce entero. */
+  isExact: boolean;
+  /** El hijo recibe el enrutador: lo que declara sin saber su marco es del marco del padre. */
+  passes: boolean;
   span: Span;
 }
 

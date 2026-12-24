@@ -186,6 +186,8 @@
     "references": [],
     "endpoints": [],
     "mounts": [],
+    "routers": [],
+    "constants": [],
     "diagnostics": []
   },
   "cart.ts": {
@@ -527,6 +529,8 @@
     "references": [],
     "endpoints": [],
     "mounts": [],
+    "routers": [],
+    "constants": [],
     "diagnostics": []
   },
   "catalog.ts": {
@@ -2372,6 +2376,8 @@
     ],
     "endpoints": [],
     "mounts": [],
+    "routers": [],
+    "constants": [],
     "diagnostics": []
   },
   "index.ts": {
@@ -2589,6 +2595,8 @@
     ],
     "endpoints": [],
     "mounts": [],
+    "routers": [],
+    "constants": [],
     "diagnostics": []
   },
   "legacy.cts": {
@@ -2668,6 +2676,8 @@
     "references": [],
     "endpoints": [],
     "mounts": [],
+    "routers": [],
+    "constants": [],
     "diagnostics": []
   }
 }

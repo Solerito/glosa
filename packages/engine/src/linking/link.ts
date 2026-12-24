@@ -1,25 +1,21 @@
 // Une lo que cada archivo ha dado por separado (R17 a R29 de la 1.4). No conoce ningún lenguaje: a
 // qué archivo apunta un import se lo pregunta al adaptador.
 
-import type {
-  ExtractedEndpoint,
-  FileExtraction,
-  LanguageAdapter,
-  RawReference,
-} from "../adapters/types";
+import type { FileExtraction, LanguageAdapter, RawReference } from "../adapters/types";
 import type {
   Confidence,
   Diagnostic,
+  Endpoint,
   ExportEntry,
   FilePath,
   ModuleNode,
   Relation,
   RelationTarget,
   Span,
-  SymbolId,
 } from "../model/project";
 import { Names } from "./names";
 import { type Outcome, References } from "./references";
+import { Routes } from "./routes";
 import { Steps } from "./steps";
 import { type ModuleTable, Tables } from "./tables";
 
@@ -47,9 +43,9 @@ export interface LinkResult {
   /** Con las reexportaciones enlazadas. */
   modules: ModuleNode[];
   relations: Relation[];
-  /** Con `handlerId`. Los montajes los aplica la 1.5. */
-  endpoints: ExtractedEndpoint[];
-  /** Solo los del enlazado. */
+  /** Con los prefijos de sus montajes y `handlerId`. */
+  endpoints: Endpoint[];
+  /** Los del enlazado, y que faltan rutas aunque sea por el tope de un archivo. */
   diagnostics: Diagnostic[];
 }
 
@@ -147,9 +143,8 @@ class Linker {
       this.linkReferences(table);
     }
     // Los últimos: buscar en qué símbolo está cada uno puede gastar lo que quede.
-    const endpoints = tables.modules.flatMap((table) =>
-      table.extraction.endpoints.map((endpoint) => this.linkEndpoint(table, endpoint)),
-    );
+    const routes = new Routes(tables, this.names, references, steps);
+    const endpoints = routes.link();
 
     const diagnostics = this.unresolved;
     if (this.hasMoreUnresolved) diagnostics.push(limitReached({ limit: "unresolved-imports" }));
@@ -157,6 +152,7 @@ class Linker {
       diagnostics.push(limitReached({ limit: "call-targets", count: references.crowded }));
     }
     if (relations.full) diagnostics.push(limitReached({ limit: "relations" }));
+    if (routes.truncated) diagnostics.push(limitReached({ limit: "endpoints" }));
     if (steps.exhausted || tables.cutShort) diagnostics.push(limitReached({ limit: "link-steps" }));
     return { modules, relations: relations.items, endpoints, diagnostics };
   }
@@ -214,30 +210,6 @@ class Linker {
     const { names } = this;
     const symbol = names.pick(found.group, "call") ?? names.pick(found.group, "type");
     return { ...entry, symbolId: (symbol ?? found.group.symbols[0])?.id ?? null };
-  }
-
-  private linkEndpoint(table: ModuleTable, endpoint: ExtractedEndpoint): ExtractedEndpoint {
-    const { handler, at } = endpoint;
-    if (!handler) return endpoint;
-    const from = this.innermost(table, at.span) ?? table.id;
-    // Un nombre que se parece no basta (R25): como si fuera el de un tipo integrado.
-    const reference = { kind: "calls", from, ...handler, builtinName: true } as const;
-    const found = this.references.call(table, reference);
-    const target = found?.targets[0];
-    if (found?.confidence !== "exact" || target?.kind !== "symbol") return endpoint;
-    if (this.steps.exhausted) return endpoint;
-    return { ...endpoint, handlerId: target.id };
-  }
-
-  /** El símbolo más interno que contiene la posición: los padres van antes que sus hijos. */
-  private innermost(table: ModuleTable, { startOffset }: Span): SymbolId | null {
-    const { symbols } = table.extraction;
-    if (!this.steps.spend(symbols.length)) return null;
-    let found: SymbolId | null = null;
-    for (const { id, span } of symbols) {
-      if (span.startOffset <= startOffset && startOffset < span.endOffset) found = id;
-    }
-    return found;
   }
 }
 

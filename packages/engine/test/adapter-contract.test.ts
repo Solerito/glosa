@@ -20,6 +20,7 @@ const files = [
   "projects/ts-basic",
   "projects/js-basic",
   "projects/ts-workspace",
+  "projects/ts-api",
   "projects/py-basic",
   "projects/cs-basic",
   "broken",
@@ -154,7 +155,7 @@ describe.each(["ts-basic", "js-basic"])("expected.json de %s", (project) => {
   });
 });
 
-it("expected.json de ts-workspace, enlazado", async () => {
-  const described = await describeProject(readFolder("projects/ts-workspace"));
-  expect(JSON.parse(JSON.stringify(described))).toEqual(expectedOf("ts-workspace"));
+it.each(["ts-workspace", "ts-api"])("expected.json de %s, enlazado", async (project) => {
+  const described = await describeProject(readFolder(`projects/${project}`));
+  expect(JSON.parse(JSON.stringify(described))).toEqual(expectedOf(project));
 });

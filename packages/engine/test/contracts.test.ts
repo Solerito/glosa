@@ -193,7 +193,19 @@ const extraction: FileExtraction = {
     { ...endpoint, router: "router", handler: { name: "list", receiver: { kind: "self" } } },
     { ...endpoint, router: null, handler: null },
   ],
-  mounts: [{ router: null, child: "router", prefix: "/api", span }],
+  mounts: [
+    {
+      router: null,
+      child: { kind: "name", name: "router" },
+      prefix: "/api",
+      prefixFrom: null,
+      isExact: true,
+      passes: false,
+      span,
+    },
+  ],
+  routers: [{ name: "router", framework: "express", isRoot: false }],
+  constants: [{ name: "BASE", value: "/api" }],
   diagnostics: [],
 };
 

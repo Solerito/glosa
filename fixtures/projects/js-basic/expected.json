@@ -117,6 +117,8 @@
     "references": [],
     "endpoints": [],
     "mounts": [],
+    "routers": [],
+    "constants": [],
     "diagnostics": []
   },
   "single.cjs": {
@@ -201,6 +203,8 @@
     "references": [],
     "endpoints": [],
     "mounts": [],
+    "routers": [],
+    "constants": [],
     "diagnostics": []
   },
   "slug.js": {
@@ -476,6 +480,8 @@
     ],
     "endpoints": [],
     "mounts": [],
+    "routers": [],
+    "constants": [],
     "diagnostics": []
   },
   "store.cjs": {
@@ -1061,6 +1067,8 @@
     ],
     "endpoints": [],
     "mounts": [],
+    "routers": [],
+    "constants": [],
     "diagnostics": []
   }
 }

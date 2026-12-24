@@ -1,0 +1,212 @@
+{
+  "files": {
+    "client.ts": {
+      "imports": ["static axios default>axios"],
+      "references": [
+        "http calls axios.create",
+        "cache instantiates Map",
+        "loadUsers calls axios.get",
+        "loadUsers calls http.post"
+      ],
+      "functions": ["loadUsers 1"]
+    },
+    "express/app.test.ts": {
+      "imports": ["static supertest default>request", "static ./app default>app"],
+      "references": ["- calls it", "- calls request", "- calls ?.expect", "- calls ?.post"],
+      "functions": []
+    },
+    "express/app.ts": {
+      "imports": ["static express default>express", "static ./routes default>api"],
+      "references": [
+        "app calls express",
+        "- calls app.use",
+        "- calls express.json",
+        "- calls ?.send"
+      ],
+      "functions": []
+    },
+    "express/controllers/users.ts": {
+      "imports": ["static express Request>Request Response>Response type"],
+      "references": [
+        "listUsers calls ?.json",
+        "showUser calls ?.json",
+        "createUser calls ?.status",
+        "createUser calls ?.end"
+      ],
+      "functions": ["listUsers 1", "showUser 1", "createUser 1"]
+    },
+    "express/middleware.ts": {
+      "imports": [
+        "static express NextFunction>NextFunction Request>Request Response>Response type"
+      ],
+      "references": [],
+      "functions": ["auth 1"]
+    },
+    "express/routes/index.ts": {
+      "imports": ["static express Router>Router", "static ./users default>users"],
+      "references": ["router calls Router", "- calls router.use"],
+      "functions": []
+    },
+    "express/routes/users.ts": {
+      "imports": [
+        "static express Router>Router",
+        "static ../middleware auth>auth",
+        "static ../controllers/users createUser>createUser listUsers>listUsers showUser>showUser"
+      ],
+      "references": [
+        "router calls Router",
+        "- calls router.post",
+        "- calls router.route",
+        "- calls ?.put"
+      ],
+      "functions": ["uploadAvatar 1", "removeAvatar 1"]
+    },
+    "fastify/orders.ts": {
+      "imports": ["static fastify FastifyInstance>FastifyInstance type"],
+      "references": ["orders calls ?.route", "orders calls ?.post"],
+      "functions": ["listOrders 1", "orders 1", "showOrder 1"]
+    },
+    "fastify/server.ts": {
+      "imports": ["static fastify default>Fastify", "static ./orders default>orders"],
+      "references": ["server calls Fastify", "- calls server.register"],
+      "functions": []
+    },
+    "nest/app.module.ts": {
+      "imports": [
+        "static @nestjs/common Module>Module",
+        "static ./cats.controller CatsController>CatsController"
+      ],
+      "references": ["AppModule calls Module"],
+      "functions": []
+    },
+    "nest/cats.controller.ts": {
+      "imports": [
+        "static @nestjs/common Controller>Controller Delete>Delete Get>Get Param>Param Post>Post UseGuards>UseGuards"
+      ],
+      "references": [
+        "CatsController calls Controller",
+        "CatsController.cats instantiates Map",
+        "CatsController.findAll calls Get",
+        "CatsController.findOne calls Get",
+        "CatsController.findOne calls Param",
+        "CatsController.create calls Post",
+        "CatsController.create calls UseGuards",
+        "CatsController.remove calls Delete"
+      ],
+      "functions": [
+        "CatsController.findAll 1",
+        "CatsController.findOne 1",
+        "CatsController.create 1",
+        "CatsController.remove 1",
+        "CatsController.count 1"
+      ]
+    },
+    "nest/main.ts": {
+      "imports": [
+        "static @nestjs/core NestFactory>NestFactory",
+        "static ./app.module AppModule>AppModule"
+      ],
+      "references": [
+        "bootstrap calls NestFactory.create",
+        "bootstrap calls ?.setGlobalPrefix",
+        "bootstrap calls ?.listen",
+        "- calls bootstrap"
+      ],
+      "functions": ["bootstrap 1"]
+    },
+    "next/app/(public)/status/route.ts": {
+      "imports": [],
+      "references": ["handler calls Response.json"],
+      "functions": ["handler 1"]
+    },
+    "next/app/api/items/[id]/route.ts": {
+      "imports": [],
+      "references": ["GET calls Response.json", "DELETE instantiates Response"],
+      "functions": ["GET 1", "DELETE 1", "helper 1"]
+    },
+    "next/pages/api/legacy/[...slug].ts": {
+      "imports": [],
+      "references": [],
+      "functions": ["legacy 1"]
+    }
+  },
+  "exports": {
+    "client.ts": ["loadUsers = client.ts#loadUsers"],
+    "express/app.test.ts": [],
+    "express/app.ts": ["default = express/app.ts#app"],
+    "express/controllers/users.ts": [
+      "listUsers = express/controllers/users.ts#listUsers",
+      "showUser = express/controllers/users.ts#showUser",
+      "createUser = express/controllers/users.ts#createUser"
+    ],
+    "express/middleware.ts": ["auth = express/middleware.ts#auth"],
+    "express/routes/index.ts": ["default = express/routes/index.ts#router"],
+    "express/routes/users.ts": [
+      "uploadAvatar = express/routes/users.ts#uploadAvatar",
+      "default = express/routes/users.ts#router"
+    ],
+    "fastify/orders.ts": ["default = fastify/orders.ts#orders"],
+    "fastify/server.ts": [],
+    "nest/app.module.ts": ["AppModule = nest/app.module.ts#AppModule"],
+    "nest/cats.controller.ts": ["CatsController = nest/cats.controller.ts#CatsController"],
+    "nest/main.ts": [],
+    "next/app/(public)/status/route.ts": [
+      "GET = next/app/(public)/status/route.ts#handler",
+      "HEAD = next/app/(public)/status/route.ts#handler"
+    ],
+    "next/app/api/items/[id]/route.ts": [
+      "dynamic = next/app/api/items/[id]/route.ts#dynamic",
+      "GET = next/app/api/items/[id]/route.ts#GET",
+      "DELETE = next/app/api/items/[id]/route.ts#DELETE",
+      "helper = next/app/api/items/[id]/route.ts#helper"
+    ],
+    "next/pages/api/legacy/[...slug].ts": ["default = next/pages/api/legacy/[...slug].ts#legacy"]
+  },
+  "relations": [
+    "client.ts imports <axios axios> (2:0)",
+    "express/app.test.ts imports <supertest supertest> (1:0)",
+    "express/app.test.ts imports express/app.ts (2:0)",
+    "express/app.ts imports <express express> (1:0)",
+    "express/app.ts imports express/routes/index.ts (2:0)",
+    "express/controllers/users.ts imports <express express> (1:0)",
+    "express/middleware.ts imports <express express> (1:0)",
+    "express/routes/index.ts imports <express express> (1:0)",
+    "express/routes/index.ts imports express/routes/users.ts (2:0)",
+    "express/routes/users.ts imports <express express> (1:0)",
+    "express/routes/users.ts imports express/middleware.ts (2:0)",
+    "express/routes/users.ts imports express/controllers/users.ts (3:0)",
+    "fastify/orders.ts imports <fastify fastify> (1:0)",
+    "fastify/server.ts imports <fastify fastify> (1:0)",
+    "fastify/server.ts imports fastify/orders.ts (2:0)",
+    "nest/app.module.ts imports <@nestjs/common @nestjs/common> (1:0)",
+    "nest/app.module.ts imports nest/cats.controller.ts (2:0)",
+    "nest/cats.controller.ts imports <@nestjs/common @nestjs/common> (1:0)",
+    "nest/main.ts imports <@nestjs/core @nestjs/core> (1:0)",
+    "nest/main.ts imports nest/app.module.ts (2:0)",
+    "nest/main.ts calls nest/main.ts#bootstrap (10:0)"
+  ],
+  "endpoints": [
+    "GET /health - [express] (express/app.ts:10)",
+    "GET /api/users express/controllers/users.ts#listUsers [express] (express/routes/users.ts:7)",
+    "GET /api/users/:id express/controllers/users.ts#showUser [express] (express/routes/users.ts:8)",
+    "POST /api/users express/controllers/users.ts#createUser [express] (express/routes/users.ts:9)",
+    "PUT /api/users/:id/avatar express/routes/users.ts#uploadAvatar [express] (express/routes/users.ts:10)",
+    "DELETE /api/users/:id/avatar express/routes/users.ts#removeAvatar [express] (express/routes/users.ts:10)",
+    "GET /orders fastify/orders.ts#listOrders [fastify] (fastify/orders.ts:8)",
+    "GET /orders/:id fastify/orders.ts#showOrder [fastify] (fastify/orders.ts:9)",
+    "HEAD /orders/:id fastify/orders.ts#showOrder [fastify] (fastify/orders.ts:9)",
+    "POST /orders - [fastify] (fastify/orders.ts:10)",
+    "GET /ping - [fastify] (fastify/server.ts:8)",
+    "GET /v1/cats nest/cats.controller.ts#CatsController.findAll [nestjs] (nest/cats.controller.ts:7)",
+    "GET /v1/cats/:id nest/cats.controller.ts#CatsController.findOne [nestjs] (nest/cats.controller.ts:12)",
+    "POST /v1/cats nest/cats.controller.ts#CatsController.create [nestjs] (nest/cats.controller.ts:17)",
+    "DELETE /v1/cats/:id nest/cats.controller.ts#CatsController.remove [nestjs] (nest/cats.controller.ts:21)",
+    "DELETE /v1/cats/by-name/:name nest/cats.controller.ts#CatsController.remove [nestjs] (nest/cats.controller.ts:21)",
+    "GET /status next/app/(public)/status/route.ts#handler [next] (next/app/(public)/status/route.ts:3)",
+    "HEAD /status next/app/(public)/status/route.ts#handler [next] (next/app/(public)/status/route.ts:3)",
+    "GET /api/items/:id next/app/api/items/[id]/route.ts#GET [next] (next/app/api/items/[id]/route.ts:3)",
+    "DELETE /api/items/:id next/app/api/items/[id]/route.ts#DELETE [next] (next/app/api/items/[id]/route.ts:7)",
+    "ANY /api/legacy/:slug* next/pages/api/legacy/[...slug].ts#legacy [next] (next/pages/api/legacy/[...slug].ts:1)"
+  ],
+  "diagnostics": []
+}

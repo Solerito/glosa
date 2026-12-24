@@ -230,6 +230,9 @@ export interface Resolved {
   name: string;
   draft: Draft | null;
   from: string | null;
+  /** Donde está escrito. */
+  node: SyntaxNode;
+  typeOnly: boolean;
 }
 
 /** Lo que solo es un tipo va detrás de lo que tiene valor. */
@@ -320,7 +323,8 @@ export function resolveExports(context: Context): Resolved[] {
       // Un nombre declarado varias veces es una sola exportación.
       const entry = declarations.get(name);
       if (!entry) {
-        const added = { name, draft, from };
+        const { node, typeOnly } = pending;
+        const added = { name, draft, from, node, typeOnly };
         declarations.set(name, added);
         add(added);
       } else if (draft && (!entry.draft || rank(draft) < rank(entry.draft))) {
@@ -339,16 +343,16 @@ export function resolveExports(context: Context): Resolved[] {
       }
     }
     if (draft) draft.exportedByName = true;
-    const isNew = add({ name, draft, from });
+    const { node, typeOnly } = pending;
+    const isNew = add({ name, draft, from, node, typeOnly });
     if (isNew && binding && binding.imported !== null) {
-      const typeOnly = binding.typeOnly || pending.typeOnly;
       const { from: specifier, imported } = binding;
       context.reexports.push({
         from: specifier,
         imported,
         local: name,
-        typeOnly,
-        node: pending.node,
+        typeOnly: binding.typeOnly || typeOnly,
+        node,
       });
     }
   }

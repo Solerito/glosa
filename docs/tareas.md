@@ -2,7 +2,7 @@
 
 El detalle de cada tarea (archivos, dependencias, criterios y verificación) está en la sección 10 de `PLAN.md`.
 
-**Siguiente: 1.5**, que empieza por escribir su especificación. Desde la 1.1, primero la especificación aprobada por Unai.
+**Siguiente: 1.6**, que empieza por escribir su especificación. Desde la 1.1, primero la especificación aprobada por Unai.
 
 Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `implementador-web`.
 
@@ -20,7 +20,7 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
 - **1.2** Entrada e inventario (M). Depende de: 1.1. Estado: `hecha`
 - **1.3** Adaptador TypeScript: símbolos (M). Depende de: 1.1. Estado: `hecha`
 - **1.4** Enlazador y relaciones (M). Depende de: 1.3. Estado: `hecha`
-- **1.5** Endpoints, cobertura y secretos (M). Depende de: 1.4. Estado: `pendiente`
+- **1.5** Endpoints, cobertura y secretos (M). Depende de: 1.4. Estado: `hecha`
 - **1.6** Referencia y Markdown (M). Depende de: 1.5. Estado: `pendiente`
 - **1.7** Sistema visual (W). Depende de: 0.3. Estado: `hecha`
 - **1.8** Subir, revisar y analizar (W). Depende de: 1.6 y 1.7. Estado: `pendiente`
@@ -224,7 +224,7 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
   - Las firmas de una función con `satisfies` o `as` no enseñan ese tipo.
 - Pendiente:
   - 1.4: rellenar `imports`, `references`, `complexity` y `throws`. `export =` y `module.exports = x` salen como `default`. Un `require` reexportado ya trae `from`.
-  - 1.5: tapar secretos en firmas, decoradores, `valueType` y valores por defecto.
+  - Resuelto en la 1.5: funciones para tapar secretos en firmas, decoradores, `valueType` y valores por defecto. Aplicarlas es de la 1.6.
   - 1.6: `@fileoverview Texto` deja vacío el resumen del módulo y el texto queda en `tags`; decidir qué se enseña.
   - 1.8: `limit-reached` con `params.limit` `symbols` y `depth` necesita texto.
 
@@ -247,8 +247,8 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
   - Medio: con rutas muy hondas, el tope de pasos tardaba minutos en llegar.
 - Límites conocidos: los del final de la especificación.
 - Pendiente:
-  - 1.5: el enlazador no sabe si el nombre de un `handler`, un `router` o un `child` es de una variable local; el adaptador tiene que preguntárselo a sus ámbitos (`ScopeLog`) antes de entregarlo.
-  - 1.5: poner tope a los endpoints por archivo. `handlerId` solo se rellena si es `exact`. Aplicar los montajes.
+  - Resuelto en la 1.5: el enlazador no sabe si el nombre de un `handler`, un `router` o un `child` es de una variable local; el adaptador tiene que preguntárselo a sus ámbitos (`ScopeLog`) antes de entregarlo.
+  - Resuelto en la 1.5: poner tope a los endpoints por archivo. `handlerId` solo se rellena si es `exact`. Aplicar los montajes.
   - 1.6: `analyzeProject` pasa a `linkProject` todas las rutas del inventario, también las saltadas, y el texto de manifiestos y configuración.
   - 1.8: `limit-reached` con `params.limit` `references`, `relations`, `unresolved-imports`, `link-steps` y `call-targets` necesita texto. También `unresolved-import`.
   - 1.10: las llamadas `inferred` y `ambiguous` son las «posibles».
@@ -288,3 +288,27 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
   - 1.10: montar 10.000 líneas tarda 1,6 s en el portátil (medido antes de corregir el repintado, que no cambia el montaje). Decidir si se trocea o se virtualiza.
   - 1.10: a 900 px con índice, el código enseña unos 34 caracteres.
   - 4.3: `CodeNote` admite un rango y una afirmación de `PLAN.md` 6.4, hasta cuatro. Decidirlo antes.
+
+### 1.5 Endpoints, cobertura y secretos (2026-12-24)
+- Rama: `tarea/1.5-endpoints-cobertura-y-secretos`.
+- Especificación: `docs/specs/1.5-endpoints-cobertura-y-secretos.md`, pendiente de que Unai la revise. Autorizó programar sin aprobarla.
+- Hecho: endpoints de Express, Fastify, NestJS y Next (`adapters/typescript/endpoints` y `linking/routes.ts`), `measureCoverage`, `redactSecrets`, `redactSymbol` y `redactDoc`, y `fixtures/projects/ts-api`. Detalle en `docs/arquitectura.md`.
+- Comprobado: 1.965 pruebas en el motor (antes 1.625) y 142 en web. `pnpm verify` en verde en Windows (sus cinco pasos, con Playwright a 2 workers), con 283 E2E pasados y 14 saltados. CI de GitHub: pendiente.
+- Medida a mano, sin sobrar ni faltar endpoints: Navaja 0 (su API es FastAPI), StepScope 0 y finance-web 6.
+- Hallazgos corregidos, en una ronda:
+  - Grave: un `.env` con BOM o con signos en el valor no se tapaba.
+  - Grave: un nombre de 400.000 caracteres repetido en mil rutas daba 381 MB o hacía lanzar a la extracción.
+  - Medio: no se tapaban cadenas de conexión, YAML entre comillas, un valor en otra línea o de respaldo, ni un parámetro desestructurado con secreto.
+  - Medio: un prefijo desconocido se daba como `exact`.
+  - Medio: un parámetro se confundía con el enrutador que crea la función.
+  - Medio: fallos con `apps/app/app/api` y con `require("./u").router`.
+  - Medio: el enlazador no podía montar algo sin import.
+- Límites conocidos: los del final de la especificación.
+- Pendiente:
+  - 1.6: pasar al enlazador los archivos de prueba sin endpoints, montajes, enrutadores ni constantes.
+  - 1.6: aplicar `redactSymbol` y `redactDoc`, y tapar también rutas y diagnósticos.
+  - 1.6: el aviso `limit-reached` `endpoints` sale del archivo y del enlazador; no duplicarlo.
+  - 1.8: `limit-reached` con `params.limit` `endpoints` necesita texto.
+  - 3.2: el prefijo de `register_blueprint` de Flask sustituye al del `Blueprint`, y `RawMount` no sabe decirlo.
+  - 3.4: los montajes de C# no llevan prefijo hasta que el enlazador busque nombres sin import.
+  - 4.1: decidir si se tapan `docker run -e`, las cabeceras de `curl`, `?api_key=` y `Authorization: Basic`.

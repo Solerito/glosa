@@ -35,6 +35,13 @@ export interface Use {
   end: number;
 }
 
+/** Qué ámbito declara un nombre, visto desde donde se pregunta. `null`: ninguno. */
+export interface Question {
+  asked: string;
+  isType: boolean;
+  scope: Scope | null;
+}
+
 export function declareName(scope: Scope, name: string, flags: number): void {
   scope.names ??= new Map();
   scope.names.set(name, (scope.names.get(name) ?? 0) | flags);
@@ -49,7 +56,7 @@ export type Found =
   | "undeclared";
 
 export class ScopeLog {
-  private readonly events: (Scope | Use | null)[] = [];
+  private readonly events: (Scope | Use | Question | null)[] = [];
 
   open(container: Container | null = null): Scope {
     const scope: Scope = { names: null, container };
@@ -65,10 +72,20 @@ export class ScopeLog {
     this.events.push(use);
   }
 
-  /** Llama a `visit` con cada uso, en orden, y con lo que es su primer nombre. */
+  /** La respuesta se rellena al resolver. */
+  ask(name: string, isType: boolean): Question {
+    const question: Question = { asked: name, isType, scope: null };
+    this.events.push(question);
+    return question;
+  }
+
+  /**
+   * Contesta las preguntas y llama a `visit` con cada uso, en orden, y con lo que es su primer
+   * nombre. Se puede repetir.
+   */
   resolve(
-    isSymbol: (container: Container, name: string) => boolean,
-    visit: (use: Use, found: Found) => void,
+    isSymbol: (container: Container, name: string) => boolean = () => false,
+    visit: (use: Use, found: Found) => void = () => {},
   ): void {
     // De cada nombre, los ámbitos abiertos que lo declaran. Los tipos, aparte.
     const values = new Map<string, Scope[]>();
@@ -92,6 +109,9 @@ export class ScopeLog {
           if (stack) stack.push(event);
           else stacks.set(name, [event]);
         });
+      } else if ("asked" in event) {
+        const stacks = event.isType ? types : values;
+        event.scope = stacks.get(event.asked)?.at(-1) ?? null;
       } else {
         const { root, role } = event;
         const scope = root === null ? null : (role === VALUE ? values : types).get(root)?.at(-1);
