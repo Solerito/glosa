@@ -1,6 +1,13 @@
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
-import { analyzeToReference, heading, openFolder, openHome, openSample } from "./app.ts";
+import {
+  analyzeToReference,
+  goToSection,
+  heading,
+  openFolder,
+  openHome,
+  openSample,
+} from "./app.ts";
 import { expect, test } from "./fixtures.ts";
 
 const WIDTHS = [1360, 360];
@@ -52,6 +59,30 @@ test("R18 R6: opens the reference with the modules and the endpoints", async ({ 
   await expect(main(page).getByRole("heading", { name: "Endpoints" })).toBeVisible();
   await expect(main(page).getByText("Lo atiende").first()).toBeVisible();
   await expect(main(page).getByRole("link", { name: "schedule.ts", exact: true })).toBeVisible();
+});
+
+test("the tab title follows the page when leaving the reference and coming back", async ({
+  page,
+}) => {
+  // Un segundo `<title>` suelto se queda para siempre y tapa el de las páginas siguientes.
+  const titled = async (title: string) => {
+    await expect(page).toHaveTitle(title);
+    await expect(page.locator("title")).toHaveCount(1);
+  };
+  await sample(page);
+  await titled("Referencia · Glosa");
+  await goToSection(page, "Privacidad");
+  await expect(heading(page, "Privacidad")).toBeVisible();
+  await titled("Privacidad · Glosa");
+  await page.getByRole("link", { name: "Volver al proyecto" }).click();
+  await expect(heading(page, "Referencia")).toBeVisible();
+  await titled("Referencia · Glosa");
+  await goToSection(page, "Exportar");
+  await expect(heading(page, "Exportar")).toBeVisible();
+  await titled("Proyecto · Glosa");
+  await page.getByRole("banner").getByRole("link", { name: "Glosa" }).click();
+  await expect(page).toHaveURL("/");
+  await titled("Glosa");
 });
 
 test("R1 R2 R3 R4: walks to a function and back, without names leaving", async ({

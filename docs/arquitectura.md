@@ -760,7 +760,7 @@ La web añade, para pruebas, `@testing-library/dom` 10.4.2, `@testing-library/re
 `.github/workflows/ci.yml`, en pull requests y en push a `main`, con permisos de solo lectura y acciones fijadas por hash. Tres jobs en `ubuntu-latest` con Node 24:
 - `calidad`: `pnpm install --frozen-lockfile`, `pnpm check` y `pnpm typecheck`.
 - `pruebas`: `pnpm install --frozen-lockfile` y `pnpm test`.
-- `build-e2e` (25 minutos): instala los navegadores con `playwright install --with-deps chromium webkit`, y ejecuta `pnpm build` y `pnpm e2e`.
+- `build-e2e` (20 minutos), repetido a la vez para `chromium`, `webkit` y `mobile`, los tres proyectos de Playwright: instala su navegador con `playwright install --with-deps`, y ejecuta `pnpm build` y los E2E de ese proyecto. Si uno falla, los otros terminan. Un proyecto nuevo en `playwright.config.ts` hay que añadirlo también aquí.
 
 `.github/dependabot.yml` revisa npm y GitHub Actions cada semana, con espera de 3 días y agrupando menores y parches.
 
