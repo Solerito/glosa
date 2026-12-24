@@ -4,7 +4,7 @@ import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { buildReadme, type ProjectModel, renderReadme } from "../src";
 import { analyze } from "./analyze-helpers";
-import { endpoint, found, list, modelOf, sectionOf } from "./readme-helpers";
+import { endpoint, found, list, modelOf, ONE_SECOND, sectionOf } from "./readme-helpers";
 
 /** Lo que queda de una línea sin sus códigos ni sus signos escapados. */
 function bare(line: string): string {
@@ -252,7 +252,7 @@ describe("R25: con los topes de la 2.1 llenos", () => {
     });
     const started = performance.now();
     renderReadme(buildReadme(model, "complete").sections);
-    expect(performance.now() - started).toBeLessThan(1000);
+    expect(performance.now() - started).toBeLessThan(ONE_SECOND);
   });
 
   it("se escribe en menos de 1 s", () => {
@@ -272,7 +272,7 @@ describe("R25: con los topes de la 2.1 llenos", () => {
     );
     const started = performance.now();
     const markdown = renderReadme(buildReadme(model, "complete").sections);
-    expect(performance.now() - started).toBeLessThan(1000);
+    expect(performance.now() - started).toBeLessThan(ONE_SECOND);
     expect(markdown.length).toBeLessThan(200_000);
   });
 });

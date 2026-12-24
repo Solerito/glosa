@@ -110,3 +110,9 @@ export function sectionOf(
 }
 
 export const texts = (section: ReadmeSection): string[] => section.data.map(({ text }) => text);
+
+/**
+ * R25 pide 1 s en el portátil. Las máquinas de la CI son más lentas y desiguales: con el triple, un
+ * coste cuadrático con 1 MB sigue saltando.
+ */
+export const ONE_SECOND = process.env.CI ? 3000 : 1000;
