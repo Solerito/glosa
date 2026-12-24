@@ -45,3 +45,22 @@ export const LANGUAGE_NAMES: ReadonlyMap<string, string> = new Map([
   ["python", "Python"],
   ["csharp", "C#"],
 ]);
+
+const MIGRATION_FOLDERS = new Set(["migrations", "migration", "migrate"]);
+
+/**
+ * La carpeta que forma el esquema de un archivo de base de datos (R4 y R7 de la 2.6): la suya y, con
+ * SQL, la de migraciones de la que cuelga, si cuelga de alguna. `""` es la raíz.
+ */
+export function schemaFolder(path: string, source: "prisma" | "sql"): string {
+  const folders = path.split("/").slice(0, -1);
+  if (source === "sql") {
+    const at = folders.findLastIndex((name) => MIGRATION_FOLDERS.has(name.toLowerCase()));
+    if (at >= 0) return folders.slice(0, at + 1).join("/");
+  }
+  return folders.join("/");
+}
+
+/** Si el SQL de esa carpeta de esquema son migraciones. */
+export const isMigrationsFolder = (folder: string): boolean =>
+  MIGRATION_FOLDERS.has(folder.slice(folder.lastIndexOf("/") + 1).toLowerCase());

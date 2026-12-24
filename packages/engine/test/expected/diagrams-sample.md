@@ -148,11 +148,13 @@ Grupos
   docker
 Cajas
   d:db en docker
+  p:
   p:src
   p:src/data
   p:src/domain
   p:src/routes
   p:src/services
+  p: = Tablas: 5
   p:src = Lenguajes: TypeScript | Módulos: 2 | Endpoints: 1
   p:src/data = Lenguajes: TypeScript | Módulos: 2
   p:src/domain = Lenguajes: TypeScript | Módulos: 4

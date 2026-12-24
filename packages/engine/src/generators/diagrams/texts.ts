@@ -2,6 +2,8 @@
 
 export const DIAGRAM_TEXTS = {
   moreMembers: (count: number) => `y ${count} más`,
+  primaryKey: "PK",
+  foreignKey: "FK",
   root: "Raíz del proyecto",
   services: "Servicios de Docker",
   languages: (ids: string[]) => `Lenguajes: ${ids.join(", ")}`,

@@ -314,6 +314,7 @@ const diagnostic = z.strictObject({
     "grammar-unavailable",
     "read-error",
     "manifest-invalid",
+    "schema-unsupported",
     "unsafe-path",
   ]),
   params,

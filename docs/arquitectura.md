@@ -1,6 +1,6 @@
 # Arquitectura
 
-Describe lo que hay hoy (hasta la tarea 2.5). Lo planeado está en `PLAN.md`. Desplegado en <https://glosa-liard.vercel.app>; ver `docs/despliegue.md`.
+Describe lo que hay hoy (hasta la tarea 2.6). Lo planeado está en `PLAN.md`. Desplegado en <https://glosa-liard.vercel.app>; ver `docs/despliegue.md`.
 
 ## Monorepo
 - Gestor: pnpm 12.30.1. `pnpm-workspace.yaml` declara `packages/*` y `apps/*`; hoy existen `packages/engine` y `apps/web`.
@@ -30,7 +30,7 @@ Carpetas y archivos:
 - `src/protocol.ts`: tipos de los mensajes con el worker (ver «Contratos»).
 - `src/adapters`: el contrato (`types.ts`), el registro (`registry.ts`) y el adaptador de TypeScript y JavaScript (ver «Adaptadores»).
 - `src/linking`: une lo que ha dado cada archivo (ver «Enlazador»).
-- `src/analysis`: `coverage.ts` (ver «Cobertura») y `facts/` (ver «Hechos del proyecto»).
+- `src/analysis`: `coverage.ts` (ver «Cobertura»), `facts/` (ver «Hechos del proyecto») y `schemas/` (ver «Esquemas de base de datos»).
 - `src/security`: tapa claves en textos (ver «Secretos»).
 - `src/analyze.ts`: une las piezas (ver «`analyzeProject`»).
 - `src/generators`: `reference/` (ver «Referencia»), `export/` (ver «Markdown»), `readme/` (ver «Generador de README»), `diagrams/` (ver «Grafos»), `markdown.ts` (escape y tablas, común a `export/` y `readme/`) y `texts.ts`, textos en español de los documentos. Los del README están en `readme/texts.ts`.
@@ -47,11 +47,9 @@ El analizador, `hash` (SHA-256), el reloj, la señal y `onProgress` llegan de fu
 
 ### Pasos
 1. `select(overrides)`, siempre. Cada archivo del inventario queda en `files`.
-2. Archivo a archivo: lee, resume sus bytes y guarda el texto en `sources`. Los manifiestos y la configuración van además al enlazador. Si es código, esconde las claves, carga la gramática si falta, analiza y extrae. `bodyHash` es el resumen de `hashText`.
+2. Archivo a archivo: lee, resume sus bytes y guarda el texto en `sources`. Los manifiestos y la configuración van además al enlazador, y los esquemas (`.prisma` y `.sql`) se apartan para el paso 4. Si es código, esconde las claves, carga la gramática si falta, analiza y extrae. `bodyHash` es el resumen de `hashText`.
 3. `linkProject` con todas las rutas del inventario. Los archivos de prueba van sin `endpoints`, `mounts`, `routers` ni `constants`.
-4. Tapa lo que falta, saca los hechos (ver «Hechos del proyecto»), quita diagnósticos repetidos, monta el modelo y mide la cobertura.
-
-`entities` sale vacío (planeado en la 2.6).
+4. Lee los esquemas (ver «Esquemas de base de datos»), tapa lo que falta, saca los hechos (ver «Hechos del proyecto»), quita diagnósticos repetidos, monta el modelo y mide la cobertura.
 
 El progreso tiene las fases `read`, `load`, `parse`, `link` y `generate`. `read` y `parse` se alternan y `done` cuenta archivos.
 
@@ -70,8 +68,57 @@ El progreso tiene las fases `read`, `load`, `parse`, `link` y `generate`. `read`
 ### Claves
 - Antes de analizar, `hideSecrets` hace una copia del código con cada carácter de una clave cambiado por una marca (`ꙮ`). Mide lo mismo y no mueve líneas, así que las posiciones valen. Lo que se recorte de ella ya va tapado.
 - El adaptador solo ve esa copia. Después, `maskHidden` cambia las marcas por `***` y `redactSecrets` vuelve a mirar los textos.
-- Se tapan símbolos, comentarios, módulos, destinos externos, rutas de endpoints, diagnósticos, nombre y origen del proyecto. Por archivo con algo tapado sale `secret-redacted` con `params.count`.
+- Se tapan símbolos, comentarios, módulos, destinos externos, rutas de endpoints, nombres y tipos de las tablas, diagnósticos, nombre y origen del proyecto. Por archivo con algo tapado sale `secret-redacted` con `params.count`.
 - No se tapan `sources`, las rutas de archivos ni los identificadores (`id`, `moduleId` y `parentId`).
+
+## Esquemas de base de datos
+`readSchemas` (`analysis/schemas/read.ts`) recibe el texto de los `.prisma` y `.sql` leídos y devuelve las `entities` del modelo y sus avisos. No ejecuta nada ni se conecta a ninguna base de datos. Los requisitos y los límites conocidos están en `docs/specs/fase-2/2.6-entidad-relacion.md`.
+
+| Archivo de `analysis/schemas` | Qué hace |
+|---|---|
+| `read.ts` | Agrupa los archivos en esquemas, los ordena y llama al lector de cada uno. |
+| `prisma-blocks.ts` | Parte un `.prisma` en bloques, líneas y campos. |
+| `prisma.ts` | Tablas y relaciones de Prisma. |
+| `sql-lexer.ts` | Parte el SQL en piezas y sentencias, sin recursión ni expresiones regulares. |
+| `sql-cursor.ts` | Recorre las piezas de una sentencia. |
+| `sql.ts` | Aplica cada sentencia. |
+| `sql-tables.ts` | Las tablas mientras se aplican y sus claves al acabar. |
+| `report.ts` | Los avisos y los topes. |
+
+### Qué forma un esquema
+- Prisma: los `.prisma` de una misma carpeta.
+- SQL: los `.sql` de una misma carpeta. Si cuelgan de una llamada `migrations`, `migration` o `migrate`, todos los de esa (`schemaFolder`, en `model/conventions.ts`).
+- No se leen las migraciones que cuelgan de la carpeta de un `.prisma`, ni las de al lado que llevan `migration_lock.toml`: saldrían las tablas dos veces.
+- Cada esquema va aparte: puede repetir nombres de tabla y sus relaciones no salen de él.
+
+### Orden de las migraciones
+- Por ruta, con los números comparados como números (`2_` antes que `10_`). Dentro de cada archivo, de arriba abajo.
+- Con nombres de Flyway (`V1_1__x.sql`) manda la versión, y los `R__` van al final.
+- No se aplica lo que deshace: `down.sql`, `*.down.sql`, los `U` de Flyway y, dentro de un archivo, lo que va tras la marca «down» de dbmate, goose o sql-migrate hasta la siguiente «up».
+
+### Qué se entiende
+- Prisma: los `model`, con sus campos, claves, únicos y `@relation`. Dos listas enfrentadas son muchos a muchos. Un `enum` o un `type` no es una tabla. Se usan los nombres del modelo, no los de `@map`.
+- SQL (PostgreSQL, MySQL, SQLite y SQL Server): `CREATE TABLE`, `ALTER TABLE` (añadir, quitar, renombrar y cambiar), `DROP TABLE`, `RENAME TABLE`, `sp_rename`, `ALTER TYPE … RENAME` y los índices únicos.
+- De un bloque `DO $$ … $$` se aplican sus `CREATE TABLE` y `ALTER TABLE`, en todas las ramas de un `IF`.
+- Las temporales no salen y duran lo que su archivo. Las vistas y los índices que no son únicos se saltan.
+- Una clave ajena da una relación. Es de uno a uno si sus columnas son clave o únicas; si no, de uno a muchos.
+
+### Avisos
+- `schema-unsupported`: sentencia sobre tablas que no se entiende, tabla que no se ha visto crear o definida dos veces, clave ajena a una tabla que no aparece, columna o restricción que no aparece, bloque o línea de Prisma roto, o cadena o comentario sin cerrar. Como mucho 20 por archivo, con línea. El resto se sigue leyendo y el archivo queda `partial`.
+- `limit-reached`: `params.limit` es `entities` o `entity-fields`.
+- Si el lector de un esquema falla, sus archivos quedan `failed` (`adapter-failure`) y los demás se leen.
+- Cuenta dentro del tiempo total: lo que no da tiempo a leer queda `skipped` (`limit`).
+- No se avisa del SQL montado en una variable (`EXEC(@sql)`): no se ve.
+
+### Qué no entra nunca
+Ningún valor: `DEFAULT`, `CHECK`, `INSERT`, datos de `COPY`, la `url` del `datasource` ni las listas de valores de un tipo `enum('a','b')`. Del esquema entran nombres, tipos, claves y relaciones.
+
+### Topes
+| Constante (`report.ts`) | Valor |
+|---|---|
+| `MAX_ENTITIES` | 2.000 tablas en todo el proyecto |
+| `MAX_FIELDS` | 500 campos por tabla |
+| `MAX_NAME` | 256 caracteres de un nombre |
 
 ## Referencia
 `buildReference(model)` (`generators/reference/build.ts`) devuelve datos, sin texto en español ni Markdown.
@@ -151,14 +198,14 @@ Está en `generators/readme`. No importa `fflate`. Los requisitos y los límites
 `scan.ts` usa solo su lectura de bloques, con las tablas activadas, para encontrar títulos y lo que queda abierto. No pinta HTML. Se crea al unir el primer README, no al importar el motor. Dentro de citas anidadas no sigue leyendo, por tiempo.
 
 ## Grafos
-Están en `generators/diagrams` y solo importan `model/`. Los requisitos están en `docs/specs/fase-2/2.5-grafos.md`. La web todavía no los usa. La colocación y el dibujo están planeados (2.7 a 2.9).
+Están en `generators/diagrams` y solo importan `model/`. Los requisitos están en `docs/specs/fase-2/2.5-grafos.md` y, el de entidades, en `docs/specs/fase-2/2.6-entidad-relacion.md`. La web todavía no los usa. La colocación y el dibujo están planeados (2.7 a 2.9).
 
 `buildDiagram(model, request)` devuelve un `DiagramGraph`. No cambia el modelo y la misma petición da lo mismo. `cyclesOf(model, tests)` da los ciclos de imports, de mayor a menor.
 
 | Archivo | Qué hace |
 |---|---|
 | `build.ts` | `buildDiagram`: reparte según `request.kind`. |
-| `dependencies.ts`, `classes.ts`, `calls.ts`, `architecture.ts` | Un grafo cada uno: ponen sus cajas y sus líneas. |
+| `dependencies.ts`, `classes.ts`, `calls.ts`, `architecture.ts`, `entities.ts` | Un grafo cada uno: ponen sus cajas y sus líneas. |
 | `graph.ts` | Lo común: junta líneas, cierra carpetas, recorta y cuenta lo que no se ve. |
 | `folder-tree.ts` | Las carpetas que hacen de grupo. |
 | `cycles.ts` | Componentes fuertemente conexos (Tarjan, sin recursión) y `cyclesOf`. |
@@ -174,18 +221,20 @@ Están en `generators/diagrams` y solo importan `model/`. Los requisitos están 
 | `classes` | Clases, interfaces, `struct`, `record` y enumeraciones, con sus miembros. Con `related`, solo las que tienen relación. | `extends` e `implements`. |
 | `calls` | Lo alcanzado desde `from`, con `depth` de 1 a 4, según `direction`. | Llamadas e instanciaciones. Con `possible: false`, sin las `ambiguous`. |
 | `architecture` | Partes del proyecto y, en un grupo aparte, servicios de Docker. | Imports entre partes, con cuántos son. |
+| `entities` | Tablas, con sus campos. | Relaciones. `kind` es la cardinalidad y `label`, sus campos. |
 
-- Sin `tests`, los archivos de prueba no entran. `dependencies` y `classes` se pueden limitar a una carpeta.
+- Sin `tests`, los archivos de prueba no entran. `dependencies`, `classes` y `entities` se pueden limitar a una carpeta.
+- Entidades: cada campo es `nombre: tipo`, con `PK` y `FK` detrás. Salen 20 por caja y cuántos faltan. Cada relación es una línea, también dos entre las mismas tablas. En muchos a muchos, `label` es `null`. Se agrupa por la carpeta del esquema (la raíz queda sin grupo). Un esquema no cuenta como prueba por su nombre de archivo, sí por su carpeta.
 - Ciclos: se calculan antes de agrupar, con los imports que no son `ambiguous`. Los ciclos entre partes no se marcan.
 - Llamadas: las sobrecargas son una caja. Quien instancia una clase cuenta como quien llama a su constructor.
-- Arquitectura: una parte es cada carpeta con manifiesto de proyecto y código. Si no hay más de una, cada carpeta de primer nivel con código (o de `src`, si todo está ahí). Sin `tests`, las carpetas de ejemplos y de datos de prueba no entran. Cada parte lleva en `rows` lenguajes, módulos, endpoints y tablas; lo que está a cero no sale. `entities` está vacío, así que hoy no salen tablas.
+- Arquitectura: una parte es cada carpeta con manifiesto de proyecto y código. Si no hay más de una, cada carpeta de primer nivel con código (o de `src`, si todo está ahí). Sin `tests`, las carpetas de ejemplos y de datos de prueba no entran. Cada parte lleva en `rows` lenguajes, módulos, endpoints y tablas; lo que está a cero no sale.
 
 ### Contrato de cajas y líneas
 `DiagramGraph` está en `model/output.ts`.
 - Caja (`nodes`): `id`, `label`, `rows`, `groupId`, `ref`, `weight`, `type` y `path` (o `null`).
 - Grupo (`groups`): `id`, `label` y `collapsed`. Un grupo cerrado sale además en `nodes`, con el mismo `id` y `type: "folder"`.
-- Línea (`edges`): une dos cajas presentes. Lleva `kind`, `confidence`, `inCycle` y `weight` (cuántas relaciones representa). Las repetidas se juntan y queda la certeza más segura. Una relación `ambiguous` da una línea a cada destino.
-- Las etiquetas (`label`) no se recortan.
+- Línea (`edges`): une dos cajas presentes. Lleva `kind`, `confidence`, `inCycle`, `weight` (cuántas relaciones representa) y `label` (lo que se escribe en ella; `null` fuera de `entities`). Las repetidas se juntan, salvo en `entities`; al juntarse queda la certeza más segura. Una relación `ambiguous` da una línea a cada destino.
+- El `label` de una caja no se recorta. En `entities`, las filas y el `label` de una línea se cortan a 80 caracteres.
 
 ### Tope y grupos
 - Nunca hay más de 150 cajas a la vista (`MAX_DIAGRAM_NODES`), contando los grupos cerrados.
@@ -220,7 +269,7 @@ Los tipos y sus requisitos están en `docs/specs/fase-1/1.1-modelo-y-contratos.m
 | `input.ts` | La entrada (`ProjectInput`, `BinarySource`) y el inventario previo al análisis. |
 | `output.ts` | `StoredProject` (modelo y texto de los archivos), `SourceStore`, comentarios, grafos, colocación y opciones de exportación. |
 | `ids.ts` | `moduleId` y `symbolId`. |
-| `conventions.ts` | Convenciones comunes del análisis y los generadores: carpetas de ejemplo, de prueba y ocultas, archivos de ejemplo de `.env`, gestores de Node y nombres de los lenguajes. |
+| `conventions.ts` | Convenciones comunes del análisis y los generadores: carpetas de ejemplo, de prueba y ocultas, archivos de ejemplo de `.env`, gestores de Node, nombres de los lenguajes y carpetas de migraciones y de esquema. |
 | `paths.ts` | `isSafePath`: qué ruta es relativa y segura. |
 | `schema.ts` | Esquema de `zod` del proyecto guardado. |
 | `references.ts` | Comprobaciones entre datos que el esquema no ve. |
@@ -739,6 +788,7 @@ Los requisitos están en `docs/specs/fase-1/1.8-subir-revisar-y-analizar.md`.
 - `input/sources.ts`: con `showDirectoryPicker` o al soltar, recorre la carpeta sin entrar en lo que descarta `omittedFolderReason`. Con `webkitdirectory`, lo descarta después. Se para en 20.000 archivos. El motor se importa al usarlo, para que no llegue a la portada.
 - El ejemplo es `/sample/taller.zip`. Se descarga una vez.
 - Los textos de los códigos del motor (fallos, saltos, avisos y topes) están en `es-project.ts`; los de entrada y del worker, en `es.ts`.
+- De los esquemas, la web solo tiene los textos del aviso `schema-unsupported` y de los topes `entities` y `entity-fields`. Todavía no enseña las tablas.
 
 ### Textos
 | Archivo de `src/texts` | Qué lleva |

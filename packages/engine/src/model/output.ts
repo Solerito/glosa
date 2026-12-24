@@ -46,6 +46,8 @@ export interface DiagramGraph {
     inCycle: boolean;
     /** Cuántas relaciones representa. */
     weight: number;
+    /** En el de entidades, los campos de la clave ajena; en los demás, `null`. */
+    label: string | null;
   }[];
   /** Siempre visible para el usuario. */
   omitted: { nodes: number; edges: number };

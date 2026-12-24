@@ -38,6 +38,10 @@ export interface Line {
   inCycle: boolean;
   /** Cuántas relaciones representa. */
   weight: number;
+  /** Lo que se escribe en la línea. */
+  label?: string | null;
+  /** Con él, la línea no se junta con otra entre las mismas cajas y del mismo tipo. */
+  tag?: number;
 }
 
 /**
@@ -52,13 +56,13 @@ const CONFIDENCE: readonly Confidence[] = ["ambiguous", "inferred", "exact"];
 export const surest = (a: Confidence, b: Confidence): Confidence =>
   CONFIDENCE.indexOf(a) >= CONFIDENCE.indexOf(b) ? a : b;
 
-/** Las líneas, una por origen, destino y tipo, con la certeza más segura de las suyas. */
+/** Las líneas, una por origen, destino, tipo y `tag`, con la certeza más segura de las suyas. */
 export class Lines {
   private readonly found = new Map<string, Line>();
 
   /** Con `sums`, lo que representa la segunda se suma; sin él, es la misma relación repetida. */
   add(line: Line, sums = false): void {
-    const key = `${line.from} ${line.to} ${line.kind}`;
+    const key = `${line.from} ${line.to} ${line.kind} ${line.tag ?? ""}`;
     const same = this.found.get(key);
     if (!same) {
       this.found.set(key, { ...line });
@@ -314,7 +318,7 @@ export function assemble(
     groups: shown,
     edges: joined.all
       .sort((a, b) => a.from - b.from || a.to - b.to || byText(a.kind, b.kind))
-      .map(({ from, to, kind, confidence, inCycle, weight }, i) => ({
+      .map(({ from, to, kind, confidence, inCycle, weight, label = null }, i) => ({
         id: `e${i}`,
         from: nodes[from]?.id ?? "",
         to: nodes[to]?.id ?? "",
@@ -322,6 +326,7 @@ export function assemble(
         confidence,
         inCycle,
         weight,
+        label,
       })),
     omitted: {
       nodes: boxes.length - kept.filter(({ box }) => box >= 0).length,
