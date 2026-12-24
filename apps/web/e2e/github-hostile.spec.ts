@@ -148,10 +148,22 @@ test("R4: una respuesta 200 que no es un zip no tira el proyecto abierto", async
   await withProject(page);
   await address(page).fill("o/r");
   await address(page).press("Enter");
-  await expect(page.getByText("No se puede leer el zip")).toBeVisible();
+  await expect(page.getByText("GitHub no ha respondido bien")).toBeVisible();
   await expect(address(page)).toHaveValue("o/r");
   await page.goForward();
   await expect(heading(page, REVIEW)).toBeVisible();
+});
+
+test("R4: un zip que llega cortado como si estuviera entero no culpa al zip", async ({ page }) => {
+  const zip = await sample(page);
+  await page.route("**/api/repo**", (route) =>
+    route.fulfill({ status: 200, body: zip.subarray(0, zip.length / 2) }),
+  );
+  await openHome(page);
+  await address(page).fill("o/r");
+  await address(page).press("Enter");
+  await expect(page.getByText("GitHub no ha respondido bien")).toBeVisible();
+  await expect(page.getByText("No se puede leer el zip")).toHaveCount(0);
 });
 
 test("R4: un repositorio vacío da el mensaje de la 1.8", async ({ page }) => {
