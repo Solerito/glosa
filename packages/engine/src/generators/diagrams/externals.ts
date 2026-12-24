@@ -1,0 +1,16 @@
+// El nombre del paquete de un import de fuera (R11 de la 2.5). Cuando el análisis no ha visto un
+// paquete declarado, lo que hay es el texto del import.
+
+/** Una dirección o unos datos escritos en el propio import. */
+const NOT_A_PACKAGE = /^(?:data|blob):|:\/\//i;
+
+/** `null` si no es un paquete. `fs`, `node:fs` y `fs/promises` son `fs`. */
+export function packageOf(name: string, packageName: string | null): string | null {
+  if (packageName !== null) return packageName;
+  if (NOT_A_PACKAGE.test(name)) return null;
+  const bare = name.startsWith("node:") ? name.slice("node:".length) : name;
+  // Otro prefijo, como `bun:`, se queda como está.
+  if (bare.includes(":")) return bare;
+  const slash = bare.indexOf("/");
+  return slash > 0 ? bare.slice(0, slash) : bare;
+}

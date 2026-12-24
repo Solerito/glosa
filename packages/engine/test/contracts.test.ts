@@ -60,9 +60,30 @@ const requests: Record<EngineRequest["type"], EngineRequest> = {
     jobId: "1",
     graph: {
       kind: "calls",
-      nodes: [{ id: "n", label: "n", rows: ["a"], groupId: "g", ref: "m:a.ts", weight: 1 }],
+      nodes: [
+        {
+          id: "n",
+          label: "n",
+          rows: ["a"],
+          groupId: "g",
+          ref: "m:a.ts",
+          weight: 1,
+          type: "module",
+          path: "a.ts",
+        },
+      ],
       groups: [{ id: "g", label: "g", collapsed: false }],
-      edges: [{ id: "e", from: "n", to: "n", kind: "calls", confidence: "exact", inCycle: true }],
+      edges: [
+        {
+          id: "e",
+          from: "n",
+          to: "n",
+          kind: "calls",
+          confidence: "exact",
+          inCycle: true,
+          weight: 2,
+        },
+      ],
       omitted: { nodes: 0, edges: 0 },
     },
   },

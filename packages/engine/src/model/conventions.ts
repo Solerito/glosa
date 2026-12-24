@@ -37,3 +37,11 @@ export const ENV_EXAMPLE_FILES: readonly string[] = [
 ];
 
 export const NODE_MANAGERS: readonly string[] = ["npm", "pnpm", "yarn", "bun"];
+
+/** El nombre de un lenguaje por el identificador de su adaptador. */
+export const LANGUAGE_NAMES: ReadonlyMap<string, string> = new Map([
+  ["typescript", "TypeScript"],
+  ["javascript", "JavaScript"],
+  ["python", "Python"],
+  ["csharp", "C#"],
+]);

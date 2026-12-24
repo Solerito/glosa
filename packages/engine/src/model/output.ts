@@ -1,5 +1,5 @@
 // Lo que sale del motor además del modelo.
-import type { Confidence, FilePath, ModuleId, ProjectModel, SymbolId } from "./project";
+import type { Confidence, FilePath, ModuleId, ProjectModel, SymbolId, SymbolKind } from "./project";
 
 /** Un proyecto guardado: el modelo y el texto de sus archivos, unidos por ruta. */
 export interface StoredProject {
@@ -31,6 +31,10 @@ export interface DiagramGraph {
     groupId: string | null;
     ref: ModuleId | SymbolId | null;
     weight: number;
+    /** Qué es: el `kind` de su símbolo o una de las otras. */
+    type: SymbolKind | "module" | "package" | "folder" | "part" | "service" | "entity";
+    /** El archivo o la carpeta donde está; `null` si no está en ninguno. */
+    path: FilePath | null;
   }[];
   groups: { id: string; label: string; collapsed: boolean }[];
   edges: {
@@ -40,6 +44,8 @@ export interface DiagramGraph {
     kind: string;
     confidence: Confidence;
     inCycle: boolean;
+    /** Cuántas relaciones representa. */
+    weight: number;
   }[];
   /** Siempre visible para el usuario. */
   omitted: { nodes: number; edges: number };

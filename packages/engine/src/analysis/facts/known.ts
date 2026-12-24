@@ -160,14 +160,6 @@ export const MANAGERS: ReadonlyMap<string, Manager> = new Map<string, Manager>([
   ["pdm", { ecosystem: "python", install: "pdm install" }],
 ]);
 
-/** El nombre de un lenguaje por el identificador de su adaptador. */
-export const LANGUAGE_NAMES: ReadonlyMap<string, string> = new Map([
-  ["typescript", "TypeScript"],
-  ["javascript", "JavaScript"],
-  ["python", "Python"],
-  ["csharp", "C#"],
-]);
-
 /** Lo que dice un archivo de que se usa un gestor: el gestor y su comando. */
 export function managerClaims(name: string, version: string | null, span: Span | null): Claims {
   const manager = MANAGERS.get(name);
