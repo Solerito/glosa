@@ -430,6 +430,8 @@ test("lists 200 children at a time in a project with 19000 files", async ({
 
 test("causes no long task in the main thread while analyzing", async ({ page, browserName }) => {
   test.skip(browserName !== "chromium", "`longtask` solo existe en Chromium");
+  // Son 600 archivos y 17 MB: en la CI ha tardado de 16 s a más de 30, el tope general.
+  test.setTimeout(120_000);
   // La hora a la que llega el resultado, para apartar la tarea que lo recibe.
   await page.addInitScript(() => {
     const Real = window.Worker;
