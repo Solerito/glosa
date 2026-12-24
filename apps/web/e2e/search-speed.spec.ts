@@ -45,6 +45,7 @@ test("R5: searching 20,000 symbols answers each keystroke in time", async ({ pag
   await expect(status).not.toContainText("Preparando", { timeout: 60_000 });
   const preparing = await longest();
 
+  let worst = 0;
   // De la pulsación al siguiente pintado con los resultados ya puestos.
   await field.evaluate((input) => {
     const times: number[] = [];
@@ -54,20 +55,24 @@ test("R5: searching 20,000 symbols answers each keystroke in time", async ({ pag
     });
     Object.assign(window, { keystrokes: times });
   });
-  for (const query of ["load", "registro", "se", "recrd"]) {
+  const perQuery: string[] = [];
+  for (const query of ["load", "registro", "se", "recrd", "loadUser", "load user"]) {
     await field.fill("");
+    await page.evaluate(() => (window as unknown as { keystrokes: number[] }).keystrokes.splice(0));
     await field.pressSequentially(query, { delay: 250 });
+    const times = await page.evaluate(
+      () => (window as unknown as { keystrokes: number[] }).keystrokes,
+    );
+    perQuery.push(`${query} ${Math.round(Math.max(...times))}`);
+    worst = Math.max(worst, ...times);
   }
   const typing = await longest();
   // La medida vale porque están los 20.000.
   await field.fill("load");
   await expect(status).toContainText("20.000 resultados");
-  const worst = await page.evaluate(() =>
-    Math.round(Math.max(...(window as unknown as { keystrokes: number[] }).keystrokes)),
-  );
   console.log(
     // Solo se anotan las tareas de más de 50 ms: un 0 es que no hubo ninguna.
-    `R5: tarea larga al preparar ${preparing} ms y al escribir ${typing} ms; peor pulsación ${worst} ms`,
+    `R5: tarea larga al preparar ${preparing} ms y al escribir ${typing} ms; peor pulsación ${Math.round(worst)} ms (${perQuery.join(", ")})`,
   );
   // Con margen para una máquina cargada: la medida exacta sale arriba.
   expect(preparing).toBeLessThan(100);

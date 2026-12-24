@@ -402,11 +402,13 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
 ### 1.11 Buscador, cobertura y guardado (2026-12-24)
 - Rama: `tarea/1.11-buscador-cobertura-y-guardado`.
 - Especificación: `docs/specs/1.11-buscador-cobertura-y-guardado.md`, pendiente de que Unai la revise. Autorizó programar sin aprobarla. Sus cambios, al final, también.
-- Hecho: buscador, vista `#vista=cobertura` y guardado en IndexedDB con la lista en la portada; capturas en `docs/capturas/1.11/`. Añadidas `idb` 8.0.4 y `minisearch` 7.2.0, solo en la web. Detalle en `docs/arquitectura.md`.
-- Comprobado: los cinco pasos de `pnpm verify` en verde en Windows: 2.109 pruebas del motor, 415 de la web y 583 E2E (86 saltados). CI de GitHub: pendiente. Tras las correcciones no hubo segunda pasada de `probador` ni de `guardian`.
+- Hecho: buscador, vista `#vista=cobertura` y guardado en IndexedDB con la lista en la portada; capturas en `docs/capturas/1.11/`. Añadida `idb` 8.0.4, solo en la web. Detalle en `docs/arquitectura.md`.
+- Comprobado: los cinco pasos de `pnpm verify` en verde en Windows: 2.109 pruebas del motor, 415 de la web y 583 E2E (86 saltados).
+- CI: falló en el pull request 17. Los E2E no cabían en 15 minutos (ahora, 25) y una pulsación del buscador llegó a 105 ms. Se cambió `minisearch` por un índice propio. La nueva CI está pendiente.
+- Tras las correcciones no hubo segunda pasada de `probador` ni de `guardian`.
 - Medidas:
   - JavaScript inicial de la portada: 162 kB.
-  - Con 20.000 símbolos, preparar el índice tarda 1,1 s en Node, con pausas de 23 ms como mucho. La peor pulsación, entre 42 y 65 ms en Chromium.
+  - Con 20.000 símbolos, preparar el índice tarda unos 0,8 s en Node, con pausas de 27 ms como mucho. La peor pulsación, de 17 a 19 ms en Chromium; con `minisearch`, 111.
   - Guardar 120.000 símbolos para la página 0,4 s. Con 240.000 cerraba la pestaña: por encima de 150.000 símbolos y relaciones no se guarda y se avisa.
 - Hallazgos de la ronda, ninguno grave:
   - Medio: un guardado que fallaba a medias dejaba una ficha sin proyecto.

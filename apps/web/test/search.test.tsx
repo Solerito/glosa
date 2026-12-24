@@ -94,15 +94,17 @@ describe("search index", () => {
     }, 1);
     const built = await buildSearchIndex(documents);
     clearInterval(beat);
-    const times = ["l", "lo", "load", "loadUser", "registro", "s", "recrd"].map((query) => {
+    const queries = ["l", "lo", "load", "loadUser", "load user record", "registro", "s", "recrd"];
+    const times = queries.map((query) => {
       const start = performance.now();
       built.search(query);
       return Math.round(performance.now() - start);
     });
     console.log(`índice: pausa máxima ${Math.round(longest)} ms; consultas ${times.join(", ")} ms`);
-    // Con margen para una máquina cargada: la medida exacta sale arriba.
-    expect([...times].sort((a, b) => a - b)[3]).toBeLessThan(100);
-    expect(longest).toBeLessThan(250);
+    // La peor, no la mediana. La medida exacta sale arriba.
+    expect(Math.max(...times)).toBeLessThan(100);
+    // El doble de lo que pide R5: el reloj de Windows va a saltos de 15 ms.
+    expect(longest).toBeLessThan(100);
   }, 30_000);
 });
 

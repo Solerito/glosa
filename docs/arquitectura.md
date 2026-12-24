@@ -458,7 +458,7 @@ Para la entrada hay tres zips, cada uno con su `ORIGEN.md`: `fixtures/github/slu
 
 ## Web
 `apps/web` (`@glosa/web`, privado). Next 16.5.3, React 19.3.1 y Tailwind 4.3.5 (con `@tailwindcss/turbopack`).
-- Depende de `@glosa/engine`, `idb` 8.0.4 (ver «Guardado») y `minisearch` 7.2.0 (ver «Buscador»). Estas dos, solo en la web.
+- Depende de `@glosa/engine`, `idb` 8.0.4 (ver «Guardado»), solo en la web.
 - `src/storage`: los proyectos guardados. `src/search`: el índice del buscador.
 - `src/app`: `layout.tsx`, `page.tsx` (`/`), `proyecto/` (`/proyecto`), `api/repo/` (ver «Repositorios de GitHub»), las páginas de error, `globals.css`, `fonts.ts` y `favicon.ico`.
 - `src/components` y `src/fonts`: piezas y fuentes (ver «Interfaz»). `components/screens` son las pantallas (ver «Pantallas») y `components/reference`, las partes de la referencia (ver «Referencia y ficha»).
@@ -597,9 +597,9 @@ Los requisitos de esta sección y las dos siguientes están en `docs/specs/1.11-
 
 ## Buscador
 - Se abre con el botón de la cabecera, `Ctrl+K`, `⌘K` o `/` (este, fuera de los campos). `components/search.tsx` descarga el diálogo (`search-dialog.tsx`) al abrirlo.
-- `search/index.ts` indexa con `minisearch` símbolos, módulos y endpoints, por nombre, ruta y resumen. Solo en memoria. Se prepara en la primera apertura, por tandas de 250.
+- `search/index.ts` es un índice invertido propio de símbolos, módulos y endpoints, por nombre, ruta y resumen. Solo en memoria. Sustituye a `minisearch`, que está en `PLAN.md` 3.1: con 20.000 símbolos, buscar dos palabras tardaba 150 ms. Se prepara en la primera apertura, por tandas de 250.
 - Busca por principio de palabra y por trozos de `camelCase`, sin mayúsculas ni tildes, con una errata desde 5 letras.
-- Primero el nombre exacto, luego lo exportado y luego la puntuación. Enseña 20 y «Ver más».
+- Primero el nombre exacto, luego lo exportado y luego la puntuación: pesa más el nombre que la ruta y la ruta que el resumen. A igualdad, el orden del proyecto. Enseña 20 y «Ver más».
 - Solo usa los primeros 100 caracteres y 8 términos.
 
 ## Vista de cobertura

@@ -1,8 +1,8 @@
 "use client";
 
 /**
- * El botón de buscar y sus atajos. El buscador se descarga al abrirlo: la portada no carga
- * `minisearch`.
+ * El botón de buscar y sus atajos. El buscador se descarga al abrirlo: la portada no lo
+ * carga.
  */
 import type { StoredProject } from "@glosa/engine";
 import { type ComponentType, useCallback, useEffect, useRef, useState } from "react";
