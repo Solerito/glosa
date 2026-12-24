@@ -31,7 +31,23 @@ const isBase64 = (core: string) => BASE64.test(core.replaceAll("\\/", "/"));
 
 const isKeyLine = (core: string) => isBase64(core) || HEADER.test(core);
 
-function redactBody(body: string, offset: number, closed: boolean, group: number): Finding[] {
+/**
+ * En un archivo entero, una palabra suelta o el cierre de un comentario no son una línea de clave:
+ * taparlos rompería el código.
+ */
+const isKeyLineInCode = (core: string) =>
+  HEADER.test(core) ||
+  (isBase64(core) &&
+    (core.length >= MIN_FIRST_LINE || (core.length >= 4 && /[0-9+/=]/.test(core))));
+
+function redactBody(
+  body: string,
+  offset: number,
+  closed: boolean,
+  group: number,
+  isCode: boolean,
+): Finding[] {
+  const isKey = isCode ? isKeyLineInCode : isKeyLine;
   const found: Finding[] = [];
   let at = offset;
   let looksLikeKey = closed;
@@ -46,8 +62,12 @@ function redactBody(body: string, offset: number, closed: boolean, group: number
           if (!isLong && !HEADER.test(core)) return found;
           looksLikeKey = true;
         }
-        // Sin línea final, todo lo que sigue es clave.
-        if (!closed || isKeyLine(core)) found.push({ start: at + from, end: at + to, group });
+        // Sin línea final, todo lo que sigue es clave. En un archivo entero, lo que sigue es el
+        // resto del programa: se para en la primera línea que no lo parece.
+        if (isCode && !closed && !isKey(core)) return found;
+        if ((!closed && !isCode) || isKey(core)) {
+          found.push({ start: at + from, end: at + to, group });
+        }
       }
     }
     at += line.length;
@@ -55,7 +75,7 @@ function redactBody(body: string, offset: number, closed: boolean, group: number
   return found;
 }
 
-export function privateKeys(text: string, found: Finding[]): void {
+export function privateKeys(text: string, found: Finding[], isCode = false): void {
   const starts = [...text.matchAll(BEGIN)];
   // La siguiente línea final: se busca hacia delante, sin repetir.
   let end = -2;
@@ -65,6 +85,6 @@ export function privateKeys(text: string, found: Finding[]): void {
     const next = starts[index + 1]?.index ?? text.length;
     const closed = end >= 0 && end <= next;
     const body = text.slice(from, closed ? end : next);
-    for (const finding of redactBody(body, from, closed, index)) found.push(finding);
+    for (const finding of redactBody(body, from, closed, index, isCode)) found.push(finding);
   }
 }

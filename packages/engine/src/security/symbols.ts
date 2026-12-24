@@ -29,7 +29,7 @@ function docWith(doc: DocComment, redact: Redact): DocComment {
     throws: doc.throws.map(({ type, text }) => ({ type: redact(type), text: redact(text) })),
     examples: doc.examples.map(redact),
     deprecated: doc.deprecated === null ? null : redact(doc.deprecated),
-    tags: doc.tags.map(({ name, text }) => ({ name, text: redact(text) })),
+    tags: doc.tags.map(({ name, text }) => ({ name: redact(name), text: redact(text) })),
   };
 }
 

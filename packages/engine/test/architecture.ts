@@ -93,6 +93,8 @@ const LAYERS = new Map<string, Layer>([
   ["analysis", ONLY_MODEL],
   ["security", ONLY_MODEL],
   ["generators", ONLY_MODEL],
+  // Solo quien escribe el zip.
+  ["generators/export", { folders: ["model"], packages: ["fflate"] }],
   ["adapters", { folders: ["model", "parsing"], packages: [] }],
   ["linking", { folders: ["model"], modules: ["adapters/types"], packages: [] }],
   ["explain", { folders: ["model", "security"], packages: ["zod"] }],
@@ -115,7 +117,8 @@ export interface LayerViolation {
 export function findLayerViolations(file: string, source: string): LayerViolation[] {
   if (UNRESTRICTED.has(file)) return [];
   const area = file.split("/")[0] ?? file;
-  const layer = LAYERS.get(area);
+  // Una subcarpeta con sus propias reglas manda sobre la carpeta.
+  const layer = LAYERS.get(file.split("/").slice(0, 2).join("/")) ?? LAYERS.get(area);
   if (!layer) return [{ name: `${area} no está en la tabla`, line: 1 }];
 
   return findImports(source).flatMap(({ specifier, line }) => {

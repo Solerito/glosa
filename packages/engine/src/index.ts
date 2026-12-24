@@ -1,6 +1,22 @@
 export { languageAdapters, type SymbolAdapter } from "./adapters/registry";
 export type * from "./adapters/types";
 export { measureCoverage } from "./analysis/coverage";
+export {
+  type AnalyzeProgress,
+  type AnalyzeRequest,
+  type AnalyzeResult,
+  analyzeProject,
+} from "./analyze";
+export { type ExportResult, exportProject } from "./generators/export/export";
+export {
+  buildReference,
+  type Reference,
+  type ReferenceCalls,
+  type ReferenceEndpoint,
+  type ReferenceLink,
+  type ReferenceModule,
+  type ReferenceSymbol,
+} from "./generators/reference/build";
 export type { SourceLanguage } from "./input/classify";
 export { type InputFailure, type OpenedInput, openInput, type ReadResult } from "./input/open";
 export { omittedFolderReason } from "./input/rules";
