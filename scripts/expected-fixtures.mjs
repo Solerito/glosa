@@ -8,7 +8,7 @@ import { registerHooks } from "node:module";
 /** De estos se guarda todo lo que da cada archivo. */
 const EXTRACTED = ["ts-basic", "js-basic"];
 /** De estos, lo enlazado, en líneas. */
-const LINKED = ["ts-workspace"];
+const LINKED = ["ts-workspace", "ts-api"];
 const WIDTH = 100;
 
 // Node quita los tipos, pero no completa las extensiones que omite `src`.

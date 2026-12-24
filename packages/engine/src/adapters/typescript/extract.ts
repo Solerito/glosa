@@ -5,6 +5,7 @@ import type { ExtractedSymbol, ExtractInput, FileExtraction } from "../types";
 import { type Comment, collectComments } from "./comments";
 import { Context, type Draft, type Item, type LanguageRules, lineStartsOf } from "./context";
 import { declare, isClass, isFunction, queue, type Statement } from "./declarations";
+import { type Routes, readRoutes } from "./endpoints/build";
 import { headerBroken, lostExports, syntaxErrors } from "./errors";
 import { commonJs, exportStatement, recordImport, resolveExports } from "./exports";
 import { hashTexts } from "./hash-text";
@@ -286,6 +287,19 @@ function fillReferences(
   );
 }
 
+/** Quien atiende un endpoint y es del archivo, si ha salido. */
+function withHandlers(
+  { symbols }: FileExtraction,
+  { endpoints }: Routes,
+  ids: ReadonlyMap<Draft, SymbolId>,
+): FileExtraction["endpoints"] {
+  const kept = new Set<SymbolId>(symbols.map(({ id }) => id));
+  return endpoints.map(({ endpoint, draft }) => {
+    const id = draft && ids.get(draft);
+    return id && kept.has(id) ? { ...endpoint, handlerId: id } : endpoint;
+  });
+}
+
 export function extractFile(input: ExtractInput, rules: LanguageRules): FileExtraction {
   const { path, source, tree, signal } = input;
   const root = tree.rootNode;
@@ -315,11 +329,14 @@ export function extractFile(input: ExtractInput, rules: LanguageRules): FileExtr
   const usage = readUsage(context, tree, signal);
   const nextId = createSymbolIds(path);
   const ids = new Map(context.drafts.map((draft) => [draft, nextId(draft.qualifiedName)]));
-  const entries: ExportEntry[] = resolveExports(context).map(({ name, draft, from }) => ({
+  const exported = resolveExports(context);
+  const entries: ExportEntry[] = exported.map(({ name, draft, from }) => ({
     name,
     symbolId: (draft && ids.get(draft)) ?? null,
     from,
   }));
+  const routes = readRoutes(context, usage.routes, usage.scopes, exported, path);
+  if (!routes.complete) context.limits.add("endpoints");
   const syntax = syntaxWarnings(path, root);
   const warnings = () => [
     ...syntax,
@@ -341,14 +358,17 @@ export function extractFile(input: ExtractInput, rules: LanguageRules): FileExtr
     symbols: [],
     imports: [],
     references: [],
-    // De la 1.5.
-    endpoints: [],
-    mounts: [],
+    // Van ya puestos: cuentan para el tamaño antes que los símbolos.
+    endpoints: routes.endpoints.map(({ endpoint }) => endpoint),
+    mounts: routes.mounts,
+    routers: routes.routers,
+    constants: routes.constants,
     diagnostics: warnings(),
   };
   const { complete, free } = fillSymbols(result, toSymbols(context, path, ids), entries);
   if (!complete) context.limits.add("symbols");
   if (!fillReferences(result, context, usage, ids, free)) context.limits.add("references");
   result.diagnostics = warnings();
+  result.endpoints = withHandlers(result, routes, ids);
   return result;
 }

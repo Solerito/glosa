@@ -1,0 +1,15 @@
+{
+  "name": "ts-api",
+  "private": true,
+  "dependencies": {
+    "@nestjs/common": "^11.0.0",
+    "@nestjs/core": "^11.0.0",
+    "axios": "^1.0.0",
+    "express": "^5.0.0",
+    "fastify": "^5.0.0",
+    "next": "^16.0.0"
+  },
+  "devDependencies": {
+    "supertest": "^7.0.0"
+  }
+}

@@ -111,7 +111,7 @@ export class Context {
   readonly exports: PendingExport[] = [];
   readonly imports = new Map<string, Binding>();
   readonly reexports: Reexport[] = [];
-  readonly limits = new Set<"symbols" | "depth" | "references">();
+  readonly limits = new Set<"symbols" | "depth" | "references" | "endpoints">();
   /** Sentencias que han aparecido al mirar otra. */
   readonly pending: Item[] = [];
   /** Cuerpos de `namespace`: sus sentencias se miran una a una. */

@@ -1,0 +1,678 @@
+// Lo que el recorrido de `usage.ts` apunta para los endpoints: qué es cada nombre, las llamadas que
+// pueden declarar rutas y las clases decoradas. No decide nada: el ámbito de un nombre no se sabe
+// hasta el final, y para entonces está `build.ts`. Todo en la misma pasada y sin recursión.
+import type { RawReference } from "../../types";
+import { calleeOf } from "../callee";
+import type { Draft } from "../context";
+import { callPath, requiredPath, requireNames } from "../imports";
+import type { Question, Scope, ScopeLog } from "../scopes";
+import { literalText, namedChildren, type SyntaxNode, unwrap } from "../source";
+import { codeOf, type Part, partsOf } from "./paths";
+
+/** Llamadas que se guardan de un archivo, sean rutas o no. */
+export const MAX_CALLS = 20_000;
+/** Cuántos métodos decorados. */
+const MAX_DECORATED = 2_000;
+/** Elementos de una lista de rutas, de métodos o de hijos. */
+const MAX_LIST = 1_000;
+/** Tramos de `a.b.c`. */
+const MAX_MEMBERS = 8;
+/** Un texto más largo no es una ruta de archivo, y repetido en cada montaje llenaría la memoria. */
+export const MAX_SPECIFIER = 1024;
+
+export const VERBS = new Map([
+  ["get", "GET"],
+  ["post", "POST"],
+  ["put", "PUT"],
+  ["patch", "PATCH"],
+  ["delete", "DELETE"],
+  ["head", "HEAD"],
+  ["options", "OPTIONS"],
+  ["all", "ANY"],
+] as const);
+
+export const ROUTE_WORDS: ReadonlySet<string> = new Set([
+  ...VERBS.keys(),
+  "route",
+  "use",
+  "register",
+  "setGlobalPrefix",
+]);
+/** Devuelven lo mismo sobre lo que se llaman, así que se pueden encadenar. */
+const CHAINS: ReadonlySet<string> = new Set([...ROUTE_WORDS, "withTypeProvider", "after"]);
+/** Lo que no puede ser el texto de una ruta. */
+const NOT_A_PATH: ReadonlySet<string> = new Set([
+  "object",
+  "arrow_function",
+  "function_expression",
+  "generator_function",
+  "function",
+  "class",
+  "number",
+  "true",
+  "false",
+  "null",
+  "undefined",
+  "new_expression",
+  "this",
+  "spread_element",
+]);
+const FUNCTION_VALUES: ReadonlySet<string> = new Set([
+  "arrow_function",
+  "function_expression",
+  "generator_function",
+  "function",
+]);
+
+/** `a`, o `a.b.c`: el nombre por el que se pregunta y lo que se le pide. */
+export interface Ref {
+  key: number;
+  root: string;
+  rest: string[];
+}
+
+export type Call =
+  { kind: "ref"; ref: Ref } | { kind: "required"; specifier: string; member: string | null };
+
+export type Binding = {
+  name: string;
+  /** La función en la que se declara; `""`, ninguna. */
+  fn: string;
+  offset: number;
+  /** Su ámbito es el del módulo o el de un `namespace`. */
+  module: boolean;
+  /** Es un campo de una clase. */
+  field: boolean;
+} & (
+  | { kind: "import"; specifier: string; imported: string }
+  | { kind: "value"; call: Call | null; type: Ref | null; text: Part[] | null }
+  | { kind: "param"; type: Ref | null; first: boolean }
+  | { kind: "function"; key: string }
+);
+
+export type Receiver =
+  { kind: "ref"; ref: Ref } | { kind: "field"; key: string } | { kind: "call"; call: Call };
+
+export type PathArg =
+  | { kind: "regex"; text: string }
+  | { kind: "parts"; parts: Part[]; ref: Ref | null; literal: boolean; isCall: boolean };
+
+export interface HandlerSource {
+  name: string;
+  receiver: RawReference["receiver"];
+  /** La clave de la pregunta por su primer nombre. */
+  root: number | null;
+}
+
+export type ChildSource =
+  | { kind: "ref"; ref: Ref }
+  | { kind: "module"; specifier: string; member: string | null }
+  | { kind: "call"; call: Call }
+  | { kind: "inline"; key: string };
+
+export type RouteCall = { start: number; end: number; receiver: Receiver } & (
+  | { kind: "verb"; methods: string[]; paths: PathArg[]; handler: HandlerSource | null }
+  /** `first` solo es el prefijo si resulta que no es un middleware. */
+  | { kind: "use"; first: PathArg[] | null; rest: ChildSource[]; firstChildren: ChildSource[] }
+  | { kind: "register"; child: ChildSource; prefix: PathArg | null; isExact: boolean }
+  | { kind: "global"; prefix: PathArg; isExact: boolean }
+);
+
+export interface Decorator {
+  ref: Ref;
+  paths: PathArg[];
+  start: number;
+  end: number;
+}
+
+export interface Decorated {
+  name: string;
+  decorators: Decorator[];
+  methods: { draft: Draft | null; decorators: Decorator[] }[];
+}
+
+/** Dónde está el recorrido. */
+export interface Place {
+  scope: Scope;
+  fn: string;
+  /** La clase de la que es `this`. */
+  owner: Draft | null;
+}
+
+interface Chain {
+  base: SyntaxNode;
+  /** La de `.route("/x")`, si la cadena pasa por una. */
+  route: SyntaxNode | null;
+}
+
+const NO_CLASS_WORDS = { this: false, super: false };
+
+export class Collector {
+  readonly bindings = new Map<Scope, Map<string, Binding>>();
+  /** Los campos, por `Clase.campo`. */
+  readonly fields = new Map<string, Binding>();
+  readonly calls: RouteCall[] = [];
+  readonly returns: { fn: string; ref: Ref }[] = [];
+  readonly classes: Decorated[] = [];
+  readonly questions: Question[] = [];
+  /** Las funciones del módulo: en `use`, son un middleware y no un prefijo. */
+  readonly functions = new Set<string>();
+  /** Los decoradores que cuelgan del `export`, por el nodo de la declaración. */
+  readonly outer = new Map<number, SyntaxNode[]>();
+  /** Se ha dejado algo sin mirar. */
+  cut = false;
+  private readonly chains = new Map<number, Chain>();
+  private decorated = 0;
+  private readonly source: string;
+  private readonly scopes: ScopeLog;
+  private readonly owners: ReadonlyMap<number, Draft>;
+
+  constructor(source: string, scopes: ScopeLog, owners: ReadonlyMap<number, Draft>) {
+    this.source = source;
+    this.scopes = scopes;
+    this.owners = owners;
+  }
+
+  private text(node: SyntaxNode): string {
+    return this.source.slice(node.startIndex, node.endIndex);
+  }
+
+  private ask(name: string, type = false): number {
+    this.questions.push(this.scopes.ask(name, type));
+    return this.questions.length - 1;
+  }
+
+  private ref(written: SyntaxNode, type = false): Ref | null {
+    let node = unwrap(written);
+    const rest: string[] = [];
+    while (node.type === "member_expression" || node.type === "nested_type_identifier") {
+      const isType = node.type === "nested_type_identifier";
+      const property = node.childForFieldName(isType ? "name" : "property");
+      const object = node.childForFieldName(isType ? "module" : "object");
+      if (!property || !object || rest.length >= MAX_MEMBERS) return null;
+      rest.push(this.text(property));
+      node = unwrap(object);
+    }
+    if (!["identifier", "type_identifier"].includes(node.type)) return null;
+    const root = this.text(node);
+    return { key: this.ask(root, type), root, rest: rest.reverse() };
+  }
+
+  /** `require("x")` y `await import("x")`. */
+  private moduleOf(node: SyntaxNode): string | null {
+    let found = requiredPath(this.source, node);
+    if (found === null && node.type === "call_expression") {
+      const imports = node.childForFieldName("function")?.type === "import";
+      found = imports ? callPath(this.source, node, false) : null;
+    }
+    return found !== null && found.length > MAX_SPECIFIER ? null : found;
+  }
+
+  private value(written: SyntaxNode): SyntaxNode {
+    let node = unwrap(written);
+    while (node.type === "await_expression") {
+      const [inner] = namedChildren(node);
+      if (!inner) break;
+      node = unwrap(inner);
+    }
+    return node;
+  }
+
+  /** A qué se llama en `f()`, `a.b()` o `require("x").b()`. */
+  private callOf(node: SyntaxNode): Call | null {
+    if (node.type !== "call_expression") return null;
+    const written = node.childForFieldName("function");
+    if (!written) return null;
+    const callee = unwrap(written);
+    const direct = requiredPath(this.source, callee);
+    if (direct !== null) return { kind: "required", specifier: direct, member: null };
+    if (callee.type === "member_expression") {
+      const object = callee.childForFieldName("object");
+      const property = callee.childForFieldName("property");
+      const specifier = object && requiredPath(this.source, unwrap(object));
+      if (specifier != null && property) {
+        return { kind: "required", specifier, member: this.text(property) };
+      }
+      // `fastify().withTypeProvider()` es el mismo que `fastify()`.
+      if (object && property && CHAINS.has(this.text(property))) {
+        return this.callOf(this.chainOf(node).base);
+      }
+    }
+    const ref = this.ref(callee);
+    return ref && { kind: "ref", ref };
+  }
+
+  private typeRef(annotation: SyntaxNode | null): Ref | null {
+    let type = annotation && namedChildren(annotation)[0];
+    if (type?.type === "generic_type") type = type.childForFieldName("name");
+    return type ? this.ref(type, true) : null;
+  }
+
+  private bind(place: Place, binding: Binding): void {
+    let names = this.bindings.get(place.scope);
+    if (!names) {
+      names = new Map();
+      this.bindings.set(place.scope, names);
+    }
+    names.set(binding.name, binding);
+  }
+
+  private base(place: Place, name: string, offset: number) {
+    const module = place.scope.container !== null;
+    return { name, fn: place.fn, offset, module, field: false };
+  }
+
+  imported(place: Place, name: string, specifier: string, imported: string, offset: number): void {
+    this.bind(place, { kind: "import", specifier, imported, ...this.base(place, name, offset) });
+  }
+
+  /** `const a = …`. */
+  variable(declarator: SyntaxNode, place: Place, constant: boolean): void {
+    const name = declarator.childForFieldName("name");
+    if (!name) return;
+    const written = declarator.childForFieldName("value");
+    const value = written && this.value(written);
+    const offset = declarator.startIndex;
+    const required = value && this.moduleOf(value);
+    if (required != null) {
+      for (const { local, imported } of requireNames(this.source, name)) {
+        this.imported(place, local, required, imported, offset);
+      }
+      return;
+    }
+    if (name.type !== "identifier") return;
+    const base = this.base(place, this.text(name), offset);
+    if (value?.type === "member_expression") {
+      const object = value.childForFieldName("object");
+      const property = value.childForFieldName("property");
+      const specifier = object && requiredPath(this.source, unwrap(object));
+      if (specifier != null && property) {
+        this.imported(place, base.name, specifier, this.text(property), offset);
+        return;
+      }
+    }
+    if (value && FUNCTION_VALUES.has(value.type)) {
+      // Las del módulo se buscan por su nombre.
+      if (base.module) this.functions.add(base.name);
+      else this.bind(place, { kind: "function", key: `/${value.startIndex}`, ...base });
+      return;
+    }
+    const call = value && this.callOf(value);
+    const type = this.typeRef(declarator.childForFieldName("type"));
+    const isText =
+      constant && value && ["string", "template_string", "binary_expression"].includes(value.type);
+    const text = isText ? partsOf(this.source, value, (found) => this.ask(found)) : null;
+    if (call || type || text) this.bind(place, { kind: "value", call, type, text, ...base });
+  }
+
+  /** Una función local, que se puede registrar como plugin en su mismo archivo. */
+  localFunction(node: SyntaxNode, place: Place): void {
+    const name = node.childForFieldName("name");
+    if (!name) return;
+    if (place.scope.container) {
+      this.functions.add(this.text(name));
+      return;
+    }
+    const base = this.base(place, this.text(name), node.startIndex);
+    this.bind(place, { kind: "function", key: `/${node.startIndex}`, ...base });
+  }
+
+  parameter(
+    pattern: SyntaxNode,
+    annotation: SyntaxNode | null,
+    place: Place,
+    first: boolean,
+    field: boolean,
+  ): void {
+    if (pattern.type !== "identifier") return;
+    const base = this.base(place, this.text(pattern), pattern.startIndex);
+    const type = this.typeRef(annotation);
+    const binding: Binding = { kind: "param", type, first, ...base };
+    this.bind(place, binding);
+    // `constructor(private app: Express)`.
+    if (field && place.owner) {
+      const name = `${place.owner.qualifiedName}.${base.name}`;
+      this.fields.set(name, { ...binding, name, field: true });
+    }
+  }
+
+  /** `router = Router()` en el cuerpo de una clase, o `this.router = Router()`. */
+  field(
+    place: Place,
+    property: string,
+    written: SyntaxNode | null,
+    annotation: SyntaxNode | null,
+    offset: number,
+  ): void {
+    if (!place.owner) return;
+    const name = `${place.owner.qualifiedName}.${property}`;
+    const call = written && this.callOf(this.value(written));
+    const type = this.typeRef(annotation);
+    if (!call && !type) return;
+    const known = this.fields.get(name);
+    const before = known?.kind === "value" ? known : null;
+    this.fields.set(name, {
+      kind: "value",
+      call: call ?? before?.call ?? null,
+      type: type ?? before?.type ?? null,
+      text: null,
+      name,
+      fn: "",
+      offset,
+      module: true,
+      field: true,
+    });
+  }
+
+  returned(node: SyntaxNode, fn: string): void {
+    const [value] = namedChildren(node);
+    if (!value || fn === "" || unwrap(value).type !== "identifier") return;
+    const ref = this.ref(value);
+    if (ref) this.returns.push({ fn, ref });
+  }
+
+  /** Lo que hay debajo de una cadena de llamadas. Cada tramo se mira una sola vez. */
+  private chainOf(object: SyntaxNode): Chain {
+    const passed: { id: number; route: SyntaxNode | null }[] = [];
+    let current = unwrap(object);
+    let found = this.chains.get(current.id);
+    while (!found && current.type === "call_expression") {
+      const callee = current.childForFieldName("function");
+      if (callee?.type !== "member_expression") break;
+      const property = callee.childForFieldName("property");
+      const next = callee.childForFieldName("object");
+      const method = property && this.text(property);
+      if (!next || !method || !CHAINS.has(method)) break;
+      let route: SyntaxNode | null = null;
+      if (method === "route") {
+        const [first] = this.argumentsOf(current);
+        if (first && first.type !== "object") route = first;
+      }
+      passed.push({ id: current.id, route });
+      current = unwrap(next);
+      found = this.chains.get(current.id);
+    }
+    let chain = found ?? { base: current, route: null };
+    for (let at = passed.length - 1; at >= 0; at -= 1) {
+      const { id, route } = passed[at] as (typeof passed)[number];
+      chain = { base: chain.base, route: route ?? chain.route };
+      this.chains.set(id, chain);
+    }
+    return chain;
+  }
+
+  private argumentsOf(call: SyntaxNode): SyntaxNode[] {
+    const list = call.childForFieldName("arguments");
+    return list?.type === "arguments" ? namedChildren(list) : [];
+  }
+
+  private receiver(node: SyntaxNode, place: Place): Receiver | null {
+    if (node.type === "call_expression") {
+      const call = this.callOf(node);
+      return call && { kind: "call", call };
+    }
+    if (node.type === "member_expression") {
+      const object = node.childForFieldName("object");
+      const property = node.childForFieldName("property");
+      if (object?.type === "this" && property) {
+        if (!place.owner) return null;
+        return { kind: "field", key: `${place.owner.qualifiedName}.${this.text(property)}` };
+      }
+    }
+    const ref = this.ref(node);
+    return ref && { kind: "ref", ref };
+  }
+
+  private pathArg(written: SyntaxNode): PathArg {
+    const node = unwrap(written);
+    if (node.type === "regex") {
+      return { kind: "regex", text: codeOf(this.source, node) };
+    }
+    const parts = partsOf(this.source, node, (name) => this.ask(name));
+    const literal = ["string", "template_string", "binary_expression"].includes(node.type);
+    const ref = node.type === "identifier" || node.type === "member_expression";
+    const isCall = this.value(written).type === "call_expression";
+    return { kind: "parts", parts, ref: ref ? this.ref(node) : null, literal, isCall };
+  }
+
+  /** Una ruta o una lista de rutas. `null` si no puede serlo. */
+  private paths(written: SyntaxNode): PathArg[] | null {
+    const node = unwrap(written);
+    if (node.type !== "array") return NOT_A_PATH.has(node.type) ? null : [this.pathArg(node)];
+    const items = this.upTo(namedChildren(node)).map(unwrap);
+    if (items.some((item) => NOT_A_PATH.has(item.type) || item.type === "array")) return null;
+    return items.map((item) => this.pathArg(item));
+  }
+
+  /** Los primeros de una lista. Si sobran, el archivo lo avisa (R25). */
+  private upTo(items: SyntaxNode[]): SyntaxNode[] {
+    if (items.length <= MAX_LIST) return items;
+    this.cut = true;
+    return items.slice(0, MAX_LIST);
+  }
+
+  private handler(written: SyntaxNode, place: Place): HandlerSource | null {
+    let node = unwrap(written);
+    // `asyncHandler(list)` y `list.bind(x)`, también juntos.
+    for (let level = 0; level < MAX_MEMBERS && node.type === "call_expression"; level += 1) {
+      const callee = node.childForFieldName("function");
+      const bound =
+        callee?.type === "member_expression" &&
+        callee.childForFieldName("property")?.text === "bind";
+      const inner = bound ? callee.childForFieldName("object") : this.argumentsOf(node)[0];
+      if (!inner || (!bound && this.argumentsOf(node).length !== 1)) return null;
+      node = unwrap(inner);
+    }
+    if (node.type !== "identifier" && node.type !== "member_expression") return null;
+    const words = place.owner ? { this: true, super: true } : NO_CLASS_WORDS;
+    const callee = calleeOf(this.source, node, words);
+    if (!callee) return null;
+    const { name, receiver, root } = callee;
+    return { name, receiver, root: root === null ? null : this.ask(root) };
+  }
+
+  /** El valor de una clave de `{ … }`; `undefined` si no está. */
+  private property(object: SyntaxNode, name: string): SyntaxNode | undefined {
+    for (const child of namedChildren(object)) {
+      if (child.type === "shorthand_property_identifier" && this.text(child) === name) return child;
+      if (child.type !== "pair") continue;
+      const key = child.childForFieldName("key");
+      if (!key) continue;
+      const written = literalText(this.source, key) ?? this.text(key);
+      if (written === name) return child.childForFieldName("value") ?? undefined;
+    }
+    return undefined;
+  }
+
+  private child(written: SyntaxNode): ChildSource | null {
+    const node = this.value(written);
+    if (FUNCTION_VALUES.has(node.type)) return { kind: "inline", key: `/${node.startIndex}` };
+    const specifier = this.moduleOf(node);
+    if (specifier !== null) return { kind: "module", specifier, member: null };
+    if (node.type === "member_expression") {
+      const object = node.childForFieldName("object");
+      const property = node.childForFieldName("property");
+      const from = object && this.moduleOf(this.value(object));
+      if (from != null && property) {
+        return { kind: "module", specifier: from, member: this.text(property) };
+      }
+    }
+    if (node.type === "call_expression") {
+      const call = this.callOf(node);
+      return call && { kind: "call", call };
+    }
+    const ref = this.ref(node);
+    return ref && { kind: "ref", ref };
+  }
+
+  private children(written: readonly SyntaxNode[]): ChildSource[] {
+    const found: ChildSource[] = [];
+    for (const argument of this.upTo([...written])) {
+      const node = unwrap(argument);
+      const items = node.type === "array" ? this.upTo(namedChildren(node)) : [node];
+      for (const item of items) {
+        const child = this.child(item);
+        // Una función suelta en `use` es un middleware.
+        if (!child || child.kind === "inline") continue;
+        if (found.length >= MAX_LIST) {
+          this.cut = true;
+          return found;
+        }
+        found.push(child);
+      }
+    }
+    return found;
+  }
+
+  /** `node` es una llamada a `x.método(…)` con uno de los métodos de `ROUTE_WORDS`. */
+  call(node: SyntaxNode, callee: SyntaxNode, method: string, place: Place): void {
+    const object = callee.childForFieldName("object");
+    const property = callee.childForFieldName("property");
+    if (!object || !property) return;
+    const args = this.argumentsOf(node);
+    const [first] = args;
+    if (!first) return;
+    const chain = this.chainOf(object);
+    const isVerb = VERBS.has(method as "get");
+    // `app.get("env")`, `map.get(key)` y `x.route("/a")` no son rutas por sí solos.
+    if (isVerb && args.length < (chain.route ? 1 : 2)) return;
+    if (method === "route" && first.type !== "object") return;
+    if (this.calls.length >= MAX_CALLS) {
+      this.cut = true;
+      return;
+    }
+    const receiver = this.receiver(chain.base, place);
+    if (!receiver) return;
+    const at = { start: property.startIndex, end: node.endIndex, receiver };
+    if (isVerb) {
+      const written = chain.route ?? first;
+      const paths = this.paths(written);
+      if (!paths) return;
+      const verb = VERBS.get(method as "get") as string;
+      const last = args[args.length - 1] as SyntaxNode;
+      const handler = this.lastHandler(last, place);
+      this.calls.push({ kind: "verb", methods: [verb], paths, handler, ...at });
+    } else if (method === "route") this.routeObject(first, at, place);
+    else if (method === "use") {
+      const paths = args.length > 1 ? this.paths(first) : null;
+      const rest = this.children(args.slice(1));
+      const firstChildren = this.children([first]);
+      this.calls.push({ kind: "use", first: paths, rest, firstChildren, ...at });
+    } else if (method === "register") this.register(args, at);
+    else {
+      const [, options] = args;
+      const excludes =
+        options !== undefined &&
+        (options.type !== "object" || this.property(options, "exclude") !== undefined);
+      this.calls.push({ kind: "global", prefix: this.pathArg(first), isExact: !excludes, ...at });
+    }
+  }
+
+  /** El último argumento, o su `handler` si son opciones. */
+  private lastHandler(last: SyntaxNode, place: Place): HandlerSource | null {
+    if (unwrap(last).type !== "object") return this.handler(last, place);
+    const written = this.property(unwrap(last), "handler");
+    return written ? this.handler(written, place) : null;
+  }
+
+  /** `fastify.route({ method, url, handler })`. */
+  private routeObject(
+    object: SyntaxNode,
+    at: { start: number; end: number; receiver: Receiver },
+    place: Place,
+  ): void {
+    const method = this.property(object, "method");
+    const url = this.property(object, "url");
+    const paths = url && this.paths(url);
+    if (!method || !paths) return;
+    const written = unwrap(method);
+    const items = written.type === "array" ? namedChildren(written) : [written];
+    const known = new Set<string>(VERBS.values());
+    const found = this.upTo(items).flatMap(
+      (item) => literalText(this.source, item)?.toUpperCase() ?? [],
+    );
+    const methods = [...new Set(found)].filter((name) => known.has(name));
+    if (methods.length === 0) return;
+    const value = this.property(object, "handler");
+    const handler = value ? this.handler(value, place) : null;
+    this.calls.push({ kind: "verb", methods, paths, handler, ...at });
+  }
+
+  private register(
+    args: readonly SyntaxNode[],
+    at: { start: number; end: number; receiver: Receiver },
+  ): void {
+    const [plugin, options] = args;
+    const child = plugin && this.child(plugin);
+    if (!child) return;
+    let prefix: PathArg | null = null;
+    let isExact = true;
+    if (options) {
+      const object = unwrap(options);
+      const value = object.type === "object" ? this.property(object, "prefix") : undefined;
+      if (value) prefix = this.pathArg(value);
+      // Unas opciones que no están escritas pueden llevarlo.
+      else if (object.type !== "object") isExact = false;
+      else isExact = !namedChildren(object).some(({ type }) => type === "spread_element");
+    }
+    this.calls.push({ kind: "register", child, prefix, isExact, ...at });
+  }
+
+  private decorator(node: SyntaxNode): Decorator | null {
+    const [written] = namedChildren(node);
+    if (!written) return null;
+    const isCall = written.type === "call_expression";
+    const callee = isCall ? written.childForFieldName("function") : written;
+    const ref = callee && this.ref(callee);
+    if (!ref) return null;
+    const [argument] = isCall ? this.argumentsOf(written) : [];
+    return {
+      ref,
+      paths: this.decoratorPaths(argument),
+      start: node.startIndex,
+      end: node.endIndex,
+    };
+  }
+
+  /** `@Get()`, `@Get("a")`, `@Get(["a"])` y `@Controller({ path: "a" })`. */
+  private decoratorPaths(argument: SyntaxNode | undefined): PathArg[] {
+    const none: PathArg[] = [{ kind: "parts", parts: [], ref: null, literal: true, isCall: false }];
+    if (!argument) return none;
+    let node = unwrap(argument);
+    if (node.type === "object") {
+      const path = this.property(node, "path");
+      if (!path) return none;
+      node = unwrap(path);
+    }
+    return this.paths(node) ?? none;
+  }
+
+  /** Una clase con decoradores, con los de sus métodos. */
+  decoratedClass(node: SyntaxNode): void {
+    const own = node.children.filter((child) => child.type === "decorator");
+    const written = [...(this.outer.get(node.id) ?? []), ...own];
+    if (written.length === 0) return;
+    const decorators = written.flatMap((child) => this.decorator(child) ?? []);
+    const name = this.owners.get(node.id)?.qualifiedName ?? `/${node.startIndex}`;
+    const found: Decorated = { name, decorators, methods: [] };
+    let pending: SyntaxNode[] = [];
+    for (const member of node.childForFieldName("body")?.namedChildren ?? []) {
+      if (member.type === "comment") continue;
+      if (member.type === "decorator") {
+        pending.push(member);
+        continue;
+      }
+      if (member.type === "method_definition" && pending.length > 0) {
+        if (this.decorated >= MAX_DECORATED) {
+          this.cut = true;
+          break;
+        }
+        this.decorated += 1;
+        const of = pending.slice(0, MAX_MEMBERS).flatMap((child) => this.decorator(child) ?? []);
+        found.methods.push({ draft: this.owners.get(member.id) ?? null, decorators: of });
+      }
+      pending = [];
+    }
+    if (found.decorators.length > 0 && found.methods.length > 0) this.classes.push(found);
+  }
+}

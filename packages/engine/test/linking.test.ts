@@ -562,14 +562,17 @@ describe("R25: endpoints", () => {
     expect(result.endpoints.map(({ handlerId }) => handlerId)).toEqual([
       symbolId("b.ts", "list", 0),
       symbolId("b.ts", "list", 0),
+      null,
+      null,
+      null,
+      null,
+      // Salen por su posición en el archivo, y este está dentro de `A.m`.
       symbolId("a.ts", "A.own", 0),
-      null,
-      null,
-      null,
-      null,
     ]);
-    expect(result.endpoints[0]).toEqual({
-      ...endpoints[0],
+    // Lo que solo sirve para enlazar no llega al resultado.
+    const { router, handler, ...written } = endpoints[0] as ExtractedEndpoint;
+    expect(result.endpoints[0]).toStrictEqual({
+      ...written,
       handlerId: symbolId("b.ts", "list", 0),
     });
     expect(endpoints[0]?.handlerId).toBeNull();

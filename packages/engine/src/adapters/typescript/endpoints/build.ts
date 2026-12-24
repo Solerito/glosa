@@ -1,0 +1,424 @@
+// De lo apuntado a los enrutadores, endpoints y montajes del archivo (R1 a R13 de la 1.5).
+import type { FilePath, Span } from "../../../model/project";
+import type { ExtractedEndpoint, RawConstant, RawMount, RawRouter } from "../../types";
+import type { Context, Draft } from "../context";
+import type { Resolved } from "../exports";
+import { exportedName, MAX_NAME, Names, type Target } from "./bindings";
+import {
+  type ChildSource,
+  type Collector,
+  type HandlerSource,
+  MAX_SPECIFIER,
+  type PathArg,
+  type Ref,
+  type RouteCall,
+  VERBS,
+} from "./collect";
+import { nextEndpoints } from "./next";
+import { type Chunk, type PathValue, pathOf, Texts } from "./paths";
+
+/** Por archivo, de cada cosa (R25). */
+export const MAX_ROUTES = 1_000;
+/** Combinaciones que se prueban: listas repetidas dan millones de veces las mismas. */
+const MAX_TRIES = 50_000;
+
+export interface Routes {
+  routers: RawRouter[];
+  /** `draft`: quien lo atiende, si es un símbolo del archivo. */
+  endpoints: { endpoint: ExtractedEndpoint; draft: Draft | null }[];
+  mounts: RawMount[];
+  constants: RawConstant[];
+  complete: boolean;
+}
+
+/** Un nombre con el que una constante de fuera se entiende que es una ruta y no un middleware. */
+const PATH_NAME = /(?:path|prefix|url|base|root|route|endpoint|mount)$/i;
+const CONSTANT_NAME = /^[A-Z][A-Z0-9_]*$/;
+
+/** `a.b.c`; si no cabe, solo lo bastante para saberlo sin copiarlo entero. */
+function dottedName({ root, rest }: Ref): string {
+  let name = root.slice(0, MAX_NAME + 1);
+  for (const part of rest) {
+    if (name.length > MAX_NAME) return name;
+    name += `.${part.slice(0, MAX_NAME + 1)}`;
+  }
+  return name;
+}
+
+type Method = ExtractedEndpoint["method"];
+/** `null`: la lista está llena y no hace falta seguir. */
+type Add = (endpoint: ExtractedEndpoint, draft?: Draft | null) => boolean;
+
+class Builder {
+  private readonly context: Context;
+  readonly names: Names;
+  private readonly texts: Texts;
+  private readonly collector: Collector;
+  private readonly path: FilePath;
+  readonly routes: Routes = {
+    routers: [],
+    endpoints: [],
+    mounts: [],
+    constants: [],
+    complete: true,
+  };
+  private readonly seen = new Set<string>();
+  private tries = 0;
+
+  constructor(context: Context, collector: Collector, path: FilePath) {
+    this.context = context;
+    this.path = path;
+    this.collector = collector;
+    this.names = new Names(collector);
+    this.texts = new Texts((name, key) => {
+      const binding = this.names.lookup({ key, root: name, rest: [] });
+      return binding?.kind === "value" ? binding.text : null;
+    });
+  }
+
+  private addEndpoint: Add = (endpoint, draft = null) => {
+    // `["/a", "/a/"]` es una sola (R13).
+    this.tries += 1;
+    if (this.tries > MAX_TRIES) {
+      this.routes.complete = false;
+      return false;
+    }
+    const { at, method, path, router } = endpoint;
+    const key = JSON.stringify([at.span.startOffset, method, path, router]);
+    if (this.seen.has(key)) return true;
+    if (this.routes.endpoints.length >= MAX_ROUTES) {
+      this.routes.complete = false;
+      return false;
+    }
+    this.seen.add(key);
+    this.routes.endpoints.push({ endpoint, draft });
+    return true;
+  };
+
+  private addMount(mount: RawMount): boolean {
+    if (this.routes.mounts.length >= MAX_ROUTES) {
+      this.routes.complete = false;
+      return false;
+    }
+    this.routes.mounts.push(mount);
+    return true;
+  }
+
+  addRouter(router: RawRouter, seen: Map<string, RawRouter>): void {
+    const known = seen.get(router.name);
+    if (known) known.isRoot ||= router.isRoot;
+    else if (seen.size >= MAX_ROUTES) this.routes.complete = false;
+    else {
+      seen.set(router.name, router);
+      this.routes.routers.push(router);
+    }
+  }
+
+  private chunks(written: PathArg): Chunk[] {
+    if (written.kind === "regex") return [{ text: written.text, fixed: false }];
+    return this.texts.resolve(written.parts);
+  }
+
+  /** Una expresión regular sale tal cual (R7). */
+  private value(written: PathArg): PathValue {
+    if (written.kind !== "regex") return pathOf(this.chunks(written));
+    return { path: written.text, rawPath: written.text, isExact: false };
+  }
+
+  /** ¿Puede ser la ruta de algo que no se sabe si es un enrutador? `map.get(key, f)` no lo es. */
+  private looksLikeRoute(written: PathArg): boolean {
+    if (written.kind === "regex") return true;
+    const [first, ...rest] = this.chunks(written);
+    if (!first) return false;
+    if (first.fixed) return first.text.startsWith("/") || first.text.startsWith("*");
+    return rest.some(({ text, fixed }) => fixed && text.includes("/"));
+  }
+
+  private handler(source: HandlerSource | null): ExtractedEndpoint["handler"] {
+    // Un nombre local no se busca fuera (R12).
+    if (!source || (source.root !== null && this.names.isLocal(source.root))) return null;
+    const { name, receiver } = source;
+    const owner = receiver.kind === "name" ? receiver.name.length : 0;
+    // Se repetiría en cada ruta.
+    if (name.length > MAX_NAME || owner > MAX_NAME) return null;
+    return { name, receiver };
+  }
+
+  private span({ start, end }: { start: number; end: number }): Span {
+    return this.context.spanBetween({ start, end });
+  }
+
+  private verb(call: Extract<RouteCall, { kind: "verb" }>, target: Exclude<Target, "nest" | null>) {
+    const { framework, router, isRoot } = target;
+    const handler = this.handler(call.handler);
+    const at = { path: this.path, span: this.span(call) };
+    for (const written of call.paths) {
+      if (framework === null && !this.looksLikeRoute(written)) continue;
+      const { path, rawPath, isExact } = this.value(written);
+      // Sin nombre, solo se sabe que está entero si es la aplicación.
+      const confidence = isExact && (router !== null || isRoot) ? "exact" : "inferred";
+      for (const method of call.methods as Method[]) {
+        const endpoint: ExtractedEndpoint = {
+          method,
+          path,
+          rawPath,
+          framework,
+          handlerId: null,
+          confidence,
+          at,
+          router,
+          handler,
+        };
+        if (!this.addEndpoint(endpoint)) return;
+      }
+    }
+  }
+
+  /** `null` si no lo es, o si su nombre no cabe: entonces se avisa. */
+  private child(source: ChildSource): RawMount["child"] | null {
+    const found = this.childOf(source);
+    if (!found) return null;
+    let fits = true;
+    if (found.kind === "name") fits = found.name.length <= MAX_NAME;
+    else if (found.kind === "module") {
+      const { specifier, member } = found;
+      fits = specifier.length <= MAX_SPECIFIER && (member?.length ?? 0) <= MAX_NAME;
+    }
+    if (!fits) {
+      this.routes.complete = false;
+      return null;
+    }
+    if (found.kind === "module" && found.member === "default") return { ...found, member: null };
+    return found;
+  }
+
+  private childOf(source: ChildSource): RawMount["child"] | null {
+    const named = (name: string) => ({ kind: "name" as const, name });
+    const inModule = (specifier: string, member: string | null) => ({
+      kind: "module" as const,
+      specifier,
+      member,
+    });
+    if (source.kind === "module") return inModule(source.specifier, source.member);
+    if (source.kind === "inline") return named(source.key);
+    if (source.kind === "call") {
+      const { call } = source;
+      if (call.kind === "required") return inModule(call.specifier, call.member);
+      const { rest } = call.ref;
+      if (rest.length > 0) {
+        // `r.crear()`, con `r` un módulo entero.
+        const binding = this.names.lookup(call.ref);
+        if (binding?.kind !== "import" || rest.length > 1) return null;
+        const whole = binding.imported === "*" || binding.imported === "default";
+        return whole ? inModule(binding.specifier, rest[0] as string) : null;
+      }
+      const creator = this.names.creator(call);
+      return creator === null ? null : named(creator);
+    }
+    const { ref } = source;
+    const binding = this.names.lookup(ref);
+    // Lo que no está apuntado y es del módulo: una función, una clase u otra constante.
+    if (!binding) return this.names.isModuleName(ref.key) ? named(dottedName(ref)) : null;
+    const kind = this.names.kindOf(binding);
+    if (kind === "nest") return null;
+    if (kind) return ref.rest.length > 0 ? null : named(this.names.routerName(binding));
+    if (binding.kind === "function") return named(binding.key);
+    if (binding.kind === "param") return null;
+    if (binding.kind === "import") {
+      if (binding.module) return named(dottedName(ref));
+      // Un `require` de dentro de una función: el nombre es local, pero el archivo se sabe.
+      return ref.rest.length > 0 ? null : inModule(binding.specifier, null);
+    }
+    const creator = ref.rest.length === 0 && binding.call ? this.names.creator(binding.call) : null;
+    if (creator !== null) return named(creator);
+    return binding.module ? named(dottedName(ref)) : null;
+  }
+
+  private mount(
+    router: string | null,
+    child: RawMount["child"],
+    prefix: PathValue,
+    passes: boolean,
+    span: Span,
+    prefixFrom: string | null = null,
+  ): boolean {
+    const { path, isExact } = prefix;
+    return this.addMount({ router, child, prefix: path, prefixFrom, isExact, passes, span });
+  }
+
+  /** ¿El primer argumento de `use` es un prefijo, o un middleware? */
+  private isPrefix(written: PathArg): boolean {
+    if (written.kind === "regex" || written.literal) return true;
+    if (this.chunks(written).every(({ fixed }) => fixed)) return true;
+    const { ref } = written;
+    if (!ref) return false;
+    const name = ref.rest.at(-1) ?? ref.root;
+    return PATH_NAME.test(name) || CONSTANT_NAME.test(name);
+  }
+
+  /** El nombre de una referencia a otro archivo, para que lo busque el enlazador. */
+  private outside(written: PathArg): string | null {
+    const ref = written.kind === "parts" ? written.ref : null;
+    if (!ref || this.names.lookup(ref)?.kind !== "import") return null;
+    const name = dottedName(ref);
+    return name.length > MAX_NAME ? null : name;
+  }
+
+  /** ¿No se sabe si es un prefijo o un middleware? */
+  private isDoubtful(written: PathArg): boolean {
+    if (written.kind === "regex" || written.isCall || this.isPrefix(written)) return false;
+    const { ref } = written;
+    if (!ref) return true;
+    const binding = this.names.lookup(ref);
+    if (binding && this.names.kindOf(binding)) return false;
+    if (ref.rest.length > 0) return true;
+    if (binding) return binding.kind !== "function";
+    return !this.collector.functions.has(ref.root);
+  }
+
+  private use(call: Extract<RouteCall, { kind: "use" }>, router: string | null): void {
+    const span = this.span(call);
+    const written = call.first?.every((item) => this.isPrefix(item)) ? call.first : null;
+    const root = pathOf([]);
+    // Una vez cada uno: con miles de prefijos, los que no son nada se mirarían millones de veces.
+    const childrenOf = (sources: readonly ChildSource[]) =>
+      sources.flatMap((source) => this.child(source) ?? []);
+    const children = childrenOf(call.rest);
+    if (written) {
+      for (const item of written) {
+        const value = this.value(item);
+        const from = value.isExact ? null : this.outside(item);
+        for (const child of children) {
+          if (!this.mount(router, child, value, false, span, from)) return;
+        }
+      }
+      return;
+    }
+    // Sin prefijo escrito, el primero también puede ser un enrutador.
+    for (const child of childrenOf(call.firstChildren)) {
+      if (!this.mount(router, child, root, false, span)) return;
+    }
+    const doubtful = call.first?.filter((item) => this.isDoubtful(item)) ?? [];
+    const prefix = { ...root, isExact: doubtful.length === 0 };
+    const [only, ...others] = doubtful;
+    const from = only && others.length === 0 ? this.outside(only) : null;
+    for (const child of children) {
+      if (!this.mount(router, child, prefix, false, span, from)) return;
+    }
+  }
+
+  /** Las constantes del módulo que son una ruta. */
+  constants(): void {
+    for (const bindings of this.collector.bindings.values()) {
+      for (const binding of bindings.values()) {
+        if (binding.kind !== "value" || !binding.module || !binding.text) continue;
+        if (binding.name.length > MAX_NAME) continue;
+        if (this.routes.constants.length >= MAX_ROUTES) return;
+        const chunks = this.texts.resolve(binding.text);
+        if (!chunks[0]?.text.startsWith("/") || !chunks.every(({ fixed }) => fixed)) continue;
+        this.routes.constants.push({ name: binding.name, value: pathOf(chunks).path });
+      }
+    }
+  }
+
+  call(call: RouteCall): void {
+    const target = this.names.target(call.receiver);
+    if (target === null) return;
+    if (call.kind === "global") {
+      if (target !== "nest") return;
+      const value = this.value(call.prefix);
+      const isExact = call.isExact && value.isExact;
+      this.addMount({
+        router: null,
+        child: { kind: "framework", framework: "nestjs" },
+        // Sin saber entero el prefijo, no se pone ninguno (R9).
+        prefix: isExact ? value.path : "/",
+        prefixFrom: null,
+        isExact,
+        passes: false,
+        span: this.span(call),
+      });
+      return;
+    }
+    // A una aplicación de NestJS se le montan enrutadores, pero `app.get()` pide un servicio.
+    if (target === "nest") {
+      if (call.kind === "use") this.use(call, null);
+    } else if (call.kind === "verb") this.verb(call, target);
+    else if (call.kind === "use") this.use(call, target.router);
+    else {
+      const prefix = call.prefix ? this.value(call.prefix) : pathOf([]);
+      const exact = { ...prefix, isExact: prefix.isExact && call.isExact };
+      const child = this.child(call.child);
+      if (child) this.mount(target.router, child, exact, true, this.span(call));
+    }
+  }
+
+  private fromNest(ref: Ref): string | null {
+    const binding = this.names.lookup(ref);
+    if (binding?.kind !== "import" || binding.specifier !== "@nestjs/common") return null;
+    return exportedName(binding.imported, ref.rest);
+  }
+
+  nest(collector: Collector, seen: Map<string, RawRouter>): void {
+    for (const { name, decorators, methods } of collector.classes) {
+      const controller = decorators.find(({ ref }) => this.fromNest(ref) === "Controller");
+      if (!controller) continue;
+      this.addRouter({ name, framework: "nestjs", isRoot: true }, seen);
+      const bases = controller.paths.map((written) => this.chunks(written));
+      for (const { draft, decorators } of methods) {
+        for (const decorator of decorators) {
+          const verb = this.fromNest(decorator.ref)?.toLowerCase();
+          const method = verb && VERBS.get(verb as "get");
+          if (!method) continue;
+          const at = { path: this.path, span: this.span(decorator) };
+          for (const base of bases) {
+            for (const written of decorator.paths) {
+              const own = this.value(written);
+              const full = pathOf([...base, { text: "/", fixed: true }, ...this.chunks(written)]);
+              const endpoint: ExtractedEndpoint = {
+                method,
+                path: full.path,
+                rawPath: own.rawPath,
+                framework: "nestjs",
+                handlerId: null,
+                confidence: full.isExact ? "exact" : "inferred",
+                at,
+                router: name,
+                handler: null,
+              };
+              if (!this.addEndpoint(endpoint, draft)) return;
+            }
+          }
+        }
+      }
+    }
+  }
+
+  next(exported: readonly Resolved[]): void {
+    for (const { endpoint, draft } of nextEndpoints(this.path, exported)) {
+      if (!this.addEndpoint(endpoint, draft)) return;
+    }
+  }
+}
+
+export function readRoutes(
+  context: Context,
+  collector: Collector,
+  scopes: { resolve(): void },
+  exported: readonly Resolved[],
+  path: FilePath,
+): Routes {
+  if (collector.questions.length > 0) scopes.resolve();
+  const builder = new Builder(context, collector, path);
+  const seen = new Map<string, RawRouter>();
+  for (const router of builder.names.routers()) builder.addRouter(router, seen);
+  const calls = [...collector.calls].sort((a, b) => a.start - b.start);
+  for (const call of calls) builder.call(call);
+  builder.nest(collector, seen);
+  builder.next(exported);
+  builder.constants();
+  const { routes } = builder;
+  routes.endpoints.sort((a, b) => a.endpoint.at.span.startOffset - b.endpoint.at.span.startOffset);
+  routes.complete &&= !collector.cut;
+  return routes;
+}

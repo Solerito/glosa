@@ -39,6 +39,7 @@ import type {
   RawImport,
   RawMount,
   RawReference,
+  RawRouter,
   SkipReason,
   SourceStore,
   Span,
@@ -93,11 +94,27 @@ interface SpecInventory {
   omittedFolders: SpecOmittedFolder[];
   diagnostics: Diagnostic[];
 }
+// De la 1.5: `passes` y la forma `export` del receptor los añadió el implementador.
 interface SpecRawMount {
   router: string | null;
-  child: string;
+  child:
+    | { kind: "name"; name: string }
+    | { kind: "module"; specifier: string; member: string | null }
+    | { kind: "framework"; framework: string };
   prefix: string;
+  prefixFrom: string | null;
+  isExact: boolean;
+  passes: boolean;
   span: Span;
+}
+interface SpecRawRouter {
+  name: string;
+  framework: string;
+  isRoot: boolean;
+}
+interface SpecRawConstant {
+  name: string;
+  value: string;
 }
 interface SpecRawImport {
   specifier: string;
@@ -106,9 +123,10 @@ interface SpecRawImport {
   names: { imported: string; local: string }[];
   span: Span;
 }
-type SpecExtractedEndpoint = Endpoint & {
+type SpecExtractedEndpoint = Omit<Endpoint, "framework"> & {
+  framework: string | null;
   router: string | null;
-  handler: { name: string; receiver: SpecRawReference["receiver"] } | null;
+  handler: { name: string; receiver: SpecRawReference["receiver"] | { kind: "export" } } | null;
 };
 interface SpecRawReference {
   kind: "extends" | "implements" | "calls" | "instantiates";
@@ -238,6 +256,8 @@ interface SpecFileExtraction {
   references: SpecRawReference[];
   endpoints: SpecExtractedEndpoint[];
   mounts: SpecRawMount[];
+  routers: SpecRawRouter[];
+  constants: SpecRawConstant[];
   diagnostics: Diagnostic[];
 }
 interface SpecLanguageAdapter {
@@ -260,6 +280,7 @@ export type SpecShapes = [
   Assert<Same<ExtractedEndpoint, SpecExtractedEndpoint>>,
   Assert<Same<SourceStore, ReadonlyMap<FilePath, string>>>,
   Assert<Same<RawMount, SpecRawMount>>,
+  Assert<Same<RawRouter, SpecRawRouter>>,
   Assert<Same<RawImport, SpecRawImport>>,
   Assert<Same<RawReference, SpecRawReference>>,
   Assert<Same<ProjectIndex, SpecProjectIndex>>,

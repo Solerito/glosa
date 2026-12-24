@@ -7,6 +7,7 @@ import { isBuiltinMethod } from "./builtins";
 import { type Callee, calleeOf } from "./callee";
 import type { Context, Draft } from "./context";
 import { bindings } from "./declarations";
+import { Collector, type Place, ROUTE_WORDS } from "./endpoints/collect";
 import {
   callPath,
   type ImportClause,
@@ -35,6 +36,8 @@ export interface Usage {
   scopes: ScopeLog;
   moduleScope: Scope;
   imports: FoundImport[];
+  /** Lo que puede declarar rutas. */
+  routes: Collector;
 }
 
 /** Qué es el nodo que ha abierto un marco, si a sus hijos les importa. */
@@ -59,6 +62,8 @@ interface Frame {
   inside: Draft | null;
   /** La función de la que son los `throw`. `null` si es local. */
   fn: Draft | null;
+  /** El nombre de la función en la que se está; `""`, ninguna. */
+  fnName: string;
   /** Un `catch` de la misma función recoge lo que se lance. */
   caught: boolean;
   /** Decoradores y firmas: sus decisiones no son de la función. */
@@ -82,6 +87,7 @@ class Walk {
   readonly cursor: ReturnType<SyntaxTree["walk"]>;
   readonly scopes = new ScopeLog();
   readonly imports: FoundImport[] = [];
+  readonly routes: Collector;
   /** Los nombres que recibe cada `require("…")`, por su nodo. */
   readonly required = new Map<number, ImportedName[]>();
   readonly hasRequire: boolean;
@@ -98,6 +104,7 @@ class Walk {
   constructor(context: Context, tree: SyntaxTree) {
     this.context = context;
     this.source = context.source;
+    this.routes = new Collector(context.source, this.scopes, context.owners);
     this.hasRequire = /\brequire\b/.test(context.source);
     this.nextImportWord = context.source.indexOf("import");
     this.pieces = context.drafts
@@ -115,12 +122,18 @@ class Walk {
       owner: null,
       inside: null,
       fn: null,
+      fnName: "",
       caught: false,
       muted: false,
       inType: false,
     };
     this.frames = [this.top];
     this.cursor = tree.walk();
+  }
+
+  get place(): Place {
+    const { scope, fnName, self, otherThis, inside } = this.top;
+    return { scope, fn: fnName, owner: self && !otherThis ? inside : null };
   }
 
   get moduleScope(): Scope {
@@ -234,6 +247,7 @@ function enterFunction(walk: Walk, node: SyntaxNode, self: boolean): Frame {
   const owner = walk.context.owners.get(node.id);
   frame.hoist = frame.scope;
   frame.fn = owner?.callable ? owner : null;
+  frame.fnName = owner ? owner.qualifiedName : `/${node.startIndex}`;
   frame.caught = false;
   frame.self = self;
   if (node.type !== "arrow_function") frame.otherThis = false;
@@ -243,6 +257,7 @@ function enterFunction(walk: Walk, node: SyntaxNode, self: boolean): Frame {
 const functionDeclaration: Handler = (walk) => {
   const node = walk.cursor.currentNode;
   walk.declare(walk.top.scope, node.childForFieldName("name"));
+  if (!walk.context.owners.has(node.id)) walk.routes.localFunction(node, walk.place);
   enterFunction(walk, node, false);
   return true;
 };
@@ -266,7 +281,9 @@ const functionExpression: Handler = (walk) => {
 const arrow: Handler = (walk) => {
   const node = walk.cursor.currentNode;
   const { scope } = enterFunction(walk, node, walk.top.self);
-  walk.declare(scope, node.childForFieldName("parameter"));
+  const single = node.childForFieldName("parameter");
+  walk.declare(scope, single);
+  if (single) walk.routes.parameter(single, null, walk.place, true, false);
   return true;
 };
 
@@ -287,13 +304,27 @@ const signature: Handler = (walk) => {
 
 const parameters: Handler = (walk) => {
   const { scope } = walk.top;
+  let first = true;
   for (const parameter of namedChildren(walk.cursor.currentNode)) {
     const { type } = parameter;
     if (type === "required_parameter" || type === "optional_parameter") {
       const pattern = parameter.childForFieldName("pattern");
-      if (pattern?.type === "this") walk.top.otherThis = true;
-      else walk.declare(scope, pattern);
-    } else walk.declare(scope, parameter);
+      if (pattern?.type === "this") {
+        walk.top.otherThis = true;
+        continue;
+      }
+      walk.declare(scope, pattern);
+      // Los de una firma sin cuerpo no reciben nada.
+      if (pattern && !walk.top.muted) {
+        const annotation = parameter.childForFieldName("type");
+        const isField = parameter.firstChild?.type === "accessibility_modifier";
+        walk.routes.parameter(pattern, annotation, walk.place, first, isField);
+      }
+    } else {
+      walk.declare(scope, parameter);
+      walk.routes.parameter(parameter, null, walk.place, first, false);
+    }
+    first = false;
   }
   return true;
 };
@@ -336,6 +367,7 @@ const classNode: Handler = (walk) => {
   const frame = isLocal ? walk.enterScope("class") : walk.enter("class");
   walk.declare(isLocal ? frame.scope : outside, name, VALUE | TYPE);
   frame.owner = walk.context.owners.get(node.id) ?? null;
+  walk.routes.decoratedClass(node);
   return true;
 };
 
@@ -403,6 +435,8 @@ const variables: Handler = (walk) => {
     const name = declarator.childForFieldName("name");
     if (!name) continue;
     walk.declare(scope, name);
+    const constant = node.firstChild?.type === "const";
+    walk.routes.variable(declarator, { ...walk.place, scope }, constant);
     if (!hasRequire) continue;
     const call = requireCall(context.source, declarator.childForFieldName("value"));
     if (!call) continue;
@@ -469,6 +503,39 @@ const throwStatement: Handler = (walk) => {
   return true;
 };
 
+const returnStatement: Handler = (walk) => {
+  walk.routes.returned(walk.cursor.currentNode, walk.top.fnName);
+  return true;
+};
+
+/** `router = Router()` en una clase. */
+const fieldDefinition: Handler = (walk) => {
+  const node = walk.cursor.currentNode;
+  const name = node.childForFieldName("name") ?? node.childForFieldName("property");
+  if (name && walk.top.inside) {
+    const value = node.childForFieldName("value");
+    const annotation = node.childForFieldName("type");
+    const place = { ...walk.place, owner: walk.top.inside };
+    walk.routes.field(place, walk.context.text(name), value, annotation, node.startIndex);
+  }
+  return true;
+};
+
+/** `this.router = Router()`. */
+const assignment: Handler = (walk) => {
+  const { owner } = walk.place;
+  if (!owner) return true;
+  const node = walk.cursor.currentNode;
+  const left = node.childForFieldName("left");
+  if (left?.type !== "member_expression") return true;
+  const object = left.childForFieldName("object");
+  const property = left.childForFieldName("property");
+  if (object?.type !== "this" || !property) return true;
+  const value = node.childForFieldName("right");
+  walk.routes.field(walk.place, walk.context.text(property), value, null, node.startIndex);
+  return true;
+};
+
 const call: Handler = (walk) => {
   const { source, top } = walk;
   const node = walk.cursor.currentNode;
@@ -490,8 +557,14 @@ const call: Handler = (walk) => {
   } else {
     const isRequire = walk.hasRequire && walk.context.text(callee) === "require";
     const specifier = isRequire ? callPath(source, node, true) : null;
-    if (specifier === null) walk.use("calls", callee);
-    else {
+    if (specifier === null) {
+      walk.use("calls", callee);
+      if (callee.type === "member_expression") {
+        const property = callee.childForFieldName("property");
+        const method = property && walk.context.text(property);
+        if (method && ROUTE_WORDS.has(method)) walk.routes.call(node, callee, method, walk.place);
+      }
+    } else {
       const names = walk.required.get(node.id) ?? [];
       walk.addImport("static", { specifier, typeOnly: false, names }, node);
     }
@@ -528,7 +601,11 @@ const importStatement: Handler = (walk) => {
   // Un `import` es del módulo aunque el código roto lo deje dentro de una función.
   const { container } = walk.top.scope;
   const scope = container ? walk.top.scope : walk.moduleScope;
-  for (const { local } of clause.names) declareName(scope, local, VALUE | TYPE | IMPORTED);
+  for (const { local, imported } of clause.names) {
+    declareName(scope, local, VALUE | TYPE | IMPORTED);
+    const place = { ...walk.place, scope };
+    walk.routes.imported(place, local, clause.specifier, imported, node.startIndex);
+  }
   walk.addImport("static", clause, node);
   (walk.imports[walk.imports.length - 1] as FoundImport).nested = false;
   return false;
@@ -536,6 +613,11 @@ const importStatement: Handler = (walk) => {
 
 const exportStatement: Handler = (walk) => {
   const node = walk.cursor.currentNode;
+  const declaration = node.childForFieldName("declaration");
+  if (declaration) {
+    const decorators = node.children.filter((child) => child.type === "decorator");
+    if (decorators.length > 0) walk.routes.outer.set(declaration.id, decorators);
+  }
   const clause = reexportClause(walk.source, node);
   if (!clause) return true;
   walk.addImport("reexport", clause, node);
@@ -619,6 +701,10 @@ const HANDLERS = new Map<string, Handler>([
   ["throw_statement", throwStatement],
 
   ["call_expression", call],
+  ["return_statement", returnStatement],
+  ["public_field_definition", fieldDefinition],
+  ["field_definition", fieldDefinition],
+  ["assignment_expression", assignment],
   ["new_expression", instantiation],
   ["decorator", decorator],
   ["jsx_opening_element", element],
@@ -692,5 +778,5 @@ export function readUsage(context: Context, tree: SyntaxTree, signal: CancelSign
   } finally {
     cursor.delete();
   }
-  return { scopes, moduleScope: walk.moduleScope, imports };
+  return { scopes, moduleScope: walk.moduleScope, imports, routes: walk.routes };
 }

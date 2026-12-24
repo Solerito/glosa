@@ -200,6 +200,10 @@ export class Tables {
     this.order.set(symbol.id, this.order.size);
   }
 
+  module(id: ModuleId): ModuleTable | null {
+    return this.byId.get(id) ?? null;
+  }
+
   groupOf(id: SymbolId | ModuleId): Group | null {
     return this.groups.get(id) ?? null;
   }

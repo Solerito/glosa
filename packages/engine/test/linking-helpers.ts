@@ -9,6 +9,7 @@ import {
   readStoredProject,
 } from "../src";
 import { extract, importLines, referenceLines } from "./adapter-helpers";
+import { endpointLine } from "./endpoints-format";
 import { sampleProject } from "./sample-project";
 
 const isCode = (path: string) =>
@@ -65,7 +66,7 @@ export function isStorable({ extractions, files }: LinkInput, result: LinkResult
         symbols.map(({ hashText, ...symbol }) => ({ ...symbol, bodyHash: hashText })),
       ),
       relations: result.relations,
-      endpoints: result.endpoints.map(({ router, handler, ...endpoint }) => endpoint),
+      endpoints: result.endpoints,
       entities: [],
       facts: Object.fromEntries(
         Object.keys(base.facts).map((key) => [key, { status: "missing", lookedIn: [] }]),
@@ -99,7 +100,7 @@ const position = ({ startLine, startColumn }: Relation["at"]["span"]) =>
 /** Un proyecto entero para `expected.json`: lo que da cada archivo y lo enlazado, con su posición. */
 export async function describeProject(files: Record<string, string>) {
   const { extractions } = await prepare(files);
-  const { relations, modules, diagnostics } = await link(files);
+  const { relations, modules, endpoints, diagnostics } = await link(files);
   return {
     files: Object.fromEntries(
       extractions.map((extraction) => [
@@ -131,6 +132,13 @@ export async function describeProject(files: Record<string, string>) {
     relations: relations.map(
       (relation) => `${relationLine(relation)} (${position(relation.at.span)})`,
     ),
+    // Solo en los proyectos que tienen alguno.
+    ...(endpoints.length > 0 && {
+      endpoints: endpoints.map(
+        (endpoint) =>
+          `${endpointLine(endpoint)} [${endpoint.framework}] (${endpoint.at.path}:${endpoint.at.span.startLine})`,
+      ),
+    }),
     diagnostics,
   };
 }
