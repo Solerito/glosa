@@ -57,11 +57,18 @@ export function anchorsOf(markdown: string): Set<string> {
   return anchors;
 }
 
+/** Sin el código en línea. Los escapes van de dos en dos: tras una barra escapada sí empieza código. */
+export const withoutCode = (line: string): string =>
+  line.replace(/\\[\s\S]|(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)/g, (match) =>
+    match.startsWith("\\") ? match : "C",
+  );
+
 /** Los destinos de los enlaces que no están dentro de código. */
 export function linksOf(markdown: string): string[] {
   return outsideFences(markdown).flatMap((line) => {
-    const prose = line.replace(/(?<![\\`])(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)/g, "C");
-    return [...prose.matchAll(/(?<!\\)\]\(([^()\s]*)\)/g)].map((match) => match[1] ?? "");
+    return [...withoutCode(line).matchAll(/(?<!\\)\]\(([^()\s]*)\)/g)].map(
+      (match) => match[1] ?? "",
+    );
   });
 }
 

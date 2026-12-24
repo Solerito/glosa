@@ -20,6 +20,7 @@ Responde siempre en español. Interfaz y textos en español; identificadores en 
 - `pnpm check` (Biome, con avisos como error), `pnpm typecheck`, `pnpm test`, `pnpm build` y `pnpm e2e`.
 - `pnpm verify`: ejecuta `check`, `typecheck`, `test`, `build` y `e2e` en ese orden y para en el primer fallo.
 - `pnpm grammars`: copia los `.wasm` y las consultas de las gramáticas a `apps/web/public/grammars` (fuera de git).
+- `dev` y `build` de la web ejecutan además `scripts/pack-sample.mjs`: empaqueta el ejemplo en `apps/web/public/sample` (fuera de git).
 - Los E2E usan el puerto 3100 y necesitan un build previo si se lanzan sueltos.
 - Navegadores de los E2E: `pnpm --filter @glosa/web exec playwright install chromium webkit`.
 - `pnpm --filter @glosa/web bench:worker`: compila y mide el worker en el puerto 3200, con las carpetas de `GLOSA_BENCH_PROJECTS` (ver `docs/pruebas/`).

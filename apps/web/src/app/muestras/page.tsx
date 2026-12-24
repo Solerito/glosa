@@ -133,7 +133,7 @@ export default function SamplesPage() {
           <Block title={texts.titles.actions}>
             <div className="flex flex-wrap items-center gap-4">
               <Button variant="primary">{texts.export}</Button>
-              <Button>{es.lab.cancel}</Button>
+              <Button>{es.samples.cancel}</Button>
               <Button variant="primary" disabled>
                 {texts.disabled}
               </Button>
@@ -146,10 +146,10 @@ export default function SamplesPage() {
 
           <Block title={texts.titles.states}>
             <Notice kind="error">{texts.syntaxError}</Notice>
-            <Notice kind="warning">{es.lab.truncated}</Notice>
+            <Notice kind="warning">{es.samples.truncated}</Notice>
             <EmptyState>{texts.emptyCallers}</EmptyState>
             <EmptyState action={<Button>{texts.emptyAction}</Button>}>{texts.empty}</EmptyState>
-            <Progress label={es.lab.progressLabel} value={3} max={4}>
+            <Progress label={es.samples.progressLabel} value={3} max={4}>
               {texts.progress.start}
               <span translate="no">{texts.progress.file}</span>
               {texts.progress.end}

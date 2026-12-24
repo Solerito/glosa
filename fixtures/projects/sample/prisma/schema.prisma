@@ -1,0 +1,64 @@
+// El modelo al que irá la aplicación cuando deje de guardar en memoria.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Customer {
+  id    Int    @id @default(autoincrement())
+  name  String
+  phone String @unique
+  bikes Bike[]
+}
+
+model Bike {
+  id           Int           @id @default(autoincrement())
+  serialNumber String        @unique
+  brand        String
+  ownerId      Int
+  owner        Customer      @relation(fields: [ownerId], references: [id])
+  appointments Appointment[]
+}
+
+model Appointment {
+  id       Int               @id @default(autoincrement())
+  bikeId   Int
+  bike     Bike              @relation(fields: [bikeId], references: [id])
+  startsAt DateTime
+  minutes  Int
+  status   AppointmentStatus @default(BOOKED)
+  notes    String?
+  parts    Part[]
+  invoice  Invoice?
+}
+
+model Part {
+  id           Int           @id @default(autoincrement())
+  sku          String        @unique
+  name         String
+  priceCents   Int
+  stock        Int           @default(0)
+  minStock     Int           @default(0)
+  appointments Appointment[]
+}
+
+model Invoice {
+  id            Int         @id @default(autoincrement())
+  appointmentId Int         @unique
+  appointment   Appointment @relation(fields: [appointmentId], references: [id])
+  netCents      Int
+  totalCents    Int
+  issuedAt      DateTime    @default(now())
+}
+
+enum AppointmentStatus {
+  BOOKED
+  IN_PROGRESS
+  DONE
+  CANCELLED
+}

@@ -1,6 +1,6 @@
 # Arquitectura
 
-Describe lo que hay hoy (hasta las tareas 1.6 y 1.7). Lo planeado está en `PLAN.md`.
+Describe lo que hay hoy (hasta la tarea 1.8). Lo planeado está en `PLAN.md`.
 
 ## Monorepo
 - Gestor: pnpm 12.30.1. `pnpm-workspace.yaml` declara `packages/*` y `apps/*`; hoy existen `packages/engine` y `apps/web`.
@@ -39,7 +39,7 @@ Carpetas y archivos:
 - Dependencias: `web-tree-sitter` 0.27.3, `zod` 4.6.7 y `fflate` 0.8.4 (solo en `generators/export`).
 
 ## `analyzeProject`
-`analyze.ts` lleva una entrada ya abierta (`openInput`) hasta un `StoredProject`. Los requisitos están en `docs/specs/1.6-referencia-y-markdown.md`. Hoy la web no lo usa.
+`analyze.ts` lleva una entrada ya abierta (`openInput`) hasta un `StoredProject`. Los requisitos están en `docs/specs/1.6-referencia-y-markdown.md`. La web lo llama desde su worker.
 
 El analizador, `hash` (SHA-256), el reloj, la señal y `onProgress` llegan de fuera. Plazos por defecto: 2 s por archivo, 120 s en total y 60 s para cargar una gramática.
 
@@ -138,14 +138,14 @@ Comprueba:
 La CSP del worker no permite `eval`, y `zod` lo prueba para compilar sus esquemas. `schema.ts` llama a `z.config({ jitless: true })` antes de crear ninguno, porque `zod` lo decide al crearlos. `test/no-eval.test.ts` lo comprueba.
 
 ## Contratos
-- `protocol.ts`: `EngineRequest`, `EngineEvent`, `EngineResult` y `EngineErrorCode`. Son solo tipos: el motor no tiene worker. **La web todavía usa su protocolo provisional** (`apps/web/src/worker/protocol.ts`) y adoptará el del motor en la 1.8.
+- `protocol.ts`: `EngineRequest`, `EngineEvent`, `EngineResult` y `EngineErrorCode`. Son solo tipos: el motor no tiene worker. La web lo pone (ver «Worker»).
 - `adapters/types.ts`: `LanguageAdapter` y lo que entrega sin enlazar (`FileExtraction`, `RawImport`, `RawReference`, `RawMount`, `ProjectIndex`, `ImportResolution`).
   - `RawReference.builtinName`: el método se llama como uno de los tipos integrados (`map`, `get`…). Sin saber de quién es, el nombre no dice nada (R8 de la 1.4).
   - `ImportResolution` puede ser `modules`, `external`, `unresolved` o `exhausted`. `exhausted` significa que se agotó el tope antes de saberlo.
   - `ProjectIndex.has` dice si un archivo está en el proyecto, e `isAnalyzed`, si además se analiza. Con eso se prefiere la fuente a lo compilado.
 
 ## Adaptadores
-Sacan de un árbol lo que declara y usa un archivo, y dicen a qué apunta cada import. Los requisitos están en `docs/specs/1.3-adaptador-typescript-simbolos.md` y `docs/specs/1.4-enlazador-y-relaciones.md`. Hoy la web no los usa.
+Sacan de un árbol lo que declara y usa un archivo, y dicen a qué apunta cada import. Los requisitos están en `docs/specs/1.3-adaptador-typescript-simbolos.md` y `docs/specs/1.4-enlazador-y-relaciones.md`.
 
 ### Registro
 - `registry.ts` define `SymbolAdapter`: `LanguageAdapter` sin `renderDoc` (planeado en la 4.4). Tiene `id`, `label`, `extensions`, `grammarFor`, `extract` y `resolveImport`.
@@ -249,7 +249,7 @@ Es el texto que se resumirá para caducar las explicaciones.
 - Los `export` atrapados dentro de una sentencia con errores se tratan como de primer nivel.
 
 ## Enlazador
-Está en `packages/engine/src/linking`. Une lo que cada archivo ha dado por separado. No conoce ningún lenguaje: a qué apunta un import se lo pregunta al adaptador. Los requisitos son R17 a R29 de `docs/specs/1.4-enlazador-y-relaciones.md`. Hoy la web no lo usa.
+Está en `packages/engine/src/linking`. Une lo que cada archivo ha dado por separado. No conoce ningún lenguaje: a qué apunta un import se lo pregunta al adaptador. Los requisitos son R17 a R29 de `docs/specs/1.4-enlazador-y-relaciones.md`.
 
 | Archivo | Qué hace |
 |---|---|
@@ -293,7 +293,7 @@ Las relaciones con el mismo tipo, origen y destinos se juntan y queda la más se
 El aviso `link-steps` sale también si `resolveImport` responde `exhausted`.
 
 ## Endpoints
-Rutas HTTP de Express, Fastify, NestJS y Next. Los requisitos y los límites conocidos están en `docs/specs/1.5-endpoints-cobertura-y-secretos.md`. Hoy la web no los usa.
+Rutas HTTP de Express, Fastify, NestJS y Next. Los requisitos y los límites conocidos están en `docs/specs/1.5-endpoints-cobertura-y-secretos.md`.
 
 Primero, cada archivo, en `adapters/typescript/endpoints`:
 
@@ -331,7 +331,7 @@ Topes principales: 1.000 endpoints y 1.000 montajes por archivo, 50.000 combinac
 No tapa todo: ver los límites conocidos de la especificación.
 
 ## Entrada e inventario
-Está en `packages/engine/src/input`. Los requisitos, los motivos para saltar un archivo y las listas de carpetas están en `docs/specs/1.2-entrada-e-inventario.md`. Hoy la web no lo usa.
+Está en `packages/engine/src/input`. Los requisitos, los motivos para saltar un archivo y las listas de carpetas están en `docs/specs/1.2-entrada-e-inventario.md`.
 
 | Archivo | Qué hace |
 |---|---|
@@ -440,6 +440,8 @@ Lee todo antes de escribir, para no dejar una copia a medias. Falla con un mensa
 
 `fixtures/broken/` tiene código roto: llave sin cerrar, archivo cortado, conflicto de Git, vacío, codificación mala y Flow.
 
+`sample` es el ejemplo de la web: una aplicación inventada de TypeScript. `scripts/pack-sample.mjs [destino]` la empaqueta como `taller.zip`, por defecto en `apps/web/public/sample` (fuera de git). Salen siempre los mismos bytes. No entran `node_modules` ni los `.env*`, salvo `.env.example`. `dev` y `build` de la web lo ejecutan. El `.gitignore` del ejemplo descarta `scratch/`, que está en git a propósito: un cambio nuevo ahí necesita `git add -f`.
+
 Las pruebas cargan los `.wasm` desde `node_modules` con un host propio en `packages/engine/test/node-host.ts`.
 
 Para la entrada hay tres zips, cada uno con su `ORIGEN.md`: `fixtures/github/slugify-main.zip` (descargado de GitHub), `fixtures/windows/compress-archive.zip` (hecho con PowerShell 5.1, que separa con `\`) y `fixtures/malicious/unsafe-paths.zip`. Las bombas las genera cada prueba.
@@ -447,15 +449,18 @@ Para la entrada hay tres zips, cada uno con su `ORIGEN.md`: `fixtures/github/slu
 ## Web
 `apps/web` (`@glosa/web`, privado). Next 16.5.3, React 19.3.1 y Tailwind 4.3.5 (con `@tailwindcss/turbopack`).
 - Depende de `@glosa/engine`.
-- `src/app`: `layout.tsx`, `page.tsx`, `not-found.tsx`, `error.tsx`, `global-error.tsx`, `globals.css`, `fonts.ts`, `favicon.ico`, `laboratorio/` (ver «Laboratorio») y `muestras/` (ver «Interfaz»).
-- `src/components` y `src/fonts`: piezas y fuentes (ver «Interfaz»).
+- `src/app`: `layout.tsx`, `page.tsx` (`/`), `proyecto/` (`/proyecto`), `muestras/` (ver «Interfaz»), las páginas de error, `globals.css`, `fonts.ts` y `favicon.ico`.
+- `src/components` y `src/fonts`: piezas y fuentes (ver «Interfaz»). `components/screens` son las pantallas (ver «Pantallas»).
+- `src/input`: de lo que da el navegador a un `ProjectInput`.
+- `src/project`: el estado del proyecto abierto.
+- `src/navigation`: la vista, en el fragmento de la URL.
 - `src/worker`: el análisis en un Web Worker (ver «Worker»).
-- `bench/`: banco de medidas del worker. Resultados y uso en `docs/pruebas/tree-sitter-en-worker.md`.
+- `bench/`: banco de medidas sobre las pantallas. Resultados y uso en `docs/pruebas/tree-sitter-en-worker.md`.
 - `src/texts/es.ts`: textos de la interfaz en español.
 - `src/proxy.ts` y `src/server/csp.ts`: la CSP (ver abajo).
 - `next.config.ts`: cabeceras, imágenes y ajustes de Next.
-- `test`: pruebas de Vitest (`csp.test.ts`, `job.test.ts`, `supervisor.test.ts`, `worker-loop.test.ts`, `colors.test.ts`, `components.test.tsx` y `place-notes.test.ts`).
-- `e2e`: pruebas de Playwright (`csp.spec.ts`, `page.spec.ts`, `server.spec.ts`, `lab.spec.ts`, `samples.spec.ts` y `fixtures.ts`). Cubren CSP, accesibilidad con axe, desbordes a 360 y 320 px, la página sin JavaScript, el análisis en el worker y `/muestras`.
+- `test`: pruebas de Vitest.
+- `e2e`: pruebas de Playwright. `app.spec.ts` y `races.spec.ts` recorren la entrada, la revisión, el análisis y el resumen. Cubren además CSP, accesibilidad con axe, desbordes, la página sin JavaScript y `/muestras`.
 - Los dos `tsconfig` de la web llevan `skipLibCheck`, por los tipos de `web-tree-sitter`. No afecta a la pureza del motor.
 
 Dos configuraciones de TypeScript, ambas con `types: ["node"]` y `lib` con DOM:
@@ -511,66 +516,72 @@ Los requisitos están en `docs/specs/1.7-sistema-visual.md`.
 ### `/muestras`
 Página **provisional** que enseña las piezas y sus estados. Nadie la enlaza y pide no ser indexada. Se borra en la 1.10.
 
+## Pantallas
+Los requisitos están en `docs/specs/1.8-subir-revisar-y-analizar.md`.
+
+| Dónde | Qué hay |
+|---|---|
+| `/` (`home.tsx`) | Soltar un `.zip` o una carpeta, elegirlos con un botón o abrir el ejemplo. |
+| `/proyecto#vista=revision` (`review.tsx`, `tree.tsx`) | Cuentas, avisos y árbol, para incluir y excluir. |
+| `/proyecto` mientras analiza (`analysis.tsx`) | Fase, archivo y cuántos van. Cancelar. Si falla, reintentar. |
+| `/proyecto#vista=resumen` (`summary.tsx`) | Archivos por lenguaje, símbolos, endpoints, relaciones, porcentaje documentado y avisos. |
+
+- `input/sources.ts`: con `showDirectoryPicker` o al soltar, recorre la carpeta sin entrar en lo que descarta `omittedFolderReason`. Con `webkitdirectory`, lo descarta después. Se para en 20.000 archivos. El motor se importa al usarlo, para que no llegue a la portada.
+- El ejemplo es `/sample/taller.zip`. Se descarga una vez.
+- Los textos de todos los códigos están en `es.ts`.
+
+### Estado del proyecto
+`project/store.ts` vive fuera de React, porque dura más que una página. `use-project.ts` lo conecta.
+- Estados: `idle`, `opening`, `review`, `analyzing`, `failed` y `done`.
+- Cada acción gasta un número: lo que termina tarde no pinta encima.
+- `overrides` guarda solo lo que difiere de lo propuesto. Cambiarlo tras analizar conserva el resumen y la revisión avisa.
+- Cancelar un análisis vuelve a `review`, también si ya había un resumen.
+- No se guarda: recargar `/proyecto` enseña «No hay ningún proyecto abierto».
+
+### Fragmento
+`navigation/fragment.ts` es el único sitio donde se registran las vistas (`VIEWS`). Cambia de vista con `history.pushState`, no con `location.hash`: Next ignora las entradas sin su estado y deja pintada la página anterior.
+
 ## Worker
-Está en `apps/web/src/worker`. El análisis corre en un Web Worker y un supervisor lo vigila desde el hilo principal.
+Está en `apps/web/src/worker`. Habla el protocolo del motor. Un supervisor lo vigila desde el hilo principal.
 
 | Archivo | Qué hace |
 |---|---|
-| `supervisor.ts` | Hilo principal. Crea el worker, lo vigila y decide qué hacer cuando algo falla. Sin React; worker y reloj inyectados. |
+| `supervisor.ts` | Hilo principal. `open`, `analyze`, `cancel` y `progress`. Sin React; worker y reloj inyectados. |
 | `browser.ts` | El supervisor con el `Worker` y los temporizadores del navegador. |
-| `parse.worker.ts` | Entrada del worker. Crea el único `createCodeParser`. |
-| `job.ts` | Lo que hace el worker con un trabajo: carga gramáticas, lee, analiza y recorre el árbol. |
-| `protocol.ts` | Mensajes entre los dos. Provisional hasta la 1.8, que adopta el del motor. |
+| `engine.worker.ts` | Entrada del worker. Crea el único `createCodeParser`. |
+| `handler.ts` | Lo que hace con cada mensaje: `openInput` para el inventario y `analyzeProject` para analizar. |
+| `read-ahead.ts` | Lectura adelantada de carpetas. |
 | `grammar-host.ts` | Pide los `.wasm` a `/grammars` en el mismo origen. |
-| `files.ts` | Gramática según la extensión y carpetas ignoradas. |
-| `limits.ts` | Límites y plazos. |
-| `report.ts` | Resumen del trabajo: tiempos, saltados y motivos. |
 
-### Recorrido
-1. `selectFiles` quita lo que está en carpetas que no se miran (`node_modules`, `dist`, `.git`, `bin`, `out`, `build` y otras). La carpeta elegida no se ignora por su nombre. Esta lista es la provisional de la web y no coincide con la del motor (`omittedFolderReason`), que la sustituirá en la 1.8.
-2. El supervisor descarta de entrada lo no compatible, lo que pasa de 1 MB (1.048.576 bytes) y lo que pasa de 5.000 archivos.
-3. Manda al worker posición, gramática y contenido (`Blob`) de cada archivo. El worker no recibe rutas.
-4. El worker avisa de cada paso: cargando, leyendo, analizando y resultado.
+El worker conserva la entrada abierta: con la misma no repite el inventario. Solo hay un trabajo a la vez.
 
-El worker se reutiliza entre análisis y conserva las gramáticas cargadas. Solo hay un trabajo a la vez.
+El script del worker sale de `/_next/static/`, así que se rige por la CSP fija: `default-src 'none'; connect-src 'self'; script-src 'self' 'wasm-unsafe-eval'`.
+
+### Lectura adelantada
+En una carpeta, mientras se analiza un archivo se piden los siguientes: hasta 8 (`AHEAD_FILES`) y 8 MB (`AHEAD_BYTES`). Un zip no la usa. Un archivo que no se pudo abrir al recorrer la carpeta va marcado `unreadable` y falla al leerlo, para que quede anotado.
 
 ### Vigilante
 El supervisor pone un plazo a cada paso. Si vence, termina el worker.
 
 | Paso | Plazo | Si vence |
 |---|---|---|
-| Arranque | 15 s | El trabajo falla (`worker-start`). |
-| Carga de runtime o gramática | 30 s | Ver «Gramática que falla o se cuelga». |
+| Arranque | 15 s | Falla (`worker-start`). |
+| Inventario, o hasta el primer aviso de progreso | 60 s | Falla (`internal`). |
+| Carga de runtime o gramática | 30 s | Se salta la gramática. |
 | Lectura de un archivo | 10 s | Se salta (`read-error`). |
-| Análisis de un archivo | 2 s más 1 s de margen | Se salta (`timeout`). |
-| Trabajo entero | 120 s | Resultado parcial; el resto queda como `total-time`. |
+| Análisis de un archivo | 3 s (2 del motor y margen) | Se salta (`timeout`). |
+| Enlazar y generar | 60 s | Falla (`internal`). |
 
-El corte de 2 s de tree-sitter actúa primero y no reinicia el worker. El vigilante es para cuando no llega.
+El tope de 120 s del análisis lo pone el motor, y cada intento tiene los suyos.
 
-### Reinicios y archivos hostiles
-Tras cada reinicio, el worker nuevo recibe solo lo que queda.
-- Un archivo que rompe el runtime (`crashed`) se salta. No se reintenta.
-- Un error del worker mientras analiza también salta el archivo (`worker-error`).
-- Si el runtime ya estaba muerto, o el worker falla al cargar o leer, se reintenta con otro worker, como mucho 2 veces. Al cargar, el tope es por gramática y se salta la gramática entera.
-
-### Gramática que falla o se cuelga
-- Si falla la carga (`grammar-failed`), se saltan sus archivos y se sigue con los demás. El siguiente análisis la vuelve a intentar.
-- Si se cuelga, se saltan sus archivos y se sigue con un worker nuevo.
-- Si el runtime todavía no ha funcionado nunca, puede ser él el colgado. Se prueba con otra gramática, una sola vez. Si no hay otra, o también se cuelga, el trabajo falla (`load-timeout`).
-- «El runtime funciona» no se olvida al crear otro worker.
-- Si el runtime no arranca, el trabajo falla (`runtime-load`).
+### Reinicios
+Cada reinicio empieza el análisis de cero y manda en `avoid` lo que hay que saltar. Como mucho, 5 (`too-many-restarts`).
+- Un archivo que rompe el runtime, o un worker que muere al analizarlo, se salta a la primera.
+- Si el worker muere al cargar o al leer, se reintenta hasta 2 veces y después se salta la gramática o el archivo.
+- Si nunca se ha llegado a analizar nada y se cuelga una carga, se prueba con otra gramática una vez. Si no la hay, o también se cuelga, falla (`load-timeout`).
 
 ### Cancelar
-Termina el worker, devuelve el informe como `cancelled` y crea otro worker al momento. Empezar un análisis cancela el anterior.
-
-## Laboratorio
-`/laboratorio` es una página **provisional** para probar y medir el worker. Se borra en la 1.8.
-- Nadie la enlaza y pide no ser indexada (`noindex`).
-- Se elige una carpeta o archivos sueltos. Muestra progreso (cada 200 ms), cancelar, resultados, archivos saltados y el JSON.
-- Mide el hilo principal (`monitor.ts`): tareas largas donde hay API; si no, el mayor hueco entre dos tics.
-- Sus textos están en `es.lab`.
-
-El script del worker sale de `/_next/static/`, así que se rige por la CSP fija: `default-src 'none'; connect-src 'self'; script-src 'self' 'wasm-unsafe-eval'`.
+Termina el worker y crea otro al momento. Abrir o analizar cancela lo anterior.
 
 ## Barreras de pureza
 El motor no debe importar React, Next ni módulos de Node, ni usar red ni DOM. Hay dos barreras.

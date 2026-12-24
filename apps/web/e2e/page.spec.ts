@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "./fixtures.ts";
 
-for (const path of ["/", "/no-existe"]) {
+for (const path of ["/", "/no-existe", "/proyecto"]) {
   test.describe(path, () => {
     for (const colorScheme of ["light", "dark"] as const) {
       test(`has no accessibility issues in ${colorScheme} mode`, async ({ page }) => {
@@ -73,7 +73,7 @@ test.describe("without JavaScript", () => {
   test("still shows both pages in Spanish", async ({ page }) => {
     await page.goto("/");
     await expect(page).toHaveTitle("Glosa");
-    await expect(page.getByRole("heading", { level: 1, name: "Glosa" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
 
     await page.goto("/no-existe");
     await expect(page.getByRole("link", { name: "Volver al inicio" })).toBeVisible();

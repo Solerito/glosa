@@ -58,7 +58,7 @@ test("goes back home from the 404 page with the keyboard", async ({ page, watch 
 
   await link.press("Enter");
 
-  await expect(page.getByRole("heading", { level: 1, name: "Glosa" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("al margen de tu código");
   await expect.poll(() => isHydrated(page)).toBe(true);
   expect(await watch.violations()).toEqual([]);
 });

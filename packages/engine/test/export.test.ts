@@ -5,12 +5,9 @@ import { exportProject, languageAdapters, openInput } from "../src";
 import { blocks } from "../src/generators/export/markdown";
 import { pagePaths } from "../src/generators/export/names";
 import { analyze, fixtureFiles, fixtureProjects } from "./analyze-helpers";
-import { brokenLinks, linksOf, OPTIONS, outsideFences, pages } from "./export-helpers";
+import { brokenLinks, linksOf, OPTIONS, outsideFences, pages, withoutCode } from "./export-helpers";
 
-const prose = (markdown: string) =>
-  outsideFences(blocks(markdown))
-    .join("\n")
-    .replace(/(?<![\\`])(`+)(?!`)[^\n]*?(?<!`)\1(?!`)/g, "C");
+const prose = (markdown: string) => outsideFences(blocks(markdown)).map(withoutCode).join("\n");
 
 describe("exportProject", () => {
   it("R16: los archivos que lleva, según las opciones", async () => {
@@ -191,6 +188,11 @@ describe("exportProject", () => {
       }),
       { numRuns: 500 },
     );
+  });
+
+  it("R21: tras una barra escapada empieza código, y lo de dentro no es HTML", () => {
+    expect(blocks("\\`<`")).toBe("\\\\`<`");
+    expect(prose("\\`<`")).toBe("\\\\C");
   });
 
   it("R21: un error sin tipo no abre un título dentro de su lista", async () => {

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import {
   type MouseEvent,
   type ReactNode,
@@ -8,6 +9,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { followViewLink } from "../navigation/fragment";
 import { es } from "../texts/es";
 import { Button } from "./button";
 import { type IndexContent, IndexNav } from "./index-nav";
@@ -105,7 +107,10 @@ export function Header({
           href={href}
           aria-current={current ? "page" : undefined}
           className={sectionLink}
-          onClick={onNavigate}
+          onClick={(event) => {
+            followViewLink(event);
+            onNavigate?.();
+          }}
         >
           {label}
         </a>
@@ -125,9 +130,9 @@ export function Header({
         </a>
       )}
       {homeHref ? (
-        <a ref={brandNode} href={homeHref} className={brandLink} translate="no">
+        <Link ref={brandNode} href={homeHref} className={brandLink} translate="no">
           {es.header.brand}
-        </a>
+        </Link>
       ) : (
         <span className={brand} translate="no">
           {es.header.brand}

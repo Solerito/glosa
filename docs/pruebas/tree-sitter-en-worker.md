@@ -25,6 +25,8 @@ En estas tablas, 1 MB de tamaño son 1.000.000 de bytes. El conjunto sintético 
 - Violaciones de CSP o peticiones externas durante el banco: 0.
 
 ## Cómo repetirlo
+Desde la 1.8, `/laboratorio` no existe y el banco mide las pantallas de verdad: tiempo total, tareas largas, memoria y cancelar. Las tablas de este documento son de la 0.5.
+
 Hacen falta Git, los navegadores de Playwright (ver `README.md`) y el puerto 3200 libre. Cada carpeta debe ser un repositorio Git.
 
 PowerShell:
@@ -126,6 +128,23 @@ Comprimidos, medida del implementador: runtime 84 kB, `typescript` 142, `tsx` 14
 - **WebKit** no tiene API de tareas largas: se mide el mayor hueco del hilo principal.
 - **Una sola máquina.**
 - **Sin comprobar:** Safari real, móviles reales, Vercel, lector de pantalla real, una gramática colgada en un navegador real (solo con un worker simulado) y el corte de 120 s con archivos reales.
+
+## Medidas de la 1.8
+2026-12-24. Chromium, en el portátil, con archivos recién copiados. No son comparables con las tablas de arriba: ahora se hace el análisis entero.
+
+| Qué | Medido |
+|---|---|
+| 1.000 archivos, sin lectura adelantada | 17 s |
+| 1.000 archivos, adelantando 8 | 5 s |
+| 1.000 archivos, en caliente | 3,6 s |
+| Pico de memoria | unos 340 MB |
+| Cancelar | 12 ms |
+| 19.000 archivos: revisión | 0,7 s |
+| 19.000 archivos: excluir una carpeta | 50 ms |
+| JavaScript inicial de `/`, comprimido (tope 200 kB) | 171 kB |
+| Recibir un resultado de 600 archivos y 17 MB | unos 0,7 s del hilo principal |
+
+El último ocupa el hilo principal más de 50 ms. Mirarlo en la 1.10 o la 1.11.
 
 ## Pila de 4 MiB en el navegador
 Archivos con `;!` repetido.

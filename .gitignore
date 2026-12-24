@@ -27,6 +27,8 @@ node_modules/
 
 # Generado por scripts/copy-grammars.mjs
 /apps/web/public/grammars/
+# Generado por scripts/pack-sample.mjs
+/apps/web/public/sample/
 
 # Los proyectos de prueba se guardan enteros: solo llevan secretos falsos.
 !/fixtures/**/.env*
