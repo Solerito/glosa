@@ -36,6 +36,13 @@ export {
 } from "./parsing/code-parser";
 export type { GrammarHost, HighlightHost } from "./parsing/grammar-host";
 export { GrammarLoadError } from "./parsing/grammar-loader";
+export {
+  createHighlighter,
+  type Highlighter,
+  HighlightQueryError,
+  type HighlightResult,
+  type HighlightToken,
+} from "./parsing/highlighter";
 export { RuntimeCrashedError, RuntimeLoadError } from "./parsing/runtime";
 export type * from "./protocol";
 export { redactSecrets } from "./security/redact";

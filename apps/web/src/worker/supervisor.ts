@@ -39,6 +39,8 @@ export interface Limits {
   loadTimeMs: number;
   /** Enlazar y generar. */
   stepTimeMs: number;
+  /** Los tonos de un archivo, con la carga de su gramática. */
+  highlightTimeMs: number;
   maxRestarts: number;
   /** Muertes que no se achacan a un archivo antes de saltarlo. */
   maxRetries: number;
@@ -51,6 +53,7 @@ export const DEFAULT_LIMITS: Limits = {
   parseTimeMs: 3000,
   loadTimeMs: 30_000,
   stepTimeMs: 60_000,
+  highlightTimeMs: 5000,
   maxRestarts: 5,
   maxRetries: 2,
 };
@@ -74,6 +77,26 @@ export interface Override {
   include: boolean;
 }
 
+/** El motor no lleva el texto en `highlight`: aquí viaja con él, y vale cualquier worker. */
+export type HighlightRequest = Extract<EngineRequest, { type: "highlight" }> & {
+  language: string;
+  source: string;
+};
+export type HighlightJob = Pick<HighlightRequest, "path" | "language" | "source">;
+export type HighlightOutcome =
+  | {
+      status: "done";
+      tokens: Extract<EngineEvent, { type: "result" }>["payload"] extends infer Payload
+        ? Payload extends { kind: "highlight"; tokens: infer Tokens }
+          ? Tokens
+          : never
+        : never;
+    }
+  /** Este archivo se queda sin tonos. */
+  | { status: "failed" }
+  /** Ahora no se puede: se puede volver a pedir. */
+  | { status: "skipped" };
+
 type ProgressEvent = Extract<EngineEvent, { type: "progress" }>;
 
 export interface Progress {
@@ -94,6 +117,9 @@ export interface Supervisor {
   analyze(input: ProjectInput, overrides: Override[]): Promise<AnalyzeOutcome>;
   cancel(): void;
   progress(): Progress;
+  /** Uno cada vez, y nunca mientras hay un trabajo. */
+  /** `wanted` deja de ser cierto cuando quien lo pidió ya no está. */
+  highlight(request: HighlightJob, wanted?: () => boolean): Promise<HighlightOutcome>;
 }
 
 interface Job {
@@ -115,7 +141,13 @@ interface Job {
 interface Handle {
   worker: WorkerLike;
   ready: boolean;
+  /** Lo que ya ha coloreado: su gramática está cargada. */
+  tinted: Set<string>;
 }
+
+/** La gramática depende del lenguaje y de la extensión. */
+const grammarKey = ({ language, path }: HighlightJob) =>
+  `${language}:${path.slice(path.lastIndexOf("."))}`;
 
 const idle: Progress = { phase: null, done: 0, total: 0, path: null, restarts: 0, avoided: [] };
 
@@ -136,6 +168,71 @@ export function createSupervisor(options: {
   /** Algún archivo se ha llegado a analizar: el runtime arranca. */
   let runtimeWorks = false;
 
+  interface Tint {
+    request: HighlightJob;
+    id: string;
+    timer: unknown;
+    wanted: () => boolean;
+    resolve: (outcome: HighlightOutcome) => void;
+  }
+  const waiting: Tint[] = [];
+  let tint: Tint | undefined;
+  let tints = 0;
+
+  function settle(outcome: HighlightOutcome) {
+    const current = tint;
+    if (!current) return;
+    tint = undefined;
+    clock.clearTimeout(current.timer);
+    current.resolve(outcome);
+  }
+
+  function skipAll() {
+    for (const { resolve } of waiting.splice(0)) resolve({ status: "skipped" });
+    settle({ status: "skipped" });
+  }
+
+  function nextTint() {
+    // Lo que esperaban vistas que ya no están no se pide.
+    while (!tint && waiting[0] && !waiting[0].wanted()) {
+      waiting.shift()?.resolve({ status: "skipped" });
+    }
+    if (tint || job || waiting.length === 0) return;
+    const target = handle ?? spawn();
+    if (!target) return skipAll();
+    // Al estar listo vuelve a pasar por aquí.
+    if (!target.ready) return;
+    const current = waiting.shift() as Tint;
+    tint = current;
+    // La primera vez de cada gramática hay que descargarla y compilarla.
+    const loading = target.tinted.has(grammarKey(current.request)) ? 0 : limits.loadTimeMs;
+    current.timer = clock.setTimeout(() => {
+      if (tint !== current) return;
+      // Colgado en este archivo: se termina ese worker y siguen los demás en otro.
+      settle({ status: "failed" });
+      drop();
+      nextTint();
+    }, limits.highlightTimeMs + loading);
+    const message: HighlightRequest = {
+      type: "highlight",
+      jobId: current.id,
+      ...current.request,
+    };
+    target.worker.postMessage(message);
+  }
+
+  function highlighted(event: EngineEvent & { jobId: string }) {
+    if (event.type === "result" && event.payload.kind === "highlight") {
+      if (tint) handle?.tinted.add(grammarKey(tint.request));
+      settle({ status: "done", tokens: event.payload.tokens });
+    } else if (event.type === "failure" || event.type === "crashed") {
+      settle({ status: "failed" });
+      // Un runtime roto no sirve para el siguiente.
+      if (event.type === "crashed") drop();
+    } else return;
+    nextTint();
+  }
+
   function drop() {
     if (!handle) return;
     const { worker } = handle;
@@ -144,6 +241,7 @@ export function createSupervisor(options: {
     worker.onerror = null;
     worker.onmessageerror = null;
     worker.terminate();
+    settle({ status: "skipped" });
   }
 
   function spawn(): Handle | undefined {
@@ -153,7 +251,7 @@ export function createSupervisor(options: {
     } catch {
       return undefined;
     }
-    const created: Handle = { worker, ready: false };
+    const created: Handle = { worker, ready: false, tinted: new Set<string>() };
     worker.onmessage = ({ data }) => {
       if (handle === created) receive(created, data);
     };
@@ -274,7 +372,14 @@ export function createSupervisor(options: {
   /** `error`, `messageerror` o un worker que no llega a arrancar. */
   function broken(source: Handle) {
     const current = job;
-    if (!current) return drop();
+    if (!current) {
+      settle({ status: "failed" });
+      drop();
+      // Sin haber arrancado, otro intento tampoco lo haría.
+      if (source.ready) nextTint();
+      else skipAll();
+      return;
+    }
     if (!source.ready) return fail("worker-start");
     if (current.overrides === null) return fail("internal");
     died(current);
@@ -306,8 +411,10 @@ export function createSupervisor(options: {
       if (source.ready) return;
       source.ready = true;
       if (job) send(source, job);
+      else nextTint();
       return;
     }
+    if (tint && event.jobId === tint.id) return highlighted(event);
     const current = job;
     if (!current || event.jobId !== current.id) return;
 
@@ -346,6 +453,9 @@ export function createSupervisor(options: {
 
   function run(input: ProjectInput, overrides: Override[] | null) {
     cancel();
+    // Un worker ocupado con unos tonos podría no llegar a atender el trabajo.
+    if (tint) drop();
+    skipAll();
     if (!serials.has(input)) {
       inputs += 1;
       serials.set(input, inputs);
@@ -373,5 +483,13 @@ export function createSupervisor(options: {
     analyze: run,
     cancel,
     progress: () => job?.progress ?? last,
+    highlight(request, wanted = () => true) {
+      if (job) return Promise.resolve({ status: "skipped" });
+      return new Promise((resolve) => {
+        tints += 1;
+        waiting.push({ request, id: `highlight:${tints}`, timer: undefined, wanted, resolve });
+        nextTint();
+      });
+    },
   };
 }

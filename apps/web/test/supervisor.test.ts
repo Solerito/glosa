@@ -482,3 +482,93 @@ describe("any order of events", () => {
     );
   });
 });
+
+describe("highlight", () => {
+  const ask = (path: string) => ({ path, language: "typescript", source: "const a = 1;" });
+  const tokens = [{ start: 0, end: 5, name: "keyword" }];
+  const answer = (at: FakeWorker) =>
+    at.emit({
+      type: "result",
+      jobId: at.jobId,
+      payload: { kind: "highlight", path: "a.ts", tokens },
+    });
+
+  it("asks one file at a time and answers each with its tones", async () => {
+    const supervisor = setup();
+    const first = supervisor.highlight(ask("a.ts"));
+    const second = supervisor.highlight(ask("b.ts"));
+    worker(0).ready();
+    expect(worker(0).requests).toHaveLength(1);
+
+    answer(worker(0));
+    await expect(first).resolves.toEqual({ status: "done", tokens });
+    expect(worker(0).requests.at(-1)).toMatchObject({ type: "highlight", path: "b.ts" });
+    answer(worker(0));
+    await expect(second).resolves.toMatchObject({ status: "done" });
+  });
+
+  it("terminates a hung worker and goes on with the next file in another", async () => {
+    const supervisor = setup({ highlightTimeMs: 100, loadTimeMs: 0 });
+    const first = supervisor.highlight(ask("a.ts"));
+    const second = supervisor.highlight(ask("b.ts"));
+    worker(0).ready();
+
+    await vi.advanceTimersByTimeAsync(100);
+    await expect(first).resolves.toEqual({ status: "failed" });
+    expect(worker(0).terminated).toBe(true);
+    worker(1).ready();
+    expect(worker(1).requests.at(-1)).toMatchObject({ path: "b.ts" });
+    answer(worker(1));
+    await expect(second).resolves.toMatchObject({ status: "done" });
+  });
+
+  it("gives the first file of each grammar time to load it", async () => {
+    const supervisor = setup({ highlightTimeMs: 100, loadTimeMs: 1000 });
+    const first = supervisor.highlight(ask("a.ts"));
+    worker(0).ready();
+    await vi.advanceTimersByTimeAsync(1000);
+    answer(worker(0));
+    await expect(first).resolves.toMatchObject({ status: "done" });
+
+    const second = supervisor.highlight(ask("b.ts"));
+    await vi.advanceTimersByTimeAsync(100);
+    await expect(second).resolves.toEqual({ status: "failed" });
+  });
+
+  it("does not ask for what no view is waiting for", async () => {
+    const supervisor = setup();
+    const first = supervisor.highlight(ask("a.ts"));
+    let wanted = true;
+    const gone = supervisor.highlight(ask("b.ts"), () => wanted);
+    const third = supervisor.highlight(ask("c.ts"));
+    worker(0).ready();
+    wanted = false;
+
+    answer(worker(0));
+    await expect(first).resolves.toMatchObject({ status: "done" });
+    await expect(gone).resolves.toEqual({ status: "skipped" });
+    expect(worker(0).requests.at(-1)).toMatchObject({ path: "c.ts" });
+    answer(worker(0));
+    await expect(third).resolves.toMatchObject({ status: "done" });
+  });
+
+  it("skips while there is a job, and gives way to one that starts", async () => {
+    const supervisor = setup();
+    const waiting = supervisor.highlight(ask("a.ts"));
+    worker(0).ready();
+
+    void supervisor.analyze(input, []);
+    await expect(waiting).resolves.toEqual({ status: "skipped" });
+    expect(worker(0).terminated).toBe(true);
+    await expect(supervisor.highlight(ask("b.ts"))).resolves.toEqual({ status: "skipped" });
+  });
+
+  it("gives up on the file when its worker dies", async () => {
+    const supervisor = setup();
+    const waiting = supervisor.highlight(ask("a.ts"));
+    worker(0).ready();
+
+    worker(0).die();
+    await expect(waiting).resolves.toEqual({ status: "failed" });
+  });
+});

@@ -1,6 +1,6 @@
 # Arquitectura
 
-Describe lo que hay hoy (hasta la tarea 1.9). Lo planeado está en `PLAN.md`.
+Describe lo que hay hoy (hasta la tarea 1.10). Lo planeado está en `PLAN.md`.
 
 ## Monorepo
 - Gestor: pnpm 12.30.1. `pnpm-workspace.yaml` declara `packages/*` y `apps/*`; hoy existen `packages/engine` y `apps/web`.
@@ -11,7 +11,7 @@ Describe lo que hay hoy (hasta la tarea 1.9). Lo planeado está en `PLAN.md`.
 ## Paquete del motor
 `packages/engine` (`@glosa/engine`, privado). Su `index.ts` exporta:
 - La entrada: `openInput`, `omittedFolderReason` y los tipos `OpenedInput`, `ReadResult`, `InputFailure` y `SourceLanguage` (ver «Entrada e inventario»).
-- El análisis: `createCodeParser`, los errores, `GrammarHost`, `HighlightHost` y sus tipos.
+- El análisis: `createCodeParser`, `createHighlighter`, los errores, `GrammarHost`, `HighlightHost` y sus tipos (ver «Resaltado»).
 - El modelo: sus tipos, `MODEL_VERSION`, `moduleId`, `symbolId`, `createSymbolIds` y `readStoredProject`.
 - Los adaptadores: `languageAdapters` y `SymbolAdapter` (ver «Adaptadores»).
 - El enlazador: `linkProject` y los tipos `LinkInput` y `LinkResult` (ver «Enlazador»).
@@ -32,7 +32,7 @@ Carpetas y archivos:
 - `src/security`: tapa claves en textos (ver «Secretos»).
 - `src/analyze.ts`: une las piezas (ver «`analyzeProject`»).
 - `src/generators`: `reference/` (ver «Referencia»), `export/` (ver «Markdown») y `texts.ts`, los textos en español de los documentos.
-- `src/parsing`: `code-parser.ts`, `runtime.ts`, `grammar-loader.ts` y `grammar-host.ts`.
+- `src/parsing`: `code-parser.ts`, `highlighter.ts`, `runtime.ts`, `grammar-loader.ts` y `grammar-host.ts`.
 - `src`: código del motor. Su `tsconfig.json` hereda la base y añade `skipLibCheck`.
 - `test`: pruebas con Vitest. Su `tsconfig.json` añade `types: ["node"]` y `skipLibCheck`.
 - `vitest.config.ts` lleva `fsModuleCache: false`: con la caché, los archivos nuevos no se prueban y no avisa. Lleva también `server.deps.inline: ["web-tree-sitter"]`, para que `vi.resetModules` arranque un runtime nuevo.
@@ -391,8 +391,8 @@ Ocurre en `packages/engine/src/parsing`. Usa `web-tree-sitter` y no ejecuta el c
 
 ### Uso
 `createCodeParser(host).parse(request, use)`:
-- El motor no lee disco ni red. `GrammarHost` (`loadRuntime()` y `loadGrammar(id)`) le da los `.wasm` como bytes. `GrammarId` (en `model/project.ts`) es un texto: añadir un lenguaje no toca el análisis. `HighlightHost` (`loadHighlights(id)`) está definido aparte y todavía no se usa.
-- Cada gramática se carga cuando se pide y una sola vez. El runtime arranca una vez por proceso.
+- El motor no lee disco ni red. `GrammarHost` (`loadRuntime()` y `loadGrammar(id)`) le da los `.wasm` como bytes. `GrammarId` (en `model/project.ts`) es un texto: añadir un lenguaje no toca el análisis. `HighlightHost` (`loadHighlights(id)`) da las consultas al resaltado.
+- Cada gramática se carga cuando se pide y una sola vez por host: el parser y el resaltador del mismo host comparten cargador. El runtime arranca una vez por proceso.
 - `ParseRequest` lleva el texto, la gramática, `timeLimitMs`, una señal (`CancelSignal`; vale un `AbortSignal`) y un reloj `now`. El motor no lee la hora.
 - El árbol solo vive dentro de `use`, que es síncrono. Se libera al volver, aunque `use` lance. No se puede guardar. El código con errores de sintaxis no lanza.
 - Cada análisis crea su propio `Parser`.
@@ -408,6 +408,16 @@ Rechaza con:
 - `GrammarLoadError` (con `grammarId`): no carga la gramática, porque falla el host o tree-sitter rechaza los bytes. Si falló el host se puede reintentar; si fueron los bytes, el fallo queda guardado. Quien llama marca ese lenguaje como no analizable.
 - `RuntimeLoadError`: no arranca el analizador, sea cual sea la gramática. Se puede reintentar, salvo que otro código haya llamado antes a `Parser.init`. No hay que pasar al archivo siguiente: fallará igual.
 - `RuntimeCrashedError`: el runtime ya había muerto antes de este archivo, que no se ha analizado. Hay que crear otro worker y reintentar el archivo.
+
+### Resaltado
+`createHighlighter(host)` (`highlighter.ts`) pide un host que sea `GrammarHost` y `HighlightHost`. `highlight` recibe lo mismo que `parse`, más `maxTokens`.
+- Devuelve `done` (con `tokens` e `isPartial`), `timeout`, `cancelled` o `crashed`.
+- Cada token es `{ start, end, name }`: posiciones de la cadena y captura de `highlights.scm` sin la arroba. Van ordenados y sin solaparse. A igual rango gana el patrón posterior. El tono lo decide la web.
+- `isPartial`: se llegó a `maxTokens` o se descartaron coincidencias.
+- Rechaza como `parse`, y con `HighlightQueryError` si no hay consulta o no compila. El parser sigue sirviendo.
+- Cada consulta se compila una vez por resaltador.
+- Topes: 256 coincidencias a medias (`MATCH_LIMIT`) y 2.000 niveles de árbol (`MAX_START_DEPTH`); lo más hondo queda sin tonos.
+- Tiempo: `timeLimitMs` cuenta análisis y consulta, no la carga. Se mira en los avisos de tree-sitter y al acabar la consulta. La garantía final es el vigilante de fuera.
 
 ### Pila y memoria propias
 `runtime.ts` crea la memoria del wasm y coloca una pila de 4 MiB, en vez de las de serie.
@@ -449,8 +459,8 @@ Para la entrada hay tres zips, cada uno con su `ORIGEN.md`: `fixtures/github/slu
 ## Web
 `apps/web` (`@glosa/web`, privado). Next 16.5.3, React 19.3.1 y Tailwind 4.3.5 (con `@tailwindcss/turbopack`).
 - Depende de `@glosa/engine`.
-- `src/app`: `layout.tsx`, `page.tsx` (`/`), `proyecto/` (`/proyecto`), `api/repo/` (ver «Repositorios de GitHub»), `muestras/` (ver «Interfaz»), las páginas de error, `globals.css`, `fonts.ts` y `favicon.ico`.
-- `src/components` y `src/fonts`: piezas y fuentes (ver «Interfaz»). `components/screens` son las pantallas (ver «Pantallas»).
+- `src/app`: `layout.tsx`, `page.tsx` (`/`), `proyecto/` (`/proyecto`), `api/repo/` (ver «Repositorios de GitHub»), las páginas de error, `globals.css`, `fonts.ts` y `favicon.ico`.
+- `src/components` y `src/fonts`: piezas y fuentes (ver «Interfaz»). `components/screens` son las pantallas (ver «Pantallas») y `components/reference`, las partes de la referencia (ver «Referencia y ficha»).
 - `src/input`: de lo que da el navegador a un `ProjectInput`.
 - `src/project`: el estado del proyecto abierto.
 - `src/navigation`: la vista, en el fragmento de la URL.
@@ -460,7 +470,7 @@ Para la entrada hay tres zips, cada uno con su `ORIGEN.md`: `fixtures/github/slu
 - `src/proxy.ts` y `src/server/csp.ts`: la CSP (ver abajo).
 - `next.config.ts`: cabeceras, imágenes y ajustes de Next.
 - `test`: pruebas de Vitest.
-- `e2e`: pruebas de Playwright. `app.spec.ts` y `races.spec.ts` recorren la entrada, la revisión, el análisis y el resumen. Cubren además CSP, accesibilidad con axe, desbordes, la página sin JavaScript y `/muestras`.
+- `e2e`: pruebas de Playwright. `app.spec.ts` y `races.spec.ts` recorren la entrada, la revisión, el análisis y el resumen. `reference.spec.ts` y `reference-limits.spec.ts`, la referencia. `system.spec.ts`, el sistema visual.
 - Los dos `tsconfig` de la web llevan `skipLibCheck`, por los tipos de `web-tree-sitter`. No afecta a la pureza del motor.
 
 Dos configuraciones de TypeScript, ambas con `types: ["node"]` y `lib` con DOM:
@@ -498,7 +508,9 @@ Los requisitos están en `docs/specs/1.7-sistema-visual.md`.
 | `annotated-code.tsx` | `AnnotatedCode`: código con notas y llaves. |
 | `place-notes.ts` | Cálculo puro: orden, carriles, posición de las notas y trazo de la llave. |
 | `header.tsx` | Cabecera. Por debajo de 900 px, secciones e índice van en un `dialog`. |
-| `index-nav.tsx` | Índice. |
+| `index-nav.tsx` | Índice, también con carpetas que se abren y «Ver más». |
+| `code-view.tsx` | Unas líneas de un archivo sobre `AnnotatedCode`, con tonos. |
+| `comment.tsx` | Pinta un comentario como texto. |
 | `button.tsx`, `text-link.tsx` | Botón (principal y secundario) y enlace. |
 | `notice.tsx`, `empty-state.tsx`, `progress.tsx` | Aviso, estado vacío y progreso. |
 | `error-view.tsx` | Página de error, para `error.tsx` y `global-error.tsx`. No enseña el mensaje del error. |
@@ -512,9 +524,7 @@ Los requisitos están en `docs/specs/1.7-sistema-visual.md`.
 - En el margen las notas van por la altura de la punta de su llave y no se tapan.
 - La colocación va por CSSOM (`element.style`) y atributos de SVG: la CSP no admite `style` en el HTML del servidor.
 - Se vuelve a medir con `ResizeObserver`, al cambiar de ancho y al cargar las fuentes.
-
-### `/muestras`
-Página **provisional** que enseña las piezas y sus estados. Nadie la enlaza y pide no ser indexada. Se borra en la 1.10.
+- Desde 300 líneas, el código se pinta por tramos de 100 al acercarse a la pantalla. El tramo de una línea señalada o con nota se pinta siempre. Lo no pintado no lo encuentra el buscador del navegador.
 
 ## Pantallas
 Los requisitos están en `docs/specs/1.8-subir-revisar-y-analizar.md`.
@@ -524,6 +534,7 @@ Los requisitos están en `docs/specs/1.8-subir-revisar-y-analizar.md`.
 | `/` (`home.tsx`, `repo-form.tsx`) | Soltar un `.zip` o una carpeta, elegirlos con un botón, pegar un repositorio de GitHub o abrir el ejemplo. |
 | `/proyecto#vista=revision` (`review.tsx`, `tree.tsx`) | Cuentas, avisos y árbol, para incluir y excluir. |
 | `/proyecto` mientras analiza (`analysis.tsx`) | Fase, archivo y cuántos van. Cancelar. Si falla, reintentar. |
+| `/proyecto#vista=referencia` (`reference.tsx`) | Referencia y ficha. Se abre al terminar un análisis. |
 | `/proyecto#vista=resumen` (`summary.tsx`) | Archivos por lenguaje, símbolos, endpoints, relaciones, porcentaje documentado y avisos. |
 
 - `input/sources.ts`: con `showDirectoryPicker` o al soltar, recorre la carpeta sin entrar en lo que descarta `omittedFolderReason`. Con `webkitdirectory`, lo descarta después. Se para en 20.000 archivos. El motor se importa al usarlo, para que no llegue a la portada.
@@ -539,7 +550,35 @@ Los requisitos están en `docs/specs/1.8-subir-revisar-y-analizar.md`.
 - No se guarda: recargar `/proyecto` enseña «No hay ningún proyecto abierto».
 
 ### Fragmento
-`navigation/fragment.ts` es el único sitio donde se registran las vistas (`VIEWS`). Cambia de vista con `history.pushState`, no con `location.hash`: Next ignora las entradas sin su estado y deja pintada la página anterior.
+`navigation/fragment.ts` es el único sitio que lo lee y lo escribe, y donde se registran las vistas (`VIEWS`). Cambia de vista con `history.pushState`, no con `location.hash`: Next ignora las entradas sin su estado y deja pintada la página anterior.
+- Forma: `#vista=referencia&modulo=<ruta>&simbolo=<id>&linea=<n>`.
+- Está roto si pasa de 8.000 caracteres, si `modulo` o `simbolo` van vacíos o si `linea` no es un número válido. La pantalla dice además que está roto si el símbolo, el archivo o la línea no existen.
+- La posición de cada entrada del historial la guarda y la devuelve la aplicación.
+
+## Referencia y ficha
+Los requisitos están en `docs/specs/1.10-referencia-y-ficha.md`.
+
+### De dónde salen los datos
+- `project/reference.ts` llama una vez por proyecto a `buildReference(model)`, en el hilo principal, y monta los índices (archivos, carpetas, símbolos, nombres, relaciones y endpoints). El motor se importa entonces.
+- El código sale de `sources` del proyecto guardado en memoria.
+- Los archivos que fallaron salen en el índice con su motivo.
+- El constructor enseña también las llamadas de `new` apuntadas en su clase.
+
+| Dónde | Qué hay |
+|---|---|
+| `components/reference/home.tsx` | Endpoints y módulos por carpeta. |
+| `components/reference/module.tsx` | Comentario, imports, quién lo importa, endpoints, símbolos y código. |
+| `components/reference/symbol.tsx` | Ficha: firma, comentario, parámetros, retorno, errores, miembros, herencia, código y llamadas (seguras y posibles). |
+| `components/reference/parts.tsx` | Enlaces, «Ver más» (de 100 en 100), margen y enlace a GitHub. |
+| `project/notes.ts` | Notas al margen del código: a qué llama y qué lanza. Hasta 24. |
+| `project/comment.ts` | Parte un comentario en párrafos, listas y código. El HTML queda como texto. `{@link X}` enlaza si `X` es un único símbolo. |
+
+- Con sobrecargas, complejidad, modificadores y errores vistos salen de todas las firmas. Las separadas por más de 8 líneas van en bloques de código distintos.
+- Los enlaces a GitHub van a la rama o a `HEAD`, en otra pestaña y sin `Referer`.
+
+### Código y tonos
+- `project/code.ts` convierte texto y tokens en líneas. Tres tonos: comentario apagado; palabra clave y literal en negrita; el resto normal. Una línea de más de 5.000 caracteres se corta y lo dice.
+- `project/highlight.ts` pide los tonos cuando el bloque se acerca a la pantalla y los guarda mientras dura el proyecto. Hasta que llegan, o si fallan, el código va sin tonos.
 
 ## Repositorios de GitHub
 Los requisitos están en `docs/specs/1.9-repositorios-de-github.md`. El navegador pide el zip a `POST /api/repo` y lo abre como cualquier otro, con origen `github` (`ref` es `HEAD` si no se elige rama).
@@ -573,10 +612,10 @@ Está en `apps/web/src/worker`. Habla el protocolo del motor. Un supervisor lo v
 
 | Archivo | Qué hace |
 |---|---|
-| `supervisor.ts` | Hilo principal. `open`, `analyze`, `cancel` y `progress`. Sin React; worker y reloj inyectados. |
+| `supervisor.ts` | Hilo principal. `open`, `analyze`, `cancel`, `progress` y `highlight`. Sin React; worker y reloj inyectados. |
 | `browser.ts` | El supervisor con el `Worker` y los temporizadores del navegador. |
-| `engine.worker.ts` | Entrada del worker. Crea el único `createCodeParser`. |
-| `handler.ts` | Lo que hace con cada mensaje: `openInput` para el inventario y `analyzeProject` para analizar. |
+| `engine.worker.ts` | Entrada del worker. Crea el único `createCodeParser` y el único `createHighlighter`, con el mismo host. |
+| `handler.ts` | Lo que hace con cada mensaje: `openInput` para el inventario, `analyzeProject` para analizar y `highlight` para los tonos. |
 | `read-ahead.ts` | Lectura adelantada de carpetas. |
 | `grammar-host.ts` | Pide los `.wasm` a `/grammars` en el mismo origen. |
 
@@ -609,6 +648,12 @@ Cada reinicio empieza el análisis de cero y manda en `avoid` lo que hay que sal
 
 ### Cancelar
 Termina el worker y crea otro al momento. Abrir o analizar cancela lo anterior.
+
+### Tonos
+- El mensaje `highlight` lleva además el lenguaje y el texto, así que vale cualquier worker. La gramática la elige el adaptador.
+- Topes: 2 s del motor y 100.000 tokens.
+- De uno en uno y nunca con un trabajo en marcha. Lo que ya no mira nadie no se pide. Abrir o analizar descarta lo pendiente.
+- Vigilante: 5 s, más 30 s la primera vez de cada gramática en ese worker. Si vence, o si el archivo rompe el runtime, se termina el worker.
 
 ## Barreras de pureza
 El motor no debe importar React, Next ni módulos de Node, ni usar red ni DOM. Hay dos barreras.

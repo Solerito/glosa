@@ -8,7 +8,9 @@ import { ErrorView } from "../src/components/error-view";
 import { Header } from "../src/components/header";
 import { Notice } from "../src/components/notice";
 import { Progress } from "../src/components/progress";
+import { ReferenceHome } from "../src/components/reference/home";
 import { TextLink } from "../src/components/text-link";
+import type { ReferenceData } from "../src/project/reference";
 
 afterEach(cleanup);
 
@@ -260,5 +262,15 @@ describe("pieces", () => {
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Algo ha fallado");
     expect(screen.getByRole("link", { name: "Volver al inicio" }).getAttribute("href")).toBe("/");
     expect(retry).toHaveBeenCalledOnce();
+  });
+});
+
+describe("R6 ReferenceHome", () => {
+  it("says that a project has no modules and no endpoints", () => {
+    const data = { ordered: [], endpoints: [], model: { name: "demo" } };
+    render(<ReferenceHome data={data as unknown as ReferenceData} />);
+
+    expect(screen.getByText("No hay ningún módulo que enseñar.")).toBeTruthy();
+    expect(screen.getByText("No se ha encontrado ningún endpoint.")).toBeTruthy();
   });
 });

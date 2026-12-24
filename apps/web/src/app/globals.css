@@ -284,6 +284,54 @@
     }
   }
 
+  /*
+   * Referencia: columna de lectura y margen. El margen mide lo mismo que el de las notas del código,
+   * para que sea uno solo de arriba abajo.
+   */
+  .passage {
+    display: grid;
+    gap: 0.75rem 3.5rem;
+  }
+
+  @container (min-width: 48rem) {
+    .passage {
+      grid-template-columns: minmax(0, 1fr) clamp(12rem, 30cqi, 17rem);
+      align-items: start;
+    }
+  }
+
+  main .annotated {
+    --notes: clamp(12rem, 30%, 17rem);
+  }
+
+  .code-sample {
+    overflow-x: auto;
+    padding: 0.75rem 1rem;
+    border-radius: 0.25rem;
+    background-color: var(--color-leaf);
+    font-family: var(--font-mono);
+    font-size: 0.875rem;
+    line-height: 1.5rem;
+  }
+
+  .index-column {
+    display: none;
+  }
+
+  /* El índice se queda a la vista y se desplaza por su cuenta. */
+  @media (min-width: 900px) {
+    .index-column {
+      display: block;
+      position: sticky;
+      top: 0;
+      align-self: start;
+      max-height: 100dvh;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      padding-block: 0.5rem 2rem;
+    }
+  }
+
   /* Portada: la hoja donde se suelta el proyecto, su llave y la nota al margen. */
   .glossed {
     display: grid;

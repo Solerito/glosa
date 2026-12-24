@@ -1,7 +1,7 @@
 import { type Language, Parser, type Tree } from "web-tree-sitter";
 import type { GrammarId } from "../model/project";
 import type { GrammarHost } from "./grammar-host";
-import { createGrammarLoader } from "./grammar-loader";
+import { grammarLoaderFor } from "./grammar-loader";
 import {
   abandon,
   assertRuntimeAlive,
@@ -53,30 +53,37 @@ export interface CodeParser {
   ): Promise<ParseResult<T>>;
 }
 
-/** Cada instancia guarda sus gramáticas: se crea una por worker. */
+/** Las gramáticas son del host: se crea un host por worker. */
 export function createCodeParser(host: GrammarHost): CodeParser {
-  const loadGrammar = createGrammarLoader(host);
+  const loadGrammar = grammarLoaderFor(host);
 
   return {
-    async parse(request, use) {
-      const { grammar, signal } = request;
-      assertRuntimeAlive();
-      if (signal.aborted) return { status: "cancelled" };
-      // `finally`: si el runtime muere mientras se espera, eso manda sobre el resultado de la carga.
-      const language = await loadGrammar(grammar).finally(assertRuntimeAlive);
-      // Otra vez, justo antes de tocar el wasm: otro análisis puede haberse colado tras el `finally`.
-      assertRuntimeAlive();
-      if (signal.aborted) return { status: "cancelled" };
-      return analyze(language, request, use);
-    },
+    parse: (request, use) => parseWith(loadGrammar, request, (tree) => use(tree)),
   };
+}
+
+/** `parse` por dentro: `use` recibe además la hora a la que empezó a contar `timeLimitMs`. */
+export async function parseWith<T>(
+  loadGrammar: (id: GrammarId) => Promise<Language>,
+  request: ParseRequest,
+  use: (tree: SyntaxTree, startedAt: number) => T,
+): Promise<ParseResult<T>> {
+  const { grammar, signal } = request;
+  assertRuntimeAlive();
+  if (signal.aborted) return { status: "cancelled" };
+  // `finally`: si el runtime muere mientras se espera, eso manda sobre el resultado de la carga.
+  const language = await loadGrammar(grammar).finally(assertRuntimeAlive);
+  // Otra vez, justo antes de tocar el wasm: otro análisis puede haberse colado tras el `finally`.
+  assertRuntimeAlive();
+  if (signal.aborted) return { status: "cancelled" };
+  return analyze(language, request, use);
 }
 
 /** Todo lo que toca el wasm, sin ningún `await`: nada puede colarse en medio. */
 function analyze<T>(
   language: Language,
   { source, timeLimitMs, signal, now }: ParseRequest,
-  use: (tree: SyntaxTree) => T,
+  use: (tree: SyntaxTree, startedAt: number) => T,
 ): ParseResult<T> {
   // Un parser por análisis: tras un corte no queda estado que retomar.
   let parser: Parser | undefined;
@@ -112,7 +119,7 @@ function analyze<T>(
     if (!runtimeCrash()) {
       if (thrown) throw thrown.error;
       // Con gramática puesta, `parse` solo devuelve `null` si se ha cortado.
-      result = tree ? { status: "parsed", value: use(tree) } : { status: cut ?? "timeout" };
+      result = tree ? { status: "parsed", value: use(tree, start) } : { status: cut ?? "timeout" };
     }
   } catch (error) {
     if (isWasmRuntimeError(error)) markRuntimeCrashed(error);

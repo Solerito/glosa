@@ -72,7 +72,7 @@ function analyze(page: Page): Promise<Run> {
     buttons.find((button) => button.textContent === "Analizar")?.click();
     for (;;) {
       const title = document.querySelector("h1")?.textContent;
-      if (title === "Resumen") break;
+      if (title === "Referencia") break;
       if (title === "El análisis no ha terminado") throw new Error("análisis fallido");
       await new Promise((resolve) => setTimeout(resolve, 10));
     }

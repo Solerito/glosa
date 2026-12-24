@@ -5,7 +5,8 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-// Las rutas de resaltado y su orden son las del `tree-sitter.json` de cada paquete.
+// Las rutas de resaltado son las del `tree-sitter.json` de cada paquete, y el orden también salvo en
+// `tsx`: a igual rango gana el patrón posterior, así que JSX va detrás de los nombres genéricos.
 const JS_QUERIES = "node_modules/tree-sitter-javascript/queries";
 const GRAMMARS = [
   // [id, paquete, wasm, consultas de resaltado]
@@ -19,7 +20,7 @@ const GRAMMARS = [
     "tsx",
     "tree-sitter-typescript",
     "tree-sitter-tsx.wasm",
-    ["queries/highlights.scm", `${JS_QUERIES}/highlights-jsx.scm`, `${JS_QUERIES}/highlights.scm`],
+    ["queries/highlights.scm", `${JS_QUERIES}/highlights.scm`, `${JS_QUERIES}/highlights-jsx.scm`],
   ],
   [
     "javascript",

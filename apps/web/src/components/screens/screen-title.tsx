@@ -6,7 +6,8 @@ import { type ReactNode, useLayoutEffect, useRef } from "react";
 export function ScreenTitle({ children }: { children: ReactNode }) {
   const title = useRef<HTMLHeadingElement>(null);
   // Antes de pintar: si llegara después, le quitaría el foco a lo que ya se pueda pulsar.
-  useLayoutEffect(() => title.current?.focus(), []);
+  // Sin desplazar: la posición de la página la pone la navegación.
+  useLayoutEffect(() => title.current?.focus({ preventScroll: true }), []);
   return (
     <h1 ref={title} tabIndex={-1} className="font-medium text-[2rem] leading-10">
       {children}

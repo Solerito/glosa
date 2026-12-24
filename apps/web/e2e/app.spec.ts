@@ -272,7 +272,7 @@ test("offers to retry when the runtime cannot load", async ({ page }) => {
 
   await page.getByRole("button", { name: "Reintentar" }).click();
 
-  await expect(heading(page, "Resumen")).toBeVisible();
+  await expect(heading(page, "Referencia")).toBeVisible();
   expect(requests).toBe(2);
 });
 
@@ -430,6 +430,8 @@ test("lists 200 children at a time in a project with 19000 files", async ({
 
 test("causes no long task in the main thread while analyzing", async ({ page, browserName }) => {
   test.skip(browserName !== "chromium", "`longtask` solo existe en Chromium");
+  // Son 600 archivos y 17 MB: en la CI ha tardado de 16 s a más de 30, el tope general.
+  test.setTimeout(120_000);
   // La hora a la que llega el resultado, para apartar la tarea que lo recibe.
   await page.addInitScript(() => {
     const Real = window.Worker;
@@ -468,13 +470,19 @@ test("causes no long task in the main thread while analyzing", async ({ page, br
     // El escuchador corre tras `onmessage`: la tarea del resultado es la que lo contiene.
     const receives = ({ start, duration }: { start: number; duration: number }) =>
       start <= resultAt && resultAt <= start + duration + 1;
+    const others = after.filter((task) => !receives(task));
     return {
       result: after.filter(receives).map(({ duration }) => duration),
-      others: after.filter((task) => !receives(task)).map(({ duration }) => duration),
+      during: others.filter(({ start }) => start < resultAt).map(({ duration }) => duration),
+      // Ya con el resultado: preparar y pintar la referencia y el resumen.
+      showing: others.filter(({ start }) => start >= resultAt).map(({ duration }) => duration),
     };
   });
-  console.log(`tareas largas: resultado ${measured.result}, otras ${measured.others}`);
-  expect(measured.others).toEqual([]);
+  const { result, during, showing } = measured;
+  console.log(`tareas largas: resultado ${result}, analizando ${during}, al enseñar ${showing}`);
+  expect(during).toEqual([]);
+  // `buildReference` es una sola llamada: aquí son 240.000 símbolos.
+  expect(Math.max(0, ...showing)).toBeLessThan(1000);
 });
 
 const states: [string, (page: Page) => Promise<void>][] = [
@@ -581,7 +589,7 @@ test("can be driven with the keyboard", async ({ page }) => {
   const button = page.getByRole("button", { name: "Analizar", exact: true });
   await button.focus();
   await button.press("Enter");
-  await expect(heading(page, "Resumen")).toBeFocused();
+  await expect(heading(page, "Referencia")).toBeFocused();
 });
 
 test("replaces the open project with the next one", async ({ page }) => {

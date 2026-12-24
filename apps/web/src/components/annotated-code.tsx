@@ -1,6 +1,15 @@
 "use client";
 
-import { memo, type ReactNode, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  memo,
+  type ReactNode,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { es } from "../texts/es";
 import { braceLanes, bracePath, orderNotes, placeInMargin } from "./place-notes";
 
@@ -14,6 +23,8 @@ export interface CodeNote {
 
 export interface CodeLine {
   segments: { text: string; tone: "plain" | "quiet" | "strong" }[];
+  /** Sus letras, si se sabe sin calcular los trozos. */
+  length?: number;
 }
 
 export interface AnnotatedCodeProps {
@@ -22,7 +33,18 @@ export interface AnnotatedCodeProps {
   firstLine: number;
   notes: CodeNote[];
   label: string;
+  /** Una línea señalada desde fuera. */
+  markedLine?: number;
 }
+
+/**
+ * Un archivo largo se pinta por tramos, al acercarse a la pantalla: diez mil líneas de golpe dejan
+ * la página parada. El hueco de cada tramo mide lo mismo que sus líneas.
+ */
+const CHUNK = 100;
+const CHUNKED_FROM = 300;
+/** `line-height` de `.annotated-code`, en rem. */
+const LINE_REM = 1.5;
 
 const TONES = { plain: undefined, quiet: "text-faded", strong: "font-bold" } as const;
 /** En rem, para que crezcan con la letra. `GUTTER` es `--gutter`. */
@@ -33,7 +55,7 @@ const LANE = 9;
 /** Ancho mínimo, en letras, para que el código y el margen quepan uno junto a otro. */
 const MIN_EM_FOR_MARGIN = 34;
 
-export function AnnotatedCode({ lines, firstLine, notes, label }: AnnotatedCodeProps) {
+export function AnnotatedCode({ lines, firstLine, notes, label, markedLine }: AnnotatedCodeProps) {
   const id = useId();
   const [active, setActive] = useState<string | null>(null);
   const [braces, setBraces] = useState<Record<string, string>>({});
@@ -151,6 +173,23 @@ export function AnnotatedCode({ lines, firstLine, notes, label }: AnnotatedCodeP
   const selected = ordered.find(({ note, valid }) => valid && note.id === active)?.note;
   const digits = String(firstLine + lines.length - 1).length;
 
+  /** Lo que tiene que estar pintado aunque no se vea: se mide o se salta a ello. */
+  const needed = (from: number, to: number) => {
+    const inside = (line: number) => line >= firstLine + from && line < firstLine + to;
+    return (
+      (markedLine !== undefined && inside(markedLine)) ||
+      notes.some((note) => inside(note.startLine) || inside(note.endLine))
+    );
+  };
+  const chosenFrom = selected?.startLine ?? markedLine ?? 0;
+  const chosenTo = selected?.endLine ?? markedLine ?? -1;
+  const stretch = (from: number, to: number) =>
+    lines.slice(from, to).map((line, offset) => {
+      const number = firstLine + from + offset;
+      const chosen = number >= chosenFrom && number <= chosenTo;
+      return <Line key={number} line={line} number={number} chosen={chosen} />;
+    });
+
   // El código se parte detrás de cada línea en la que acaba una nota.
   const parts: ReactNode[] = [];
   let next = 0;
@@ -161,11 +200,22 @@ export function AnnotatedCode({ lines, firstLine, notes, label }: AnnotatedCodeP
     parts.push(
       <pre key={`code-${start}`} className="annotated-code" translate="no">
         <code>
-          {lines.slice(start, end).map((line, offset) => {
-            const number = firstLine + start + offset;
-            const chosen = selected && number >= selected.startLine && number <= selected.endLine;
-            return <Line key={number} line={line} number={number} chosen={chosen === true} />;
-          })}
+          {lines.length < CHUNKED_FROM
+            ? stretch(start, end)
+            : Array.from({ length: Math.ceil((end - start) / CHUNK) }, (_, index) => {
+                const from = start + index * CHUNK;
+                const to = Math.min(end, from + CHUNK);
+                return (
+                  <Chunk
+                    key={from}
+                    size={to - from}
+                    width={longest(lines, from, to)}
+                    forced={needed(from, to)}
+                  >
+                    {() => stretch(from, to)}
+                  </Chunk>
+                );
+              })}
         </code>
       </pre>,
     );
@@ -235,6 +285,56 @@ export function AnnotatedCode({ lines, firstLine, notes, label }: AnnotatedCodeP
         </svg>
       )}
     </div>
+  );
+}
+
+/** Sin tocar `segments`, que en un archivo largo se calculan al pintarlos. */
+const longest = (lines: CodeLine[], from: number, to: number) => {
+  let most = 0;
+  for (let index = from; index < to; index += 1) {
+    const line = lines[index] as CodeLine;
+    const length = line.length ?? line.segments.reduce((sum, { text }) => sum + text.length, 0);
+    if (length > most) most = length;
+  }
+  return most;
+};
+
+function Chunk({
+  size,
+  width,
+  forced,
+  children,
+}: {
+  size: number;
+  /** Letras de la línea más larga: el ancho no cambia al pintarlo. */
+  width: number;
+  forced: boolean;
+  children: () => ReactNode;
+}) {
+  const node = useRef<HTMLSpanElement>(null);
+  const [seen, setSeen] = useState(false);
+  const painted = seen || forced;
+  useLayoutEffect(() => {
+    if (!node.current) return;
+    node.current.style.minWidth = `calc(${width}ch + 6rem)`;
+    node.current.style.height = painted ? "" : `${size * LINE_REM}rem`;
+  }, [painted, size, width]);
+  useEffect(() => {
+    if (painted || !node.current) return;
+    if (typeof IntersectionObserver === "undefined") return setSeen(true);
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some(({ isIntersecting }) => isIntersecting)) setSeen(true);
+      },
+      { rootMargin: "1500px 0px" },
+    );
+    observer.observe(node.current);
+    return () => observer.disconnect();
+  }, [painted]);
+  return (
+    <span ref={node} className="block">
+      {painted ? children() : null}
+    </span>
   );
 }
 
