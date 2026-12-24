@@ -663,3 +663,113 @@
     border-top: 1px solid var(--color-faded);
   }
 }
+
+/*
+ * README unido (2.4). Lo que no pide decisión es una línea sobre el papel; las hojas, solo para lo
+ * que sí. En la diferencia, la palabra del margen dice de quién es cada línea.
+ */
+@layer components {
+  .merge-kept {
+    padding: 0.25rem 1rem;
+    border-bottom: 1px solid var(--color-tint);
+  }
+
+  .choices {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+
+  .choice {
+    display: inline-flex;
+    min-height: 2.75rem;
+    align-items: center;
+    gap: 0.375rem;
+    padding-inline: 0.75rem;
+    border: 1px solid var(--color-faded);
+    border-radius: 0.25rem;
+  }
+
+  .choice:hover {
+    background-color: var(--color-tint);
+  }
+
+  /* Elegida: la marca y el borde doble, además del fondo. */
+  .choice[aria-pressed="true"] {
+    border: 2px solid var(--color-ink);
+    background-color: var(--color-tint);
+    font-weight: 600;
+  }
+
+  .choice svg {
+    width: 1rem;
+    height: 1rem;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    visibility: hidden;
+  }
+
+  .choice[aria-pressed="true"] svg {
+    visibility: visible;
+  }
+
+  .merge-warning {
+    display: grid;
+    gap: 0.5rem;
+    min-width: 0;
+    margin-top: 0.75rem;
+    padding: 0.5rem 0 0.5rem 0.75rem;
+    border-left: 3px solid var(--color-minium);
+  }
+
+  .diff {
+    font-size: 0.875rem;
+    line-height: 1.5rem;
+  }
+
+  .diff li {
+    display: grid;
+    grid-template-columns: 5.5rem minmax(0, 1fr);
+    gap: 0.5rem;
+    border-left: 3px solid transparent;
+    padding-left: 0.375rem;
+  }
+
+  .diff li[data-side="mine"] {
+    border-left: 3px solid var(--color-ink);
+  }
+
+  .diff li[data-side="generated"] {
+    border-left: 3px dashed var(--color-verdigris);
+    background-color: var(--color-tint);
+  }
+
+  .diff li[data-side="both"] {
+    color: var(--color-faded);
+  }
+
+  .diff li.diff-fold {
+    display: block;
+  }
+
+  .diff-side {
+    font-size: 0.8125rem;
+    user-select: none;
+  }
+
+  .diff code,
+  .merge-result {
+    font-family: var(--font-mono);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .merge-result {
+    padding: 0.75rem 1rem;
+    border-radius: 0.25rem;
+    background-color: var(--color-leaf);
+    font-size: 0.875rem;
+    line-height: 1.5rem;
+  }
+}

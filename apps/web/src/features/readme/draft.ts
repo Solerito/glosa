@@ -1,14 +1,27 @@
 /** El borrador del README: lo que se guarda y las cuentas sobre él. Sin React y sin motor. */
-import type { ReadmeSection, ReadmeSectionId, ReadmeTemplate } from "@glosa/engine";
-import { es } from "../../texts/es";
+import type { ReadmeChoice, ReadmeSection, ReadmeSectionId, ReadmeTemplate } from "@glosa/engine";
+import { readmeTexts } from "../../texts/es-readme";
+
+/** `merge`: unido con el README que ya había; `new`: solo lo de Glosa. */
+export type ReadmeMode = "merge" | "new";
+
+/** Lo elegido en una sección al unir. */
+export interface SavedChoice {
+  section: ReadmeSectionId;
+  /** La huella de tu trozo cuando se eligió; `null`, solo era de Glosa. */
+  own: string | null;
+  value: ReadmeChoice;
+}
 
 export interface ReadmeDraft {
-  version: 1;
+  version: 2;
   template: ReadmeTemplate;
   /** Las que entran, en su orden. */
   sections: ReadmeSectionId[];
   /** Solo las editadas. */
   texts: Partial<Record<ReadmeSectionId, string>>;
+  mode: ReadmeMode;
+  choices: SavedChoice[];
 }
 
 export const TEMPLATES: readonly ReadmeTemplate[] = ["essential", "complete", "portfolio"];
@@ -19,30 +32,57 @@ export const MAX_DRAFT_CHARS = 1_000_000;
 export type Build = (template: ReadmeTemplate) => readonly ReadmeSection[];
 
 export const defaultDraft = (build: Build, template: ReadmeTemplate): ReadmeDraft => ({
-  version: 1,
+  version: 2,
   template,
   sections: build(template)
     .filter(({ included }) => included)
     .map(({ id }) => id),
   texts: {},
+  mode: "merge",
+  choices: [],
 });
 
-/** `null`: dañado o de otra versión. */
+const CHOICES: readonly ReadmeChoice[] = ["existing", "generated", "both"];
+
+function parseChoices(value: unknown, isId: (id: unknown) => boolean): SavedChoice[] | null {
+  if (!Array.isArray(value)) return null;
+  const choices: SavedChoice[] = [];
+  for (const item of value) {
+    const { section, own, value: chosen } = (item ?? {}) as Record<string, unknown>;
+    if (!isId(section) || !CHOICES.includes(chosen as ReadmeChoice)) return null;
+    if (own !== null && typeof own !== "string") return null;
+    choices.push({ section: section as ReadmeSectionId, own, value: chosen as ReadmeChoice });
+  }
+  return new Set(choices.map(({ section }) => section)).size === choices.length ? choices : null;
+}
+
+/** `null`: dañado o de otra versión. Uno de la versión 1 se convierte. */
 export function parseDraft(value: unknown, known: readonly ReadmeSectionId[]): ReadmeDraft | null {
   if (typeof value !== "object" || value === null) return null;
   const { version, template, sections, texts } = value as Record<string, unknown>;
   const isId = (id: unknown): id is ReadmeSectionId => known.includes(id as ReadmeSectionId);
-  if (version !== 1 || !TEMPLATES.includes(template as ReadmeTemplate)) return null;
+  if ((version !== 1 && version !== 2) || !TEMPLATES.includes(template as ReadmeTemplate))
+    return null;
   if (!Array.isArray(sections) || !sections.every(isId)) return null;
   if (new Set(sections).size !== sections.length) return null;
   if (typeof texts !== "object" || texts === null || Array.isArray(texts)) return null;
   const entries = Object.entries(texts);
   if (!entries.every(([id, text]) => isId(id) && typeof text === "string")) return null;
+  const read =
+    version === 1
+      ? { mode: "merge" as const, choices: [] }
+      : {
+          mode: (value as { mode?: unknown }).mode,
+          choices: parseChoices((value as { choices?: unknown }).choices, isId),
+        };
+  if ((read.mode !== "merge" && read.mode !== "new") || !read.choices) return null;
   return {
-    version,
+    version: 2,
     template: template as ReadmeTemplate,
     sections: [...sections],
     texts: Object.fromEntries(entries) as ReadmeDraft["texts"],
+    mode: read.mode,
+    choices: read.choices,
   };
 }
 
@@ -94,7 +134,7 @@ export function chosen(
 export function countPending(readme: string): number {
   let count = 0;
   for (const line of readme.split("\n")) {
-    if (line.startsWith(es.readme.pendingMark)) count += 1;
+    if (line.startsWith(readmeTexts.pendingMark)) count += 1;
   }
   return count;
 }

@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import type { DiagnosticGroup } from "../../project/summary";
-import { es } from "../../texts/es";
+import { diagnosticTexts, limitTexts, summaryTexts } from "../../texts/es-project";
 import { Button } from "../button";
 import { Notice } from "../notice";
 import { formatNumber } from "./format";
@@ -16,7 +16,7 @@ function Files({ items }: { items: DiagnosticGroup["items"] }) {
   return (
     <details className="pl-[1.875rem]" onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary className="min-h-11 cursor-pointer py-2.5 text-verdigris underline underline-offset-4">
-        {es.summary.files(formatNumber(items.length))}
+        {summaryTexts.files(formatNumber(items.length))}
       </summary>
       {open && (
         <div className="space-y-2">
@@ -29,7 +29,7 @@ function Files({ items }: { items: DiagnosticGroup["items"] }) {
               </li>
             ))}
           </ul>
-          {left > 0 && <Button onClick={more}>{es.summary.more(formatNumber(left))}</Button>}
+          {left > 0 && <Button onClick={more}>{summaryTexts.more(formatNumber(left))}</Button>}
         </div>
       )}
     </details>
@@ -42,7 +42,7 @@ export function Diagnostics({ groups }: { groups: DiagnosticGroup[] }) {
       {groups.map(({ code, limit, items }) => (
         <li key={`${code} ${limit}`}>
           <Notice kind="warning">
-            {(limit !== null && es.limits[limit]) || es.diagnostics[code]}
+            {(limit !== null && limitTexts[limit]) || diagnosticTexts[code]}
           </Notice>
           {items.length > 0 && <Files items={items} />}
         </li>

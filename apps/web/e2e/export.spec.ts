@@ -66,13 +66,14 @@ test("R1: says what the zip holds, only what exists", async ({ page, watch }) =>
   const main = page.getByRole("main");
   await expect(main.getByRole("term")).toHaveText([
     "indice.md",
+    "README.md",
     "cobertura.md",
     "endpoints.md",
     "modulos/",
   ]);
   await expect(main).toContainText(/\d+ páginas, una por módulo/);
   await expect(main).toContainText("Las que estén en el nombre de un archivo");
-  await expect(main).not.toContainText(/README|Obsidian|diagrama|HTML/i);
+  await expect(main).not.toContainText(/Obsidian|diagrama|HTML/i);
   for (const colorScheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme });
     expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);

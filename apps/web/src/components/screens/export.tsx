@@ -2,8 +2,10 @@
 
 import type { StoredProject } from "@glosa/engine";
 import { useEffect, useRef } from "react";
+import { useZipReadme, type ZipReadme, ZipReadmeOption } from "../../features/readme/in-zip";
+import type { ExportState } from "../../project/store";
 import { projectStore, useExport } from "../../project/use-project";
-import { es } from "../../texts/es";
+import { exportTexts } from "../../texts/es-export";
 import { Button } from "../button";
 import { Notice } from "../notice";
 import { Progress } from "../progress";
@@ -12,10 +14,12 @@ import { formatNumber } from "./format";
 import { useReference } from "./reference";
 import { ScreenTitle } from "./screen-title";
 
-const texts = es.export;
+const texts = exportTexts;
 /** Desde aquí se avisa de que tarda: con 5.000 módulos son unos segundos. */
 export const LARGE_MODULES = 1000;
 export const LARGE_SYMBOLS = 20_000;
+const WAITING =
+  "aria-disabled:cursor-not-allowed aria-disabled:border-dashed aria-disabled:border-faded aria-disabled:text-faded";
 
 function Entry({ name, what }: { name: string; what: string }) {
   return (
@@ -29,10 +33,19 @@ function Entry({ name, what }: { name: string; what: string }) {
 }
 
 /** El zip como un listado: los mismos nombres que se encontrarán al abrirlo. */
-function Contents({ project, modules }: { project: StoredProject; modules: number }) {
+function Contents({
+  project,
+  modules,
+  readme,
+}: {
+  project: StoredProject;
+  modules: number;
+  readme: ZipReadme;
+}) {
   return (
     <dl className="rounded bg-leaf px-4 py-2">
       <Entry name="indice.md" what={texts.indexPage} />
+      {readme.listed && <Entry name="README.md" what={texts.readmePage[readme.kind]} />}
       <Entry name="cobertura.md" what={texts.coveragePage} />
       {project.model.endpoints.length > 0 && (
         <Entry name="endpoints.md" what={texts.endpointsPage} />
@@ -44,8 +57,7 @@ function Contents({ project, modules }: { project: StoredProject; modules: numbe
   );
 }
 
-function Download() {
-  const state = useExport();
+function Download({ readme, state }: { readme: ZipReadme; state: ExportState }) {
   const button = useRef<HTMLButtonElement>(null);
   const working = state.status === "working";
   const failed = state.status === "failed";
@@ -73,12 +85,14 @@ function Download() {
         {/* Uno solo, que no se desmonta ni se apaga con `disabled`: así no pierde el foco. */}
         <Button
           ref={button}
-          variant={working || failed ? "secondary" : "primary"}
-          aria-disabled={working || undefined}
+          variant={working || failed || !readme.ready ? "secondary" : "primary"}
+          aria-disabled={working || !readme.ready || undefined}
+          // Con el zip en marcha ya se ve el progreso; sin el README, que se vea que no actúa.
+          className={readme.ready ? undefined : WAITING}
           onClick={(event) => {
             // El segundo de un doble clic no: con el zip ya listo bajaría dos veces.
-            if (event.detail > 1) return;
-            void projectStore.exportDocs();
+            if (event.detail > 1 || !readme.ready) return;
+            void projectStore.exportDocs(readme.read());
           }}
         >
           {failed ? texts.retry : texts.download}
@@ -110,7 +124,9 @@ function Download() {
   );
 }
 
-export function Export({ project }: { project: StoredProject }) {
+export function Export({ project, target }: { project: StoredProject; target: string | null }) {
+  const readme = useZipReadme(project, target);
+  const exported = useExport();
   const { data, failed, retry } = useReference(project);
   const { name, symbols } = project.model;
   const files = [...(data?.files.values() ?? [])];
@@ -124,12 +140,19 @@ export function Export({ project }: { project: StoredProject }) {
           {name}
         </p>
       </header>
-      <Passage note={<p>{texts.secrets}</p>}>
+      <Passage
+        note={
+          <>
+            <p>{texts.secrets}</p>
+            {readme.listed && <p>{texts.ownSecrets}</p>}
+          </>
+        }
+      >
         <p>{texts.lead}</p>
         <h2 className="pt-2 font-semibold text-lg leading-7">{texts.contents}</h2>
         {data ? (
           <>
-            <Contents project={project} modules={modules} />
+            <Contents project={project} modules={modules} readme={readme} />
             {modules === 0 && <p>{texts.noModulePages}</p>}
           </>
         ) : failed ? (
@@ -144,7 +167,8 @@ export function Export({ project }: { project: StoredProject }) {
       {(modules >= LARGE_MODULES || symbols.length >= LARGE_SYMBOLS) && (
         <Notice kind="warning">{texts.large}</Notice>
       )}
-      <Download />
+      <ZipReadmeOption readme={readme} busy={exported.status === "working"} />
+      <Download readme={readme} state={exported} />
     </div>
   );
 }

@@ -6,10 +6,10 @@
 "use client";
 
 import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
-import { es } from "../texts/es";
+import { markdownTexts } from "../texts/es-readme";
 import { Button } from "./button";
 
-const texts = es.markdown;
+const texts = markdownTexts;
 
 const TAGS = [
   // `span` solo lo escribe la regla de las imágenes: sin HTML, el texto no puede.
@@ -23,7 +23,15 @@ const FOLLOWABLE = /^(?:https?:\/\/|mailto:|#)/i;
 
 type Render = (source: string, headingOffset: number) => DocumentFragment;
 
+export interface Heading {
+  /** En qué línea del texto empieza. */
+  line: number;
+  /** Como texto. Se calcula al pedirlo: puede haber miles. */
+  text: () => string;
+}
+
 let ready: Render | undefined;
+let headings: ((source: string) => Heading[]) | undefined;
 let loading: Promise<Render> | undefined;
 
 /** Se descargan al necesitarlos, o al abrir un proyecto para que sigan estando sin red. */
@@ -45,6 +53,32 @@ export function loadMarkdown(): Promise<Render> {
           token.attrPush(["align", style.replace("text-align:", "")]);
         }
       });
+      headings = (source) => {
+        // Como lo normaliza `markdown-it`, y sin la marca de orden, que taparía el primer título.
+        const plain = source.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
+        const env = {};
+        const tokens: ReturnType<typeof markdown.parse> = [];
+        // Solo la estructura: ni se dibuja ni se mira lo que hay dentro de cada párrafo.
+        markdown.block.parse(plain, markdown, env, tokens);
+        return tokens.flatMap((token, at) => {
+          const written = tokens[at + 1]?.content ?? "";
+          if (token.type !== "heading_open" || written.trim() === "") return [];
+          const read = () =>
+            (markdown.parseInline(written, env)[0]?.children ?? [])
+              .map(({ type, content, children }) => {
+                if (type === "text" || type === "code_inline") return content;
+                if (type !== "image") return type.endsWith("break") ? " " : "";
+                const alt = markdown.renderer.renderInlineAsText(
+                  children ?? [],
+                  markdown.options,
+                  env,
+                );
+                return texts.image(alt);
+              })
+              .join("");
+          return { line: token.map?.[0] ?? 0, text: read };
+        });
+      };
       const render: Render = (source, headingOffset) => {
         const fragment = purify.sanitize(markdown.render(source), {
           ALLOWED_TAGS: TAGS,
@@ -68,6 +102,12 @@ export function loadMarkdown(): Promise<Render> {
     loading = undefined;
   });
   return loading;
+}
+
+/** Los títulos que lleva un texto, tal como los vería la vista previa. */
+export async function readHeadings(source: string): Promise<Heading[]> {
+  await loadMarkdown();
+  return headings?.(source) ?? [];
 }
 
 /** El nombre de un título para los enlaces `#`, como en GitHub: las imágenes no cuentan. */

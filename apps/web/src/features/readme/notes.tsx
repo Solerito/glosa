@@ -5,9 +5,9 @@ import type { ReadmeSection, SourceRef } from "@glosa/engine";
 import { Button } from "../../components/button";
 import { formatNumber } from "../../components/screens/format";
 import { useReveal } from "../../components/screens/use-reveal";
-import { es } from "../../texts/es";
+import { readmeTexts } from "../../texts/es-readme";
 
-const texts = es.readme;
+const texts = readmeTexts;
 const PAGE = 8;
 
 function place({ path, span }: SourceRef): string {

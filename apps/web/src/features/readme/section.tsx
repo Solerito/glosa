@@ -8,10 +8,10 @@ import { Button } from "../../components/button";
 import { Notice } from "../../components/notice";
 import { SafeMarkdown } from "../../components/safe-markdown";
 import { ConfirmRemove } from "../../components/screens/confirm-remove";
-import { es } from "../../texts/es";
+import { readmeTexts } from "../../texts/es-readme";
 import { SectionNotes } from "./notes";
 
-const texts = es.readme;
+const texts = readmeTexts;
 
 export const sectionName = ({ id, title }: ReadmeSection) => (id === "intro" ? texts.intro : title);
 
@@ -23,8 +23,82 @@ export interface SectionActions {
   revert: (id: ReadmeSectionId) => void;
 }
 
+/** El campo con el Markdown de una sección. */
+export function SectionField({
+  id,
+  name,
+  markdown,
+  unsaved,
+  onWrite,
+}: {
+  id: ReadmeSectionId;
+  name: string;
+  markdown: string;
+  unsaved: "failed" | "gone" | "too-large" | null;
+  onWrite: (text: string) => void;
+}) {
+  const fieldId = useId();
+  const unsavedId = useId();
+  return (
+    <>
+      <label htmlFor={fieldId} className="sr-only">
+        {texts.field(name)}
+      </label>
+      {/* Sin control de React: con cientos de miles de letras, escribir sigue ligero. */}
+      <textarea
+        id={fieldId}
+        name={id}
+        autoComplete="off"
+        defaultValue={markdown}
+        rows={Math.min(24, Math.max(5, markdown.slice(0, 4000).split("\n").length + 1))}
+        className="field block w-full py-2 font-mono text-sm"
+        translate="no"
+        aria-describedby={unsaved ? unsavedId : undefined}
+        onChange={(event) => onWrite(event.target.value)}
+      />
+      {/* Sin anunciarlo: ya lo hace el aviso de arriba. */}
+      {unsaved && (
+        <div id={unsavedId} className="mt-2 text-sm">
+          <Notice kind={unsaved === "too-large" ? "warning" : "error"}>
+            {texts.draft.near[unsaved]}
+          </Notice>
+        </div>
+      )}
+    </>
+  );
+}
+
+/** «Volver a lo generado», que pide confirmar en la propia página. */
+export function Revert({ name, onRevert }: { name: string; onRevert: () => void }) {
+  const [asking, setAsking] = useState(false);
+  const revert = useRef<HTMLButtonElement>(null);
+  return asking ? (
+    <ConfirmRemove
+      question={texts.revertQuestion(name)}
+      cancel={texts.revertNo}
+      confirm={texts.revertYes}
+      onCancel={() => {
+        setAsking(false);
+        requestAnimationFrame(() => revert.current?.focus());
+      }}
+      onConfirm={() => {
+        setAsking(false);
+        onRevert();
+      }}
+    />
+  ) : (
+    <Button
+      ref={revert}
+      aria-label={texts.named(texts.revert, texts.inSection(name))}
+      onClick={() => setAsking(true)}
+    >
+      {texts.revert}
+    </Button>
+  );
+}
+
 /** La llave vertical, de arriba abajo de la hoja, con la punta hacia las notas. */
-function Brace() {
+export function Brace() {
   const curve = (path: string, height: number) => (
     <svg width="18" height={height} viewBox={`0 0 18 ${height}`} fill="none" aria-hidden="true">
       <path d={path} stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" />
@@ -61,12 +135,8 @@ export const Section = memo(function Section({
   last: boolean;
   actions: SectionActions;
 }) {
-  const [asking, setAsking] = useState(false);
-  const revert = useRef<HTMLButtonElement>(null);
   const edit = useRef<HTMLButtonElement>(null);
   const titleId = useId();
-  const fieldId = useId();
-  const unsavedId = useId();
   const { id } = section;
   const name = sectionName(section);
   const control = (action: string, key: string, onClick: () => void, off = false) => (
@@ -104,29 +174,13 @@ export const Section = memo(function Section({
         </div>
         {editing ? (
           <div className="mt-2">
-            <label htmlFor={fieldId} className="sr-only">
-              {texts.field(name)}
-            </label>
-            {/* Sin control de React: con cientos de miles de letras, escribir sigue ligero. */}
-            <textarea
-              id={fieldId}
-              name={id}
-              autoComplete="off"
-              defaultValue={markdown}
-              rows={Math.min(24, Math.max(5, markdown.slice(0, 4000).split("\n").length + 1))}
-              className="field block w-full py-2 font-mono text-sm"
-              translate="no"
-              aria-describedby={unsaved ? unsavedId : undefined}
-              onChange={(event) => actions.write(id, event.target.value)}
+            <SectionField
+              id={id}
+              name={name}
+              markdown={markdown}
+              unsaved={unsaved}
+              onWrite={(text) => actions.write(id, text)}
             />
-            {/* Sin anunciarlo: ya lo hace el aviso de arriba. */}
-            {unsaved && (
-              <div id={unsavedId} className="mt-2 text-sm">
-                <Notice kind={unsaved === "too-large" ? "warning" : "error"}>
-                  {texts.draft.near[unsaved]}
-                </Notice>
-              </div>
-            )}
           </div>
         ) : markdown.trim() === "" ? (
           <p className="mt-2 text-faded">{texts.emptyText}</p>
@@ -142,31 +196,15 @@ export const Section = memo(function Section({
       </div>
       <aside aria-label={texts.notes(name)} className="readme-notes">
         <SectionNotes section={section} edited={edited} />
-        {edited &&
-          (asking ? (
-            <ConfirmRemove
-              question={texts.revertQuestion(name)}
-              cancel={texts.revertNo}
-              confirm={texts.revertYes}
-              onCancel={() => {
-                setAsking(false);
-                requestAnimationFrame(() => revert.current?.focus());
-              }}
-              onConfirm={() => {
-                setAsking(false);
-                actions.revert(id);
-                edit.current?.focus();
-              }}
-            />
-          ) : (
-            <Button
-              ref={revert}
-              aria-label={texts.named(texts.revert, `en ${name}`)}
-              onClick={() => setAsking(true)}
-            >
-              {texts.revert}
-            </Button>
-          ))}
+        {edited && (
+          <Revert
+            name={name}
+            onRevert={() => {
+              actions.revert(id);
+              edit.current?.focus();
+            }}
+          />
+        )}
       </aside>
     </section>
   );

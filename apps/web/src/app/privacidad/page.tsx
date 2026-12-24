@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
 import { Privacy } from "../../components/screens/privacy";
-import { es } from "../../texts/es";
+import { privacyTexts } from "../../texts/es-privacy";
 
 export const metadata: Metadata = {
-  title: es.privacy.metaTitle,
+  title: privacyTexts.metaTitle,
 };
 
 export default function PrivacyPage() {

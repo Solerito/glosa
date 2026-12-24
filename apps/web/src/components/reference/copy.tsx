@@ -1,10 +1,10 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { es } from "../../texts/es";
+import { copyTexts } from "../../texts/es-reference";
 import { Button } from "../button";
 
-const texts = es.copy;
+const texts = copyTexts;
 /** Si el portapapeles no contesta en este tiempo, se copia a mano. */
 export const ANSWER_MS = 2000;
 

@@ -13,11 +13,11 @@ import {
 } from "react";
 import { goTo } from "../navigation/fragment";
 import { buildSearchIndex, type Hit, type SearchIndex, searchDocuments } from "../search";
-import { es } from "../texts/es";
+import { referenceTexts, searchTexts } from "../texts/es-reference";
 import { Button } from "./button";
 import { formatNumber } from "./screens/format";
 
-const texts = es.search;
+const texts = searchTexts;
 const PAGE = 20;
 
 const indexes = new WeakMap<StoredProject, Promise<SearchIndex>>();
@@ -39,7 +39,7 @@ const kindOf = (kind: Hit["kind"]) =>
     ? texts.module
     : kind === "endpoint"
       ? texts.endpoint
-      : es.reference.kinds[kind];
+      : referenceTexts.kinds[kind];
 
 export interface SearchDialogProps {
   project: StoredProject;

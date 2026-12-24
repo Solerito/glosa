@@ -9,14 +9,15 @@ import {
   type SortKey,
   sortModules,
 } from "../../project/coverage";
-import { es } from "../../texts/es";
+import { coverageTexts, summaryTexts } from "../../texts/es-project";
+import { referenceTexts } from "../../texts/es-reference";
 import { Button } from "../button";
 import { Go, linkClass, MoreList } from "../reference/parts";
 import { formatNumber } from "./format";
 import { ScreenTitle } from "./screen-title";
 import { useReveal } from "./use-reveal";
 
-const texts = es.coverage;
+const texts = coverageTexts;
 const PAGE = 100;
 const cell = "py-1 pl-2 text-right align-middle tabular-nums";
 
@@ -76,7 +77,7 @@ function ModuleTable({ rows }: { rows: ReturnType<typeof coverageRows>["modules"
           ))}
         </tbody>
       </table>
-      {left > 0 && <Button onClick={more}>{es.reference.more(formatNumber(left))}</Button>}
+      {left > 0 && <Button onClick={more}>{referenceTexts.more(formatNumber(left))}</Button>}
     </div>
   );
 }
@@ -96,7 +97,7 @@ export function Coverage({ project }: { project: StoredProject }) {
         </p>
       </header>
       {percent === null ? (
-        <p>{es.summary.nothingPublic}</p>
+        <p>{summaryTexts.nothingPublic}</p>
       ) : (
         <>
           <div className="max-w-md space-y-2">
@@ -129,7 +130,7 @@ export function Coverage({ project }: { project: StoredProject }) {
                         </span>
                       </Go>
                       <p className="text-faded text-sm [overflow-wrap:anywhere]">
-                        {es.reference.kinds[kind]} en <span translate="no">{path}</span>.{" "}
+                        {referenceTexts.kinds[kind]} en <span translate="no">{path}</span>.{" "}
                         {texts.why(reasons.map((reason) => texts.reasons[reason]))}
                       </p>
                     </div>

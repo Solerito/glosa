@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useLayoutEffect, useMemo } from "react";
+import { loadDiff } from "../../features/readme/diff/load";
 import { ReadmeScreen } from "../../features/readme/readme-screen";
 import { readySession } from "../../features/readme/session";
 import {
@@ -16,6 +17,7 @@ import {
 import { loadReference } from "../../project/reference";
 import { projectStore, useProject, useSave } from "../../project/use-project";
 import { es } from "../../texts/es";
+import { projectTexts, savedProjectTexts } from "../../texts/es-project";
 import { Header } from "../header";
 import { Progress } from "../progress";
 import { loadMarkdown } from "../safe-markdown";
@@ -89,6 +91,7 @@ export function Project() {
     // Si falla, la pantalla que lo necesite lo vuelve a pedir y lo dice.
     loadReference(project).catch(() => {});
     loadMarkdown().catch(() => {});
+    loadDiff().catch(() => {});
   }, [project]);
   // El borrador del README solo se puede escribir con el proyecto ya guardado. Se avisa desde aquí:
   // puede terminar de guardarse con otra vista delante.
@@ -123,13 +126,13 @@ export function Project() {
     case "idle":
       // Con un guardado en el fragmento, se está a punto de abrirlo.
       screen = wanted ? (
-        <Progress label={es.saved.openingLabel}>{es.saved.opening}</Progress>
+        <Progress label={savedProjectTexts.openingLabel}>{savedProjectTexts.opening}</Progress>
       ) : (
         <div className="space-y-4">
-          <ScreenTitle>{es.project.none}</ScreenTitle>
-          <p>{es.project.noneBody}</p>
+          <ScreenTitle>{projectTexts.none}</ScreenTitle>
+          <p>{projectTexts.noneBody}</p>
           <Link href="/" className={homeLink}>
-            {es.project.home}
+            {projectTexts.home}
           </Link>
         </div>
       );
@@ -157,8 +160,9 @@ export function Project() {
           />
         );
       } else if (shown === "cobertura") screen = <Coverage project={state.project} />;
-      else if (shown === "exportar") screen = <Export project={state.project} />;
-      else if (shown === "resumen") screen = <Summary project={state.project} />;
+      else if (shown === "exportar") {
+        screen = <Export project={state.project} target={draftTarget} />;
+      } else if (shown === "resumen") screen = <Summary project={state.project} />;
       else if (state.status === "done") screen = <Review state={state} />;
       break;
     case "restoring":

@@ -1,6 +1,6 @@
-import { es } from "../texts/es";
+import { shellTexts } from "../texts/es-shell";
+import { BrandBar } from "./brand-bar";
 import { Button } from "./button";
-import { Header } from "./header";
 import { Notice } from "./notice";
 import { TextLink } from "./text-link";
 
@@ -8,16 +8,16 @@ import { TextLink } from "./text-link";
 export function ErrorView({ onRetry }: { onRetry: () => void }) {
   return (
     <>
-      <Header />
+      <BrandBar />
       <main className="mx-auto max-w-2xl space-y-5 px-4 py-10">
-        <h1 className="font-medium text-[2rem] leading-10">{es.error.title}</h1>
-        <Notice kind="error">{es.error.body}</Notice>
+        <h1 className="font-medium text-[2rem] leading-10">{shellTexts.error.title}</h1>
+        <Notice kind="error">{shellTexts.error.body}</Notice>
         <div className="flex flex-wrap items-center gap-5">
           <Button variant="primary" onClick={onRetry}>
-            {es.error.retry}
+            {shellTexts.error.retry}
           </Button>
           <TextLink href="/" standalone>
-            {es.notFound.home}
+            {shellTexts.notFound.home}
           </TextLink>
         </div>
       </main>

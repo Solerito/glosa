@@ -9,7 +9,7 @@ import {
   isLocked,
   type TreeNode,
 } from "../../project/tree";
-import { es } from "../../texts/es";
+import { reviewTexts, skipReasonTexts } from "../../texts/es-project";
 import { Button } from "../button";
 import { formatNumber, formatSize } from "./format";
 import { useReveal } from "./use-reveal";
@@ -63,8 +63,8 @@ function File({ node, overrides, onToggle }: TreeProps & { node: FileNode }) {
   let reason: string | null = null;
   if (!included) {
     const proposed = file.decision.kind === "skip" ? file.decision.reason : "user-excluded";
-    reason = es.skipReasons[overrides.has(file.path) ? "user-excluded" : proposed];
-    if (locked) reason = `${reason}, ${es.review.locked}`;
+    reason = skipReasonTexts[overrides.has(file.path) ? "user-excluded" : proposed];
+    if (locked) reason = `${reason}, ${reviewTexts.locked}`;
   }
   return (
     <li className="flex items-start">
@@ -73,7 +73,7 @@ function File({ node, overrides, onToggle }: TreeProps & { node: FileNode }) {
         <Gap />
       ) : (
         <Check
-          label={es.review.toggle(file.path)}
+          label={reviewTexts.toggle(file.path)}
           checked={included}
           onChange={(checked) => onToggle(node, checked)}
         />
@@ -114,7 +114,7 @@ function Folder({
               type="button"
               className="flex size-11 flex-none items-center justify-center rounded hover:bg-tint"
               aria-expanded={open}
-              aria-label={es.review.expand(node.path)}
+              aria-label={reviewTexts.expand(node.path)}
               onClick={() => setOpen(!open)}
             >
               <svg className="size-4" viewBox="0 0 16 16" fill="none" aria-hidden="true">
@@ -127,7 +127,7 @@ function Folder({
             </button>
             {counts.toggleable > 0 ? (
               <Check
-                label={es.review.toggle(node.path)}
+                label={reviewTexts.toggle(node.path)}
                 checked={counts.included === counts.toggleable}
                 mixed={counts.included > 0 && counts.included < counts.toggleable}
                 onChange={(checked) => props.onToggle(node, checked)}
@@ -143,8 +143,8 @@ function Folder({
           </span>
           <span className="text-faded text-sm tabular-nums">
             {node.omitted !== null
-              ? es.review.notWalked(es.skipReasons[node.omitted])
-              : es.review.folderCount(formatNumber(counts.included), formatNumber(counts.files))}
+              ? reviewTexts.notWalked(skipReasonTexts[node.omitted])
+              : reviewTexts.folderCount(formatNumber(counts.included), formatNumber(counts.files))}
           </span>
         </div>
       </div>
@@ -179,7 +179,7 @@ export function Rows({
         )}
       {left > 0 && (
         <li className="py-2 pl-11">
-          <Button onClick={more}>{es.review.more(formatNumber(left))}</Button>
+          <Button onClick={more}>{reviewTexts.more(formatNumber(left))}</Button>
         </li>
       )}
     </ul>

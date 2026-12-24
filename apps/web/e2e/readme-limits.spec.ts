@@ -1,13 +1,6 @@
 /** El editor de README (2.3) en sus límites: pestañas, fallos al guardar y textos enormes. */
 import type { Page } from "@playwright/test";
-import {
-  analyzeToReference,
-  goToSection,
-  heading,
-  openFolder,
-  openHome,
-  openSample,
-} from "./app.ts";
+import { analyzeToReference, goToSection, heading, openBare, openFolder, openHome } from "./app.ts";
 import { expect, test } from "./fixtures.ts";
 
 const section = (page: Page, name: string) => page.getByRole("region", { name, exact: true });
@@ -24,7 +17,7 @@ async function openReadme(page: Page) {
 
 async function sampleReadme(page: Page) {
   await openHome(page);
-  await openSample(page);
+  await openBare(page);
   await analyzeToReference(page);
   await expect(page.getByText("Guardado en este navegador.")).toBeVisible();
   await openReadme(page);
@@ -212,7 +205,7 @@ test("R19: without room it says so, keeps the text and saves at the next change"
 
 for (const [kind, stored] of [
   ["damaged", { version: 1, template: "complete", sections: "todo", texts: {} }],
-  ["of another version", { version: 2, template: "complete", sections: ["usage"], texts: {} }],
+  ["of another version", { version: 3, template: "complete", sections: ["usage"], texts: {} }],
 ] as const) {
   test(`R18: a draft ${kind} is told, and stays until there is a change`, async ({ page }) => {
     await sampleReadme(page);
@@ -232,7 +225,7 @@ for (const [kind, stored] of [
 
     await button(page, "Quitar Licencia").click();
     await expect(saved(page)).toBeVisible();
-    expect(await drafts(page)).toMatchObject([{ version: 1, template: "complete" }]);
+    expect(await drafts(page)).toMatchObject([{ version: 2, template: "complete" }]);
   });
 }
 

@@ -1,7 +1,7 @@
 "use client";
 
 import { useLayoutEffect } from "react";
-import { es } from "../../texts/es";
+import { projectTexts } from "../../texts/es-project";
 
 /**
  * Cambia el título que pone Next, sin crear otro: al cambiar de página hay un
@@ -19,7 +19,7 @@ export function usePageTitle(title: string): void {
     return () => {
       observer.disconnect();
       // Si ya no es el nuestro, es el de la página a la que se va.
-      if (document.title === title) document.title = es.project.metaTitle;
+      if (document.title === title) document.title = projectTexts.metaTitle;
     };
   }, [title]);
 }

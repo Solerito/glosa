@@ -10,7 +10,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { es } from "../texts/es";
+import { annotatedTexts } from "../texts/es-reference";
 import { braceLanes, bracePath, orderNotes, placeInMargin } from "./place-notes";
 
 export interface CodeNote {
@@ -226,8 +226,8 @@ export function AnnotatedCode({ lines, firstLine, notes, label, markedLine }: An
     const chosen = valid && active === note.id;
     const range =
       note.startLine === note.endLine
-        ? es.annotated.line(note.startLine)
-        : es.annotated.lines(note.startLine, note.endLine);
+        ? annotatedTexts.line(note.startLine)
+        : annotatedTexts.lines(note.startLine, note.endLine);
     // Por posición: el `id` de la nota puede llevar espacios, que partirían `aria-describedby`.
     const bodyId = `${id}-${position}`;
     parts.push(

@@ -6,13 +6,14 @@ import type { ProjectState, SaveState } from "../../project/store";
 import { projectStore } from "../../project/use-project";
 import { deleteProject } from "../../storage/projects";
 import { es } from "../../texts/es";
+import { projectTexts, savedProjectTexts } from "../../texts/es-project";
 import { Button } from "../button";
 import { Notice } from "../notice";
 import { Progress } from "../progress";
 import { ConfirmRemove } from "./confirm-remove";
 import { ScreenTitle } from "./screen-title";
 
-const texts = es.saved;
+const texts = savedProjectTexts;
 
 /** Dice si el análisis ha quedado guardado. Está siempre, para que se oiga al cambiar. */
 export function SaveNotice({ save }: { save: SaveState }) {
@@ -45,7 +46,7 @@ export function Restore({
       href="/"
       className="inline-flex min-h-11 items-center text-verdigris underline underline-offset-4 hover:decoration-2"
     >
-      {es.project.home}
+      {projectTexts.home}
     </Link>
   );
   if (state.status === "missing") {
@@ -77,14 +78,14 @@ export function Restore({
     <div key="unreadable" className="space-y-4">
       <ScreenTitle>{texts.unreadable}</ScreenTitle>
       <Notice kind="error">{texts.reasons[state.code]}</Notice>
-      {failed && <Notice kind="error">{texts.removeFailed}</Notice>}
+      {failed && <Notice kind="error">{es.saved.removeFailed}</Notice>}
       {asking === state.id ? (
         <ConfirmRemove question={texts.confirmThis} onCancel={cancel} onConfirm={remove} />
       ) : (
         <div className="flex flex-wrap items-center gap-4">
           {(state.code === "stored-version" || state.code === "stored-invalid") && (
             <Button ref={opener} onClick={() => setAsking(state.id)}>
-              {texts.remove}
+              {es.saved.remove}
             </Button>
           )}
           {home}

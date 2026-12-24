@@ -9,7 +9,8 @@ import {
   type ReferenceData,
   readyReference,
 } from "../../project/reference";
-import { es } from "../../texts/es";
+import { failReasonTexts } from "../../texts/es-project";
+import { referenceTexts } from "../../texts/es-reference";
 import { Button } from "../button";
 import { Header, type Section } from "../header";
 import { type IndexContent, type IndexItem, IndexNav } from "../index-nav";
@@ -24,7 +25,7 @@ import { formatNumber } from "./format";
 import { ScreenTitle } from "./screen-title";
 import { usePageTitle } from "./use-page-title";
 
-const texts = es.reference;
+const texts = referenceTexts;
 /** Hasta aquí el índice sale desplegado entero. */
 const OPEN_ALL = 60;
 const PAGE = 100;
@@ -62,7 +63,7 @@ function indexItems(
         label: file.name,
         href: routeHref({ module: file.path }),
         ...(file.failure
-          ? { note: texts.failedDetail(es.failReasons[file.failure]) }
+          ? { note: texts.failedDetail(failReasonTexts[file.failure]) }
           : { detail: formatNumber(file.symbols) }),
         depth,
         current: file.path === current,

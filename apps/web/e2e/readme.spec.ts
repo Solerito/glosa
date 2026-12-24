@@ -2,14 +2,7 @@
 import { readFile } from "node:fs/promises";
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
-import {
-  analyzeToReference,
-  goToSection,
-  heading,
-  openFolder,
-  openHome,
-  openSample,
-} from "./app.ts";
+import { analyzeToReference, goToSection, heading, openBare, openFolder, openHome } from "./app.ts";
 import { expect, test } from "./fixtures.ts";
 
 const section = (page: Page, name: string) => page.getByRole("region", { name, exact: true });
@@ -37,7 +30,7 @@ test("R1 R4 R15 R16 R20 R22: edits, keeps the draft and hands over the same text
   browserName,
 }) => {
   await openHome(page);
-  await openSample(page);
+  await openBare(page);
   await analyzeToReference(page);
   await expect(page.getByText("Guardado en este navegador.")).toBeVisible();
   await openReadme(page);
@@ -97,7 +90,7 @@ test("R1 R4 R15 R16 R20 R22: edits, keeps the draft and hands over the same text
 
 test("R22: shows the README for the first time without a network", async ({ page, context }) => {
   await openHome(page);
-  await openSample(page);
+  await openBare(page);
   await analyzeToReference(page);
   await page.waitForLoadState("networkidle");
   await context.setOffline(true);
@@ -118,8 +111,10 @@ test("R8 R11 R12 R13: previews a hostile text without asking for anything", asyn
     "README.md": "# Antes\n",
   });
   await analyzeToReference(page);
-  await openReadme(page);
+  await goToSection(page, "README");
   await expect(page.getByText("ya tiene un README en README.md")).toBeVisible();
+  await page.getByRole("radio", { name: /^Hacer uno nuevo/ }).check();
+  await expect(section(page, "Instalación")).toBeVisible();
 
   await button(page, "Editar Uso").click();
   await page
@@ -182,7 +177,7 @@ test("R17: a database of the first version keeps its projects and deleting takes
   await openHome(page);
   await expect(button(page, "Borrar antiguo")).toBeVisible();
 
-  await openSample(page);
+  await openBare(page);
   await analyzeToReference(page);
   await expect(page.getByText("Guardado en este navegador.")).toBeVisible();
   await openReadme(page);
@@ -256,7 +251,7 @@ const storedTexts = (page: Page) =>
 
 async function savedSample(page: Page) {
   await openHome(page);
-  await openSample(page);
+  await openBare(page);
   await analyzeToReference(page);
   await expect(page.getByText("Guardado en este navegador.")).toBeVisible();
   await openReadme(page);
