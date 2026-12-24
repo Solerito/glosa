@@ -1,0 +1,16 @@
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: reservas
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?falta la clave}
+  api:
+    build: ./api
+    environment:
+      DATABASE_URL: ${DATABASE_URL}
+      LOG_LEVEL: ${LOG_LEVEL:-valor-falso-por-defecto}
+      PRICE: $$no_es_una_variable
+  web:
+    build: .
+    ports:
+      - "${PORT:-3000}:3000"

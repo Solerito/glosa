@@ -1,6 +1,6 @@
 # Arquitectura
 
-Describe lo que hay hoy (hasta la tarea 1.12). Lo planeado está en `PLAN.md`. Desplegado en <https://glosa-liard.vercel.app>; ver `docs/despliegue.md`.
+Describe lo que hay hoy (hasta la tarea 2.1). Lo planeado está en `PLAN.md`. Desplegado en <https://glosa-liard.vercel.app>; ver `docs/despliegue.md`.
 
 ## Monorepo
 - Gestor: pnpm 12.30.1. `pnpm-workspace.yaml` declara `packages/*` y `apps/*`; hoy existen `packages/engine` y `apps/web`.
@@ -28,7 +28,7 @@ Carpetas y archivos:
 - `src/protocol.ts`: tipos de los mensajes con el worker (ver «Contratos»).
 - `src/adapters`: el contrato (`types.ts`), el registro (`registry.ts`) y el adaptador de TypeScript y JavaScript (ver «Adaptadores»).
 - `src/linking`: une lo que ha dado cada archivo (ver «Enlazador»).
-- `src/analysis`: `coverage.ts` (ver «Cobertura»).
+- `src/analysis`: `coverage.ts` (ver «Cobertura») y `facts/` (ver «Hechos del proyecto»).
 - `src/security`: tapa claves en textos (ver «Secretos»).
 - `src/analyze.ts`: une las piezas (ver «`analyzeProject`»).
 - `src/generators`: `reference/` (ver «Referencia»), `export/` (ver «Markdown») y `texts.ts`, los textos en español de los documentos.
@@ -36,7 +36,7 @@ Carpetas y archivos:
 - `src`: código del motor. Su `tsconfig.json` hereda la base y añade `skipLibCheck`.
 - `test`: pruebas con Vitest. Su `tsconfig.json` añade `types: ["node"]` y `skipLibCheck`.
 - `vitest.config.ts` lleva `fsModuleCache: false`: con la caché, los archivos nuevos no se prueban y no avisa. Lleva también `server.deps.inline: ["web-tree-sitter"]`, para que `vi.resetModules` arranque un runtime nuevo.
-- Dependencias: `web-tree-sitter` 0.27.3, `zod` 4.6.7 y `fflate` 0.8.4 (solo en `generators/export`).
+- Dependencias: `web-tree-sitter` 0.27.3, `zod` 4.6.7, `fflate` 0.8.4 (solo en `generators/export`), `smol-toml` 1.9.1 y `yaml` 2.9.1 (solo en `analysis/`).
 
 ## `analyzeProject`
 `analyze.ts` lleva una entrada ya abierta (`openInput`) hasta un `StoredProject`. Los requisitos están en `docs/specs/fase-1/1.6-referencia-y-markdown.md`. La web lo llama desde su worker.
@@ -47,9 +47,9 @@ El analizador, `hash` (SHA-256), el reloj, la señal y `onProgress` llegan de fu
 1. `select(overrides)`, siempre. Cada archivo del inventario queda en `files`.
 2. Archivo a archivo: lee, resume sus bytes y guarda el texto en `sources`. Los manifiestos y la configuración van además al enlazador. Si es código, esconde las claves, carga la gramática si falta, analiza y extrae. `bodyHash` es el resumen de `hashText`.
 3. `linkProject` con todas las rutas del inventario. Los archivos de prueba van sin `endpoints`, `mounts`, `routers` ni `constants`.
-4. Tapa lo que falta, quita diagnósticos repetidos, monta el modelo y mide la cobertura.
+4. Tapa lo que falta, saca los hechos (ver «Hechos del proyecto»), quita diagnósticos repetidos, monta el modelo y mide la cobertura.
 
-`facts` sale entero como `missing` y `entities`, vacío (planeados en la 2.1 y la 2.6).
+`entities` sale vacío (planeado en la 2.6).
 
 El progreso tiene las fases `read`, `load`, `parse`, `link` y `generate`. `read` y `parse` se alternan y `done` cuenta archivos.
 
@@ -335,6 +335,76 @@ Topes principales: 1.000 endpoints y 1.000 montajes por archivo, 50.000 combinac
 
 No tapa todo: ver los límites conocidos de la especificación.
 
+## Hechos del proyecto
+`extractFacts` (`analysis/facts/facts.ts`) recibe los archivos del modelo, el texto de lo leído y una función que tapa claves. Devuelve `ProjectFacts` y sus diagnósticos. Lo llama `analyzeProject`. Los requisitos y los límites conocidos están en `docs/specs/fase-2/2.1-hechos-del-proyecto.md`. La web todavía no enseña los hechos: solo los dos avisos.
+
+### Qué archivos cuentan
+- No cuentan los ignorados, los excluidos a mano, las rutas inseguras ni las dependencias.
+- Tampoco lo que está en una carpeta que empieza por punto o es de ejemplos, plantillas o datos de prueba (R5).
+- Un archivo de código no es un manifiesto.
+- Un archivo generado no cuenta, salvo un archivo de bloqueo que no esté en `dist`, `coverage` u `obj`.
+- Un archivo de prueba solo cuenta si es un manifiesto que puede declarar `tests`, y solo para eso.
+
+### Un lector por manifiesto
+Un lector (`ManifestReader`, en `reader.ts`) dice qué nombres reconoce y qué datos da. O lee el archivo (`read`, que da `null` si está roto) o le basta con que exista (`exists`). Devuelve lo que afirma el archivo, con su trozo. Para añadir un tipo de manifiesto se escribe un lector y se pone en `READERS` (`manifests.ts`).
+
+| Lector | Archivos | Datos |
+|---|---|---|
+| `package-json.ts` | `package.json` | nombre, descripción, licencia, stack, requisitos, gestor, instalación, scripts y pruebas |
+| `pyproject.ts` | `pyproject.toml` | nombre, descripción, licencia, stack, requisitos y pruebas |
+| `requirements.ts` | `requirements*.txt` | stack, instalación (solo `requirements.txt`) y pruebas |
+| `csproj.ts` | `*.csproj` | nombre, descripción, licencia, stack, requisitos, instalación y pruebas |
+| `compose.ts` | `compose.yaml`, `compose.*.yaml` y `docker-compose*.yaml` (o `.yml`) | servicios y variables |
+| `env-example.ts` | `.env.example`, `.env.sample` y `.env.template` | nombres de variables |
+| `license.ts` | `LICENSE*`, solo en la raíz | licencia |
+| `presence.ts` | archivos de bloqueo | gestor e instalación |
+| `presence.ts` | Dockerfiles | Docker |
+| `presence.ts` | `README.md`, solo en la raíz | README existente |
+
+| Otros archivos de `analysis/facts` | Qué hacen |
+|---|---|
+| `facts.ts` | Elige lo que cuenta, llama a los lectores y monta cada dato. |
+| `manifests.ts` | La lista de lectores, los topes y los avisos. |
+| `merge.ts` | Junta valores iguales y marca los conflictos. |
+| `structure.ts` | Las carpetas y cuántos archivos tienen. |
+| `known.ts` | Listas cerradas de dependencias y gestores. |
+| `launchers.ts` | Qué script lanza las pruebas. |
+| `spdx.ts` | Los identificadores de licencia admitidos. |
+| `requirement.ts` | Una dependencia de Python escrita en una línea. |
+| `xml.ts` | Lector de XML acotado para los `.csproj`. |
+| `env-blocks.ts` | Qué valor de un `.env` sigue abierto en la línea siguiente. |
+| `json-positions.ts`, `toml-positions.ts`, `text.ts` | Dónde está escrito cada dato. |
+| `script-values.ts`, `url-users.ts` | Tapan valores en scripts y usuarios en direcciones. |
+
+`stack` solo lleva las dependencias de las listas de `known.ts`. Los lenguajes salen además de los archivos analizados.
+
+### `Fact` y `FactList`
+- `name`, `description`, `license` y `existingReadme` son `Fact`: `found`, `conflict` (con sus opciones) o `missing`.
+- El resto son `FactList`: cada elemento lleva `value`, `sources` y `conflict`.
+- `missing` dice en qué archivos se miró o, si no hay ninguno, qué nombres se buscaban.
+- Los datos sueltos salen de los manifiestos de la raíz. Si allí no hay y en todo el proyecto hay uno solo, vale ese. `LICENSE*` y `README.md` son solo los de la raíz.
+- En una lista hay conflicto entre archivos distintos de la misma carpeta que dicen cosas distintas de lo mismo. Pasa en `stack`, `requirements`, `packageManager`, `install` y `scripts`. Entre gestores, solo dentro del mismo ecosistema (Node o Python).
+- Cada origen es un archivo y un trozo. El trozo vacío del principio significa que la línea no se sabe o que basta con que el archivo exista.
+- `install` se ejecuta en la carpeta de su origen.
+
+### Qué se tapa
+- Todo texto de un manifiesto pasa por la función que tapa claves de `analyzeProject` y por `hideUrlUsers`. Lo tapado cuenta para `secret-redacted`.
+- Un nombre de variable o de servicio con algo que tapar se descarta.
+- En los scripts, `hideScriptValues` cambia además por `***` los valores de variables y las credenciales pasadas como opción.
+- De `.env.example` y Compose solo salen nombres.
+
+### Topes y avisos
+| Tope | Valor | Al pasarse |
+|---|---|---|
+| Archivos que se leen (`manifests.ts`) | 200, de menos a más hondos | `limit-reached`, `params.limit: "manifests"` |
+| Tamaño de cada uno | 256 KB | El mismo aviso |
+| Elementos de cada dato, entre todos | 10.000 | El mismo aviso |
+| Valor, escrito como JSON | 8.000 caracteres | El mismo aviso |
+| Compose (`compose.ts`) | 80.000 piezas, 64 niveles y 200.000 nodos con los alias expandidos | `manifest-invalid` |
+| `pyproject.toml` y `.csproj` | 100 niveles | `manifest-invalid` |
+
+Un manifiesto roto da `manifest-invalid` con su ruta, y los demás siguen contando.
+
 ## Entrada e inventario
 Está en `packages/engine/src/input`. Los requisitos, los motivos para saltar un archivo y las listas de carpetas están en `docs/specs/fase-1/1.2-entrada-e-inventario.md`.
 
@@ -452,6 +522,8 @@ Lee todo antes de escribir, para no dejar una copia a medias. Falla con un mensa
 `fixtures/projects/` tiene `ts-basic`, `js-basic`, `py-basic` y `cs-basic`, que usan las pruebas del análisis. `ts-basic` y `js-basic` llevan un `expected.json` con lo que debe sacar el adaptador. `node scripts/expected-fixtures.mjs` lo reescribe con lo que sale hoy, así que hay que revisarlo a mano.
 
 `ts-workspace` es un proyecto con varios paquetes para probar el enlazador. `ts-api` prueba los endpoints: los cuatro marcos, montajes entre archivos y falsos amigos (`axios`, `Map`, `supertest`). Sus `expected.json` tienen otro formato, resumido en líneas (`files`, `exports`, `relations` y `diagnostics`, entre otros). El mismo script los reescribe.
+
+`facts` mezcla Node, Python y .NET para probar los hechos. Su `expected.json` lleva `facts`, con cada origen como `archivo:línea`, y `diagnostics`. El mismo script lo reescribe.
 
 `fixtures/broken/` tiene código roto: llave sin cerrar, archivo cortado, conflicto de Git, vacío, codificación mala y Flow.
 
@@ -730,7 +802,8 @@ El motor no debe importar React, Next ni módulos de Node, ni usar red ni DOM. H
 |---|---|
 | `model` | `zod` |
 | `parsing` | `model`, `web-tree-sitter` |
-| `input`, `analysis`, `security`, `generators` | `model` |
+| `input`, `security`, `generators` | `model` |
+| `analysis` | `model`, `smol-toml`, `yaml` |
 | `generators/export` | `model`, `generators`, `fflate` |
 | `adapters` | `model`, `parsing` |
 | `linking` | `model` y `adapters/types` |
@@ -752,7 +825,7 @@ En `pnpm-workspace.yaml`:
 - `strictDepBuilds`, `dangerouslyAllowAllBuilds: false` y `allowBuilds` con las cuatro gramáticas en `false`: ningún script de instalación ni compilación. Las gramáticas traen `node-gyp-build` para un enlace nativo que no se usa; solo se leen sus `.wasm`.
 - `autoInstallPeers: false` y `saveExact: true`: versiones exactas, sin peers automáticos.
 
-Dependencias del motor: `web-tree-sitter` 0.27.3, `zod` 4.6.7 y `fflate` 0.8.4. Dependencias de desarrollo del motor: `fast-check` 5.0.1, `typescript` 7.1.2, `vitest` 5.1.2, `vite` 8.4.4, `@types/node` 24.19.5 y las gramáticas `tree-sitter-typescript` 0.23.2, `tree-sitter-javascript` 0.25.0, `tree-sitter-python` 0.25.0 y `tree-sitter-c-sharp` 0.25.0. Biome 2.6.11 va en la raíz.
+Dependencias del motor: `web-tree-sitter` 0.27.3, `zod` 4.6.7, `fflate` 0.8.4, `smol-toml` 1.9.1 y `yaml` 2.9.1. Dependencias de desarrollo del motor: `fast-check` 5.0.1, `typescript` 7.1.2, `vitest` 5.1.2, `vite` 8.4.4, `@types/node` 24.19.5 y las gramáticas `tree-sitter-typescript` 0.23.2, `tree-sitter-javascript` 0.25.0, `tree-sitter-python` 0.25.0 y `tree-sitter-c-sharp` 0.25.0. Biome 2.6.11 va en la raíz.
 
 La web añade, para pruebas, `@testing-library/dom` 10.4.2, `@testing-library/react` 16.3.3, `@testing-library/user-event` 14.6.15, `happy-dom` 21.0.4 y `fast-check` 5.0.1. También `@axe-core/playwright` 4.14.1, `@playwright/test` y `playwright-core` 1.66.1, `@types/react` 19.3.4 y `@types/react-dom` 19.3.0. `@types/react`, `@types/react-dom` y `playwright-core` están fuera del `PLAN.md` 3.1 original, anotados después y pendientes del visto bueno de Unai.
 

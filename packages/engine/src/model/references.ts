@@ -1,7 +1,7 @@
 // Lo que el esquema no ve: que nada apunte a lo que no existe. Todo en una pasada y sin
 // recursión, porque los datos pueden traer miles de niveles.
 import type { StoredProject } from "./output";
-import type { Fact, FilePath, SymbolNode } from "./project";
+import type { Fact, FactList, FilePath, SymbolNode } from "./project";
 
 function hasParentCycle(symbols: readonly SymbolNode[]): boolean {
   const parents = new Map(symbols.map((symbol) => [symbol.id, symbol.parentId]));
@@ -19,8 +19,11 @@ function hasParentCycle(symbols: readonly SymbolNode[]): boolean {
   return false;
 }
 
-function factPaths(fact: Fact<unknown>): FilePath[] {
-  if (fact.status === "found") return fact.sources.map((source) => source.path);
+function factPaths(fact: Fact<unknown> | FactList<unknown>): FilePath[] {
+  if (fact.status === "found") {
+    const sources = "items" in fact ? fact.items.flatMap((item) => item.sources) : fact.sources;
+    return sources.map((source) => source.path);
+  }
   if (fact.status === "conflict") return fact.options.map((option) => option.source.path);
   return [];
 }

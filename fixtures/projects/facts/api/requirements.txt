@@ -1,0 +1,3 @@
+# Lo que instala la imagen.
+fastapi==0.118.3
+uvicorn==0.37.0

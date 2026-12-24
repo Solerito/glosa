@@ -2,7 +2,7 @@
 
 El detalle de cada tarea (archivos, dependencias, criterios y verificación) está en la sección 10 de `PLAN.md`.
 
-**Siguiente: 2.1.** Primero su especificación, aprobada por Unai.
+**Siguiente: 2.2.** Primero su especificación, aprobada por Unai.
 
 Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `implementador-web`.
 
@@ -31,7 +31,7 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
 
 ## Fase 2: README y diagramas
 
-- **2.1** Hechos del proyecto (M). Depende de: 1.6. Estado: `pendiente`
+- **2.1** Hechos del proyecto (M). Depende de: 1.6. Estado: `hecha`
 - **2.2** Generador de README (M). Depende de: 2.1. Estado: `pendiente`
 - **2.3** Editor de README (W). Depende de: 2.2. Estado: `pendiente`
 - **2.4** Diferencias con el README existente (W). Depende de: 2.3. Estado: `pendiente`
@@ -174,7 +174,7 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
   - Resuelto en la 1.8: la web adopta `packages/engine/src/protocol.ts`.
   - Resuelto en la 1.8: `analyze` no lleva presupuesto de tiempo; cada intento tiene sus 120 s (decisión 3 de la especificación, por revisar).
   - Resuelto en la 1.8 para los mensajes, probados en navegador. Resuelto en la 1.11: el worker valida con `readStoredProject` lo guardado al abrirlo.
-  - 2.1: todo dato encontrado cita al menos un origen, también `structure`. La raíz del proyecto no se puede escribir como `""` ni `"."`.
+  - Resuelto en la 2.1: todo dato encontrado cita al menos un origen, también `structure`. La raíz del proyecto no se puede escribir como `""` ni `"."`.
   - 2.6: hará falta un código de diagnóstico para SQL que no se entiende.
   - 4.1: `z.config({ jitless: true })` solo sirve si se ejecuta antes de crear esquemas. Al añadir los de `explain/` conviene un módulo común que configure `zod`.
 
@@ -199,7 +199,7 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
   - Resuelto en la 1.8: el motor sigue leyendo de una en una; la web adelanta las lecturas de carpetas.
   - Resuelto en la 1.8: un `arrayBuffer()` que no termina bloquea las lecturas siguientes; lo cubre el vigilante.
   - 1.9: el repositorio `Solerito/glosa` está en privado y GitHub responde 404 a su zip sin cuenta.
-  - 2.1: `read()` no entrega los `.env`, así que leer solo los nombres de las variables pide un método aparte.
+  - Resuelto en la 2.1: `read()` no entrega los `.env`. Se decidió no leerlos: los nombres salen de `.env.example`, `.env.sample`, `.env.template` y Compose.
   - Sin comprobar: zips del Finder de macOS y el pico de memoria.
 
 ### 1.3 Adaptador TypeScript: símbolos (2026-12-23)
@@ -330,7 +330,8 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
   - Resuelto en la 1.8: `limit-reached` con `params.limit` `total-time` necesita texto, y `secret-redacted` también.
   - Resuelto en la 1.10: `buildReference` da los datos de la pantalla.
   - Resuelto en la 1.12: `e2e/bundle.spec.ts` comprueba que `fflate` no llega a la portada.
-  - 2.1 y 2.6: rellenar `facts` y `entities`, hoy vacíos.
+  - Resuelto en la 2.1: rellenar `facts`.
+  - 2.6: rellenar `entities`, hoy vacío.
 
 ### 1.8 Subir, revisar y analizar (2026-12-24)
 - Rama: `tarea/1.8-subir-revisar-y-analizar`.
@@ -446,3 +447,25 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
   - Resuelto, R16: desplegada en <https://glosa-liard.vercel.app>, con la regla del cortafuegos.
   - Resuelto, R17: comprobada; detalle en `docs/despliegue.md`. Falló una cosa, ya corregida: un repositorio de más de 40 MB decía «el zip está dañado», porque Vercel cierra como completa la descarga cortada.
   - Proteger `main`: opcional, de Unai.
+
+### 2.1 Hechos del proyecto (2026-12-24)
+- Rama: `tarea/2.1-hechos-del-proyecto`.
+- Especificación: `docs/specs/fase-2/2.1-hechos-del-proyecto.md`, aprobada por Unai el 2026-12-24, con tres cambios aprobados después. Los topes añadidos están pendientes de su visto bueno en el pull request.
+- Hecho: los hechos (`packages/engine/src/analysis/facts`), el cambio de `ProjectFacts` (sin cambiar `MODEL_VERSION`), `smol-toml` 1.9.1 y `yaml` 2.9.1, `fixtures/projects/facts` y dos textos en la web. Además, a petición de Unai, las especificaciones van en una carpeta por fase. Detalle en `docs/arquitectura.md`.
+- Comprobado: `pnpm check`, `typecheck`, `test` (2599 pruebas en el motor y 456 en la web), `build` y `e2e` (718 pasan y 146 se saltan) en Windows, con Playwright a 2 workers. La CI, en el pull request.
+- Medidas en el portátil: un proyecto normal, 9 ms en frío; el peor manifiesto suelto, unos 150 ms.
+- A mano: Navaja, market-scout, StepScope, finance-web y este repositorio; Project-PSWDDS, llamando a `extractFacts`.
+- Hallazgos corregidos, en una ronda y un retoque de la sesión principal:
+  - Grave: trozos de un valor de `.env.example` salían como nombres de variable.
+  - Grave: se atribuía una licencia por una mención.
+  - Grave: un `pyproject.toml` hostil de 100 KB colgaba el análisis más de un minuto.
+  - Medio: un comentario con `-----BEGIN` escondía las variables siguientes.
+  - Medio: la versión de un paquete secundario salía como la del framework.
+  - Medio: `curl -su usuario:clave` y `--secret-key` salían sin tapar en los scripts.
+- Límites conocidos: los del final de la especificación.
+- Pendiente:
+  - Sin aprobar: un tope total para muchos manifiestos hostiles a la vez (propuesta de `guardian`; cambia R22).
+  - 2.2: el ejemplo del taller no tiene gestor de paquetes, así que su instalación quedará pendiente.
+  - 2.2: `install` se ejecuta en la carpeta de su origen.
+  - 3.1 y 3.3: con los adaptadores de Python y C#, comprobar los hechos de un proyecto solo de esos lenguajes.
+  - Sin tarea: las variables que solo están en el código.

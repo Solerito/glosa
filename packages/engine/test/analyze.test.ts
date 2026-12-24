@@ -83,7 +83,7 @@ describe("analyzeProject", () => {
     const record = project.model.files.find(({ path }) => path === "a.ts");
     expect(record?.hash).toBe(await sha256(new TextEncoder().encode(A)));
     expect(project.model.symbols[0]?.bodyHash).toMatch(/^[0-9a-f]{64}$/);
-    expect(project.model.facts.license).toEqual({ status: "missing", lookedIn: [] });
+    expect(project.model.facts.license).toEqual({ status: "missing", lookedIn: ["package.json"] });
     expect(project.model.entities).toEqual([]);
   });
 

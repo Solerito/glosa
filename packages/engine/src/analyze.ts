@@ -3,6 +3,7 @@
 import { languageAdapters, type SymbolAdapter } from "./adapters/registry";
 import type { FileExtraction } from "./adapters/types";
 import { measureCoverage } from "./analysis/coverage";
+import { extractFacts } from "./analysis/facts/facts";
 import type { OpenedInput, ReadResult } from "./input/open";
 import { type LinkResult, linkProject } from "./linking/link";
 import type { InventoryFile } from "./model/input";
@@ -15,7 +16,6 @@ import {
   type GrammarId,
   MODEL_VERSION,
   type ModuleNode,
-  type ProjectFacts,
   type ProjectModel,
   type ProjectOrigin,
   type Relation,
@@ -208,25 +208,6 @@ function uniqueDiagnostics(found: readonly Diagnostic[]): Diagnostic[] {
     seen.add(key);
     return true;
   });
-}
-
-function missingFacts(): ProjectFacts {
-  const missing = () => ({ status: "missing" as const, lookedIn: [] });
-  return {
-    name: missing(),
-    description: missing(),
-    stack: missing(),
-    requirements: missing(),
-    packageManager: missing(),
-    install: missing(),
-    scripts: missing(),
-    environment: missing(),
-    docker: missing(),
-    tests: missing(),
-    structure: missing(),
-    license: missing(),
-    existingReadme: missing(),
-  };
 }
 
 function redactOrigin(origin: ProjectOrigin): ProjectOrigin {
@@ -527,12 +508,20 @@ class Analysis {
     const symbols = this.symbols.map((symbol) =>
       redaction.symbol(paths.get(symbol.moduleId) as FilePath, symbol),
     );
-    const found = uniqueDiagnostics([...this.diagnostics, ...linked.diagnostics]).map(
-      (diagnostic) => ({
-        ...diagnostic,
-        params: redaction.params(diagnostic.at?.path ?? null, diagnostic.params),
-      }),
-    );
+    // También antes de contar lo tapado.
+    const facts = extractFacts({
+      files,
+      sources: new Map(this.sources),
+      redact: (path, text) => redaction.text(path, text),
+    });
+    const found = uniqueDiagnostics([
+      ...this.diagnostics,
+      ...linked.diagnostics,
+      ...facts.diagnostics,
+    ]).map((diagnostic) => ({
+      ...diagnostic,
+      params: redaction.params(diagnostic.at?.path ?? null, diagnostic.params),
+    }));
     for (const { path } of files) {
       const count = redaction.byPath.get(path);
       if (count === undefined) continue;
@@ -554,7 +543,7 @@ class Analysis {
       relations: linked.relations,
       endpoints: linked.endpoints,
       entities: [],
-      facts: missingFacts(),
+      facts: facts.facts,
       coverage: { documented: 0, total: 0, byModule: [], missing: [] },
       diagnostics: found,
     };

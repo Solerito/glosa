@@ -249,21 +249,32 @@ export type Fact<T> =
   | { status: "conflict"; options: { value: T; source: SourceRef }[] }
   | { status: "missing"; lookedIn: string[] };
 
+/** En una lista cada elemento lleva su origen: un montón aparte no diría de dónde sale cada uno. */
+export type FactList<T> =
+  /** Al menos un elemento. `conflict`: otro archivo de su carpeta dice otra cosa. */
+  | { status: "found"; items: { value: T; sources: SourceRef[]; conflict: boolean }[] }
+  | { status: "missing"; lookedIn: string[] };
+
 export interface ProjectFacts {
   name: Fact<string>;
   description: Fact<string>;
-  stack: Fact<{ name: string; version: string | null; kind: "language" | "framework" | "tool" }[]>;
-  requirements: Fact<{ name: string; range: string }[]>;
-  packageManager: Fact<string>;
-  install: Fact<string[]>;
-  scripts: Fact<{ name: string; command: string }[]>;
-  /** Nombres, nunca valores. */
-  environment: Fact<{ name: string; hasExample: boolean }[]>;
-  docker: Fact<{ services: string[]; hasDockerfile: boolean }>;
-  tests: Fact<{ framework: string; command: string | null }>;
-  structure: Fact<{ path: string; fileCount: number }[]>;
   license: Fact<string>;
   existingReadme: Fact<FilePath>;
+  stack: FactList<{
+    name: string;
+    version: string | null;
+    kind: "language" | "framework" | "tool";
+  }>;
+  requirements: FactList<{ name: string; range: string }>;
+  packageManager: FactList<{ name: string; version: string | null }>;
+  /** Se ejecuta en la carpeta de su origen. */
+  install: FactList<string>;
+  scripts: FactList<{ name: string; command: string }>;
+  /** Nombres, nunca valores. */
+  environment: FactList<{ name: string; hasExample: boolean }>;
+  docker: FactList<{ kind: "service" | "dockerfile"; name: string }>;
+  tests: FactList<{ framework: string; script: string | null }>;
+  structure: FactList<{ path: FilePath; fileCount: number }>;
 }
 
 /** Por qué importa documentar un símbolo. El texto en español lo pone la interfaz. */
@@ -290,6 +301,7 @@ export interface Diagnostic {
     | "parse-crashed"
     | "grammar-unavailable"
     | "read-error"
+    | "manifest-invalid"
     /** La ruta rechazada no es segura: va en `params.path`, con `at: null`. */
     | "unsafe-path";
   /** La interfaz pone el texto en español. */

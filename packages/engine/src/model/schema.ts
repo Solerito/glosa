@@ -257,28 +257,34 @@ function fact<T extends z.ZodType>(value: T) {
   ]);
 }
 
+function factList<T extends z.ZodType>(value: T) {
+  const item = z.strictObject({ value, sources: list(sourceRef, 1), conflict: flag });
+  return z.discriminatedUnion("status", [
+    z.strictObject({ status: z.literal("found"), items: list(item, 1) }),
+    z.strictObject({ status: z.literal("missing"), lookedIn: list(filePath) }),
+  ]);
+}
+
 const facts = z.strictObject({
   name: fact(text),
   description: fact(text),
-  stack: fact(
-    list(
-      z.strictObject({
-        name: text,
-        version: text.nullable(),
-        kind: z.enum(["language", "framework", "tool"]),
-      }),
-    ),
-  ),
-  requirements: fact(list(z.strictObject({ name: text, range: text }))),
-  packageManager: fact(text),
-  install: fact(list(text)),
-  scripts: fact(list(z.strictObject({ name: text, command: text }))),
-  environment: fact(list(z.strictObject({ name: text, hasExample: flag }))),
-  docker: fact(z.strictObject({ services: list(text), hasDockerfile: flag })),
-  tests: fact(z.strictObject({ framework: text, command: text.nullable() })),
-  structure: fact(list(z.strictObject({ path: filePath, fileCount: count }))),
   license: fact(text),
   existingReadme: fact(filePath),
+  stack: factList(
+    z.strictObject({
+      name: text,
+      version: text.nullable(),
+      kind: z.enum(["language", "framework", "tool"]),
+    }),
+  ),
+  requirements: factList(z.strictObject({ name: text, range: text })),
+  packageManager: factList(z.strictObject({ name: text, version: text.nullable() })),
+  install: factList(text),
+  scripts: factList(z.strictObject({ name: text, command: text })),
+  environment: factList(z.strictObject({ name: text, hasExample: flag })),
+  docker: factList(z.strictObject({ kind: z.enum(["service", "dockerfile"]), name: text })),
+  tests: factList(z.strictObject({ framework: text, script: text.nullable() })),
+  structure: factList(z.strictObject({ path: filePath, fileCount: count })),
 });
 
 const coverage = z.strictObject({
@@ -307,6 +313,7 @@ const diagnostic = z.strictObject({
     "parse-crashed",
     "grammar-unavailable",
     "read-error",
+    "manifest-invalid",
     "unsafe-path",
   ]),
   params,
