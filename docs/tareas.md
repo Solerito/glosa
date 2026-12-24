@@ -2,7 +2,7 @@
 
 El detalle de cada tarea (archivos, dependencias, criterios y verificación) está en la sección 10 de `PLAN.md`.
 
-**Siguiente: 2.2.** Primero su especificación, aprobada por Unai.
+**Siguiente: 2.3.** Primero su especificación, aprobada por Unai.
 
 Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `implementador-web`.
 
@@ -32,7 +32,7 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
 ## Fase 2: README y diagramas
 
 - **2.1** Hechos del proyecto (M). Depende de: 1.6. Estado: `hecha`
-- **2.2** Generador de README (M). Depende de: 2.1. Estado: `pendiente`
+- **2.2** Generador de README (M). Depende de: 2.1. Estado: `hecha`
 - **2.3** Editor de README (W). Depende de: 2.2. Estado: `pendiente`
 - **2.4** Diferencias con el README existente (W). Depende de: 2.3. Estado: `pendiente`
 - **2.5** Grafos (M). Depende de: 1.6. Estado: `pendiente`
@@ -450,7 +450,7 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
 
 ### 2.1 Hechos del proyecto (2026-12-24)
 - Rama: `tarea/2.1-hechos-del-proyecto`.
-- Especificación: `docs/specs/fase-2/2.1-hechos-del-proyecto.md`, aprobada por Unai el 2026-12-24, con tres cambios aprobados después. Los topes añadidos están pendientes de su visto bueno en el pull request.
+- Especificación: `docs/specs/fase-2/2.1-hechos-del-proyecto.md`, aprobada por Unai el 2026-12-24, con tres cambios aprobados después. Unai fusionó el pull request 21 el 2026-12-24, con los topes añadidos en R22.
 - Hecho: los hechos (`packages/engine/src/analysis/facts`), el cambio de `ProjectFacts` (sin cambiar `MODEL_VERSION`), `smol-toml` 1.9.1 y `yaml` 2.9.1, `fixtures/projects/facts` y dos textos en la web. Además, a petición de Unai, las especificaciones van en una carpeta por fase. Detalle en `docs/arquitectura.md`.
 - Comprobado: `pnpm check`, `typecheck`, `test` (2599 pruebas en el motor y 456 en la web), `build` y `e2e` (718 pasan y 146 se saltan) en Windows, con Playwright a 2 workers. La CI, en el pull request.
 - Medidas en el portátil: un proyecto normal, 9 ms en frío; el peor manifiesto suelto, unos 150 ms.
@@ -465,7 +465,30 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
 - Límites conocidos: los del final de la especificación.
 - Pendiente:
   - Sin aprobar: un tope total para muchos manifiestos hostiles a la vez (propuesta de `guardian`; cambia R22).
-  - 2.2: el ejemplo del taller no tiene gestor de paquetes, así que su instalación quedará pendiente.
-  - 2.2: `install` se ejecuta en la carpeta de su origen.
+  - Resuelto en la 2.2: el ejemplo del taller no tiene gestor de paquetes y su instalación queda pendiente.
+  - Resuelto en la 2.2: `install` se ejecuta en la carpeta de su origen.
   - 3.1 y 3.3: con los adaptadores de Python y C#, comprobar los hechos de un proyecto solo de esos lenguajes.
   - Sin tarea: las variables que solo están en el código.
+
+### 2.2 Generador de README (2026-12-24)
+- Rama: `tarea/2.2-generador-de-readme`.
+- Especificación: `docs/specs/fase-2/2.2-generador-de-readme.md`, dada por aprobada por Unai el 2026-12-24. Las decisiones y los cambios posteriores están por revisar en el pull request.
+- Hecho: `buildReadme`, `renderReadme`, `mergeReadme` y `renderMerge` (`packages/engine/src/generators/readme`), `generators/markdown.ts` y `model/conventions.ts`. Dependencia nueva del motor: `markdown-it` 15.2.0, ya en `PLAN.md` 3.1. La web no cambia. Detalle en `docs/arquitectura.md`.
+- Comprobado: `pnpm check`, `typecheck`, `test` (2994 pruebas en el motor y 456 en la web), `build` y `e2e` (718 pasan y 146 se saltan) en Windows, con Playwright a 2 workers. La CI, en el pull request.
+- Medidas en el portátil: generar un proyecto real, de 0,3 a 4 ms; unir 1 MB hostil, 0,5 s como mucho.
+- `markdown-it` va en el trozo del motor de la web, que pesa 185 KB comprimido y se carga al necesitar el motor, no con la portada. Lo usará también la vista previa de la 2.3.
+- A mano: Navaja, market-scout, StepScope y este repositorio, unidos con lo generado: nada escrito cambia y unir dos veces da lo mismo. Project-PSWDDS no se puede: el análisis da `no-supported-files`.
+- Hallazgos corregidos, en dos rondas:
+  - Grave: lo añadido caía dentro de un bloque de código escrito a mano. El lector propio de Markdown se cambió por `markdown-it`.
+  - Medio: un comentario con una línea en blanco dentro de un `<div>`.
+  - Medio: la instalación no avisaba de una parte sin gestor de paquetes.
+  - Medio: endpoints de `fixtures` presentados como del proyecto y, después, rutas de verdad escondidas.
+  - Medio: servicios que `docker compose up` no levanta.
+  - Medio: títulos habituales no reconocidos («MIT License»).
+  - Medio: la prueba de R24 usaba como juez el código que probaba.
+- Tras la segunda ronda no hubo otra pasada de `probador` ni de `guardian`: lo comprobó la sesión principal con los proyectos reales.
+- Límites conocidos: los del final de la especificación.
+- Sin comprobar: cómo dibuja GitHub el resultado.
+- Pendiente:
+  - 2.3: `buildReadme` da también las secciones que no entran, para poder activarlas. El título sin nombre conocido no lleva origen.
+  - 2.4: avisar antes de `generated` de lo que se pierde (`coveredBy.entryId`).

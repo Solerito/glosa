@@ -1,6 +1,6 @@
 # Arquitectura
 
-Describe lo que hay hoy (hasta la tarea 2.1). Lo planeado está en `PLAN.md`. Desplegado en <https://glosa-liard.vercel.app>; ver `docs/despliegue.md`.
+Describe lo que hay hoy (hasta la tarea 2.2). Lo planeado está en `PLAN.md`. Desplegado en <https://glosa-liard.vercel.app>; ver `docs/despliegue.md`.
 
 ## Monorepo
 - Gestor: pnpm 12.30.1. `pnpm-workspace.yaml` declara `packages/*` y `apps/*`; hoy existen `packages/engine` y `apps/web`.
@@ -20,6 +20,7 @@ Describe lo que hay hoy (hasta la tarea 2.1). Lo planeado está en `PLAN.md`. De
 - El recorrido entero: `analyzeProject` y los tipos `AnalyzeRequest`, `AnalyzeProgress` y `AnalyzeResult` (ver «`analyzeProject`»).
 - La referencia: `buildReference` y los tipos `Reference`, `ReferenceModule`, `ReferenceSymbol`, `ReferenceLink`, `ReferenceCalls` y `ReferenceEndpoint` (ver «Referencia»).
 - La exportación: `exportProject`, `ExportResult`, `createSectionRenderer` y `MarkdownSection` (ver «Markdown»).
+- El README: `buildReadme`, `renderReadme`, `mergeReadme`, `renderMerge` y los tipos `ReadmeTemplate`, `ReadmeSectionId`, `ReadmeSection`, `ReadmeDocument`, `ReadmeChoice` y `ReadmeMergeEntry` (ver «Generador de README»). La web todavía no los usa.
 - Los tipos del protocolo y de los adaptadores.
 
 Carpetas y archivos:
@@ -31,12 +32,12 @@ Carpetas y archivos:
 - `src/analysis`: `coverage.ts` (ver «Cobertura») y `facts/` (ver «Hechos del proyecto»).
 - `src/security`: tapa claves en textos (ver «Secretos»).
 - `src/analyze.ts`: une las piezas (ver «`analyzeProject`»).
-- `src/generators`: `reference/` (ver «Referencia»), `export/` (ver «Markdown») y `texts.ts`, los textos en español de los documentos.
+- `src/generators`: `reference/` (ver «Referencia»), `export/` (ver «Markdown»), `readme/` (ver «Generador de README»), `markdown.ts` (escape y tablas, común a `export/` y `readme/`) y `texts.ts`, textos en español de los documentos. Los del README están en `readme/texts.ts`.
 - `src/parsing`: `code-parser.ts`, `highlighter.ts`, `runtime.ts`, `grammar-loader.ts` y `grammar-host.ts`.
 - `src`: código del motor. Su `tsconfig.json` hereda la base y añade `skipLibCheck`.
 - `test`: pruebas con Vitest. Su `tsconfig.json` añade `types: ["node"]` y `skipLibCheck`.
 - `vitest.config.ts` lleva `fsModuleCache: false`: con la caché, los archivos nuevos no se prueban y no avisa. Lleva también `server.deps.inline: ["web-tree-sitter"]`, para que `vi.resetModules` arranque un runtime nuevo.
-- Dependencias: `web-tree-sitter` 0.27.3, `zod` 4.6.7, `fflate` 0.8.4 (solo en `generators/export`), `smol-toml` 1.9.1 y `yaml` 2.9.1 (solo en `analysis/`).
+- Dependencias: `web-tree-sitter` 0.27.3, `zod` 4.6.7, `fflate` 0.8.4 (solo en `generators/export`), `smol-toml` 1.9.1 y `yaml` 2.9.1 (solo en `analysis/`), y `markdown-it` 15.2.0 (solo en `generators/readme`).
 
 ## `analyzeProject`
 `analyze.ts` lleva una entrada ya abierta (`openInput`) hasta un `StoredProject`. Los requisitos están en `docs/specs/fase-1/1.6-referencia-y-markdown.md`. La web lo llama desde su worker.
@@ -93,11 +94,60 @@ El progreso tiene las fases `read`, `load`, `parse`, `link` y `generate`. `read`
 | `overview-pages.ts` | Índice, endpoints y cobertura. |
 | `names.ts` | Nombres de página válidos en los tres sistemas (rutas de 180 caracteres como mucho) y anclas como las de GitHub. |
 | `links.ts` | Enlaces relativos entre páginas. |
-| `markdown.ts` | Escapa el texto del código y solo reconstruye código, listas, negrita y enlaces seguros. |
+
+El escape está en `generators/markdown.ts`: escapa el texto del código y solo reconstruye código, listas, negrita y enlaces seguros.
 
 - El zip lleva `indice.md` y `cobertura.md` siempre, `modulos/<ruta>.md` y `endpoints.md` (si hay) con `include.reference`, y `README.md` si se le da uno. Ese README va tal cual, sin escapar.
 - Un miembro privado no tiene sección.
 - Con origen GitHub, la línea de cada símbolo lleva enlace.
+
+## Generador de README
+Está en `generators/readme`. No importa `fflate`. Los requisitos y los límites conocidos están en `docs/specs/fase-2/2.2-generador-de-readme.md`. La web todavía no lo enseña (planeado en la 2.3 y la 2.4).
+
+| Archivo | Qué hace |
+|---|---|
+| `build.ts` | `buildReadme` y `renderReadme`: las plantillas, el orden y qué entra. |
+| `draft.ts` | Una sección mientras se escribe: bloques, datos con origen, pendientes y tope de 50 por lista. |
+| `folders.ts` | Agrupa por carpeta lo que se ejecuta en ella. |
+| `intro.ts` | Título y descripción, licencia y las secciones que se escriben a mano (`demo` y `decisions`). |
+| `technology.ts` | `stack` y `requirements`. |
+| `commands.ts` | `install`, `usage` y `tests`, y el gestor de Node de cada carpeta. |
+| `project-shape.ts` | `environment`, `docker`, `endpoints` y `structure`. |
+| `merge.ts` | `mergeReadme` y `renderMerge`. |
+| `scan.ts` | Títulos del README existente y si queda algo sin cerrar. |
+| `titles.ts` | Lista cerrada de títulos conocidos, en español e inglés. |
+| `texts.ts`, `types.ts` | Textos en español y tipos. |
+
+### Plantillas y secciones
+`buildReadme(model, template)` devuelve siempre las trece secciones: primero las de la plantilla, en su orden, y después el resto. `included` dice cuáles entran.
+
+| Plantilla | Secciones, en orden |
+|---|---|
+| `essential` | `intro`, `requirements`, `install`, `environment`, `usage`, `license` |
+| `complete` | `intro`, `stack`, `requirements`, `install`, `environment`, `usage`, `docker`, `tests`, `endpoints`, `structure`, `license` |
+| `portfolio` | `intro`, `demo`, `stack`, `decisions`, `requirements`, `install`, `usage`, `tests`, `structure`, `license` |
+
+- Una sección de la plantilla entra si tiene datos. `intro`, `demo`, `decisions`, `install`, `usage` y `license` entran también sin ellos.
+- `state` es `ready`, `pending` (falta algo) o `empty` (ningún dato).
+- `data` lleva cada dato del proyecto que se ve, con sus orígenes. La excepción es el título sin nombre conocido: usa el nombre con el que se abrió el proyecto.
+- `renderReadme` une los bloques que se le den, con una línea en blanco entre ellos y `\n` al final.
+
+### Pendientes y conflictos
+- Lo que falta sale como `> **Pendiente:** …` y también en `pending`.
+- Un conflicto de nombre, descripción o licencia enseña todos los valores, cada uno con su archivo, y pide elegir. En las listas, cada valor lleva su archivo.
+- `endpoints` deja fuera los de carpetas de datos de prueba y los de carpetas de ejemplo u ocultas de la raíz (`model/conventions.ts`).
+
+### Unir con un README existente
+`mergeReadme(existing, sections)` devuelve entradas en orden. Cada una lleva un trozo existente, una sección generada o las dos, y su elección por defecto. `renderMerge(entries, choices?)` escribe el resultado.
+
+- El README se corta por los títulos de sección (`##`, o `#` si hay varios) y superiores. Los trozos, seguidos, son el original exacto.
+- Cada trozo se empareja con una sección por su título (`titles.ts`). Si el tema ya se trata en otro trozo, la generada no se añade y `coveredBy` dice dónde.
+- Por defecto se añaden solo las secciones con algún dato que faltan. La licencia va al final.
+- Lo escrito no cambia porque cada trozo es un recorte del original y se copia tal cual. Los saltos y separadores forman parte de lo añadido. Solo la elección `generated` sustituye un trozo.
+- Lo añadido no cae dentro de una valla, un comentario o un `<details>` sin cerrar: va antes de ese trozo.
+
+### `markdown-it`
+`scan.ts` usa solo su lectura de bloques, con las tablas activadas, para encontrar títulos y lo que queda abierto. No pinta HTML. Se crea al unir el primer README, no al importar el motor. Dentro de citas anidadas no sigue leyendo, por tiempo.
 
 ## Modelo
 Los tipos y sus requisitos están en `docs/specs/fase-1/1.1-modelo-y-contratos.md` y en el código de `packages/engine/src/model`.
@@ -108,6 +158,7 @@ Los tipos y sus requisitos están en `docs/specs/fase-1/1.1-modelo-y-contratos.m
 | `input.ts` | La entrada (`ProjectInput`, `BinarySource`) y el inventario previo al análisis. |
 | `output.ts` | `StoredProject` (modelo y texto de los archivos), `SourceStore`, comentarios, grafos, colocación y opciones de exportación. |
 | `ids.ts` | `moduleId` y `symbolId`. |
+| `conventions.ts` | Convenciones comunes del análisis y los generadores: carpetas de ejemplo, de prueba y ocultas, archivos de ejemplo de `.env` y gestores de Node. |
 | `paths.ts` | `isSafePath`: qué ruta es relativa y segura. |
 | `schema.ts` | Esquema de `zod` del proyecto guardado. |
 | `references.ts` | Comprobaciones entre datos que el esquema no ve. |
@@ -805,6 +856,7 @@ El motor no debe importar React, Next ni módulos de Node, ni usar red ni DOM. H
 | `input`, `security`, `generators` | `model` |
 | `analysis` | `model`, `smol-toml`, `yaml` |
 | `generators/export` | `model`, `generators`, `fflate` |
+| `generators/readme` | `model`, `generators`, `markdown-it` |
 | `adapters` | `model`, `parsing` |
 | `linking` | `model` y `adapters/types` |
 | `explain` | `model`, `security`, `zod` |
@@ -825,7 +877,7 @@ En `pnpm-workspace.yaml`:
 - `strictDepBuilds`, `dangerouslyAllowAllBuilds: false` y `allowBuilds` con las cuatro gramáticas en `false`: ningún script de instalación ni compilación. Las gramáticas traen `node-gyp-build` para un enlace nativo que no se usa; solo se leen sus `.wasm`.
 - `autoInstallPeers: false` y `saveExact: true`: versiones exactas, sin peers automáticos.
 
-Dependencias del motor: `web-tree-sitter` 0.27.3, `zod` 4.6.7, `fflate` 0.8.4, `smol-toml` 1.9.1 y `yaml` 2.9.1. Dependencias de desarrollo del motor: `fast-check` 5.0.1, `typescript` 7.1.2, `vitest` 5.1.2, `vite` 8.4.4, `@types/node` 24.19.5 y las gramáticas `tree-sitter-typescript` 0.23.2, `tree-sitter-javascript` 0.25.0, `tree-sitter-python` 0.25.0 y `tree-sitter-c-sharp` 0.25.0. Biome 2.6.11 va en la raíz.
+Dependencias del motor: `web-tree-sitter` 0.27.3, `zod` 4.6.7, `fflate` 0.8.4, `smol-toml` 1.9.1, `yaml` 2.9.1 y `markdown-it` 15.2.0. Dependencias de desarrollo del motor: `fast-check` 5.0.1, `typescript` 7.1.2, `vitest` 5.1.2, `vite` 8.4.4, `@types/node` 24.19.5 y las gramáticas `tree-sitter-typescript` 0.23.2, `tree-sitter-javascript` 0.25.0, `tree-sitter-python` 0.25.0 y `tree-sitter-c-sharp` 0.25.0. Biome 2.6.11 va en la raíz.
 
 La web añade, para pruebas, `@testing-library/dom` 10.4.2, `@testing-library/react` 16.3.3, `@testing-library/user-event` 14.6.15, `happy-dom` 21.0.4 y `fast-check` 5.0.1. También `@axe-core/playwright` 4.14.1, `@playwright/test` y `playwright-core` 1.66.1, `@types/react` 19.3.4 y `@types/react-dom` 19.3.0. `@types/react`, `@types/react-dom` y `playwright-core` están fuera del `PLAN.md` 3.1 original, anotados después y pendientes del visto bueno de Unai.
 

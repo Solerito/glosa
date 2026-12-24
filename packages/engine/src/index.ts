@@ -9,6 +9,16 @@ export {
 } from "./analyze";
 export { type ExportResult, exportProject } from "./generators/export/export";
 export { createSectionRenderer, type MarkdownSection } from "./generators/export/section";
+export { buildReadme, renderReadme } from "./generators/readme/build";
+export { mergeReadme, renderMerge } from "./generators/readme/merge";
+export type {
+  ReadmeChoice,
+  ReadmeDocument,
+  ReadmeMergeEntry,
+  ReadmeSection,
+  ReadmeSectionId,
+  ReadmeTemplate,
+} from "./generators/readme/types";
 export {
   buildReference,
   type Reference,

@@ -1,10 +1,9 @@
 // `.env.example`: solo los nombres. Un valor puede ocupar varias líneas que parecen nombres, así que
 // ante la duda se pierde un nombre antes que enseñar un trozo de un valor.
+import { ENV_EXAMPLE_FILES } from "../../model/conventions";
 import { BEGIN, type Block, isOpen, newBlock, scanLine } from "./env-blocks";
 import type { Claims, ManifestReader } from "./reader";
 import { type Line, linesOf, spansOf } from "./text";
-
-const FILES = [".env.example", ".env.sample", ".env.template"];
 
 const ASSIGNMENT = /^[ \t]*(?:export[ \t]+)?([A-Za-z_][A-Za-z0-9_]*)[ \t]*=/;
 /** Comentada, solo como `# PORT=3000`: lo demás es prosa. */
@@ -152,8 +151,8 @@ function read(text: string): Claims {
 }
 
 export const envExample: ManifestReader = {
-  names: FILES,
-  matches: (name) => FILES.includes(name),
+  names: ENV_EXAMPLE_FILES,
+  matches: (name) => ENV_EXAMPLE_FILES.includes(name),
   gives: ["environment"],
   read: ({ text }) => read(text),
 };
