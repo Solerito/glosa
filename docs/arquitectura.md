@@ -39,7 +39,7 @@ Carpetas y archivos:
 - Dependencias: `web-tree-sitter` 0.27.3, `zod` 4.6.7 y `fflate` 0.8.4 (solo en `generators/export`).
 
 ## `analyzeProject`
-`analyze.ts` lleva una entrada ya abierta (`openInput`) hasta un `StoredProject`. Los requisitos están en `docs/specs/1.6-referencia-y-markdown.md`. La web lo llama desde su worker.
+`analyze.ts` lleva una entrada ya abierta (`openInput`) hasta un `StoredProject`. Los requisitos están en `docs/specs/fase-1/1.6-referencia-y-markdown.md`. La web lo llama desde su worker.
 
 El analizador, `hash` (SHA-256), el reloj, la señal y `onProgress` llegan de fuera. Plazos por defecto: 2 s por archivo, 120 s en total y 60 s para cargar una gramática.
 
@@ -100,7 +100,7 @@ El progreso tiene las fases `read`, `load`, `parse`, `link` y `generate`. `read`
 - Con origen GitHub, la línea de cada símbolo lleva enlace.
 
 ## Modelo
-Los tipos y sus requisitos están en `docs/specs/1.1-modelo-y-contratos.md` y en el código de `packages/engine/src/model`.
+Los tipos y sus requisitos están en `docs/specs/fase-1/1.1-modelo-y-contratos.md` y en el código de `packages/engine/src/model`.
 
 | Archivo | Qué hay |
 |---|---|
@@ -150,7 +150,7 @@ La CSP del worker no permite `eval`, y `zod` lo prueba para compilar sus esquema
   - `ProjectIndex.has` dice si un archivo está en el proyecto, e `isAnalyzed`, si además se analiza. Con eso se prefiere la fuente a lo compilado.
 
 ## Adaptadores
-Sacan de un árbol lo que declara y usa un archivo, y dicen a qué apunta cada import. Los requisitos están en `docs/specs/1.3-adaptador-typescript-simbolos.md` y `docs/specs/1.4-enlazador-y-relaciones.md`.
+Sacan de un árbol lo que declara y usa un archivo, y dicen a qué apunta cada import. Los requisitos están en `docs/specs/fase-1/1.3-adaptador-typescript-simbolos.md` y `docs/specs/fase-1/1.4-enlazador-y-relaciones.md`.
 
 ### Registro
 - `registry.ts` define `SymbolAdapter`: `LanguageAdapter` sin `renderDoc` (planeado en la 4.4). Tiene `id`, `label`, `extensions`, `grammarFor`, `extract` y `resolveImport`.
@@ -254,7 +254,7 @@ Es el texto que se resumirá para caducar las explicaciones.
 - Los `export` atrapados dentro de una sentencia con errores se tratan como de primer nivel.
 
 ## Enlazador
-Está en `packages/engine/src/linking`. Une lo que cada archivo ha dado por separado. No conoce ningún lenguaje: a qué apunta un import se lo pregunta al adaptador. Los requisitos son R17 a R29 de `docs/specs/1.4-enlazador-y-relaciones.md`.
+Está en `packages/engine/src/linking`. Une lo que cada archivo ha dado por separado. No conoce ningún lenguaje: a qué apunta un import se lo pregunta al adaptador. Los requisitos son R17 a R29 de `docs/specs/fase-1/1.4-enlazador-y-relaciones.md`.
 
 | Archivo | Qué hace |
 |---|---|
@@ -298,7 +298,7 @@ Las relaciones con el mismo tipo, origen y destinos se juntan y queda la más se
 El aviso `link-steps` sale también si `resolveImport` responde `exhausted`.
 
 ## Endpoints
-Rutas HTTP de Express, Fastify, NestJS y Next. Los requisitos y los límites conocidos están en `docs/specs/1.5-endpoints-cobertura-y-secretos.md`.
+Rutas HTTP de Express, Fastify, NestJS y Next. Los requisitos y los límites conocidos están en `docs/specs/fase-1/1.5-endpoints-cobertura-y-secretos.md`.
 
 Primero, cada archivo, en `adapters/typescript/endpoints`:
 
@@ -336,7 +336,7 @@ Topes principales: 1.000 endpoints y 1.000 montajes por archivo, 50.000 combinac
 No tapa todo: ver los límites conocidos de la especificación.
 
 ## Entrada e inventario
-Está en `packages/engine/src/input`. Los requisitos, los motivos para saltar un archivo y las listas de carpetas están en `docs/specs/1.2-entrada-e-inventario.md`.
+Está en `packages/engine/src/input`. Los requisitos, los motivos para saltar un archivo y las listas de carpetas están en `docs/specs/fase-1/1.2-entrada-e-inventario.md`.
 
 | Archivo | Qué hace |
 |---|---|
@@ -503,7 +503,7 @@ Playwright (`playwright.config.ts`) tiene tres proyectos: `chromium`, `webkit` y
 - Comprobada en Vercel (1.12).
 
 ## Interfaz
-Los requisitos están en `docs/specs/1.7-sistema-visual.md`.
+Los requisitos están en `docs/specs/fase-1/1.7-sistema-visual.md`.
 
 ### Color y letra
 - Los únicos colores son los tokens de `globals.css`: `paper`, `leaf`, `ink`, `faded`, `verdigris`, `minium` y `tint`. El `@theme` borra los de Tailwind.
@@ -535,7 +535,7 @@ Los requisitos están en `docs/specs/1.7-sistema-visual.md`.
 - Desde 300 líneas, el código se pinta por tramos de 100 al acercarse a la pantalla. El tramo de una línea señalada o con nota se pinta siempre. Lo no pintado no lo encuentra el buscador del navegador.
 
 ## Pantallas
-Los requisitos están en `docs/specs/1.8-subir-revisar-y-analizar.md`.
+Los requisitos están en `docs/specs/fase-1/1.8-subir-revisar-y-analizar.md`.
 
 | Dónde | Qué hay |
 |---|---|
@@ -567,7 +567,7 @@ Los requisitos están en `docs/specs/1.8-subir-revisar-y-analizar.md`.
 - La posición de cada entrada del historial la guarda y la devuelve la aplicación.
 
 ## Referencia y ficha
-Los requisitos están en `docs/specs/1.10-referencia-y-ficha.md`.
+Los requisitos están en `docs/specs/fase-1/1.10-referencia-y-ficha.md`.
 
 ### De dónde salen los datos
 - `project/reference.ts` llama una vez por proyecto a `buildReference(model)`, en el hilo principal, y monta los índices (archivos, carpetas, símbolos, nombres, relaciones y endpoints). El motor se importa entonces.
@@ -592,7 +592,7 @@ Los requisitos están en `docs/specs/1.10-referencia-y-ficha.md`.
 - `project/highlight.ts` pide los tonos cuando el bloque se acerca a la pantalla y los guarda mientras dura el proyecto. Hasta que llegan, o si fallan, el código va sin tonos.
 
 ## Guardado
-Los requisitos de esta sección y las dos siguientes están en `docs/specs/1.11-buscador-cobertura-y-guardado.md`.
+Los requisitos de esta sección y las dos siguientes están en `docs/specs/fase-1/1.11-buscador-cobertura-y-guardado.md`.
 
 - `storage/projects.ts` es el único que toca IndexedDB. Base `glosa`, versión 1 (`DB_VERSION`). Cada versión añade lo suyo en `upgrade`.
 - Dos almacenes: `projects` (ficha: nombre, origen, fecha y tamaño) y `contents` (el `StoredProject`). Se escriben y se borran en la misma transacción. La lista solo lee las fichas.
@@ -617,7 +617,7 @@ Los requisitos de esta sección y las dos siguientes están en `docs/specs/1.11-
 - El porcentaje redondea hacia abajo, y nunca da 0 si hay algo documentado. Sin nada que contar, no hay porcentaje.
 
 ## Exportar y copiar
-Los requisitos de esta sección y las dos siguientes están en `docs/specs/1.12-exportar-privacidad-y-despliegue.md`.
+Los requisitos de esta sección y las dos siguientes están en `docs/specs/fase-1/1.12-exportar-privacidad-y-despliegue.md`.
 
 - La pantalla pide la exportación a `project/store.ts` y este al supervisor. El mensaje `export` lleva el modelo, sin las fuentes. El worker llama a `exportProject`, manda el avance y entrega los bytes sin copiarlos.
 - Solo hay una a la vez. Sigue si se cambia de vista. La cortan «Cancelar», otro proyecto u otro trabajo. Cancelar con el worker ya ocupado lo termina y crea otro.
@@ -638,7 +638,7 @@ Con un proyecto abierto, referencia, buscador, cobertura y exportar siguen funci
 Límite: sin red y con el worker recreado, el código sale sin colores en WebKit.
 
 ## Repositorios de GitHub
-Los requisitos están en `docs/specs/1.9-repositorios-de-github.md`. El navegador pide el zip a `POST /api/repo` y lo abre como cualquier otro, con origen `github` (`ref` es `HEAD` si no se elige rama).
+Los requisitos están en `docs/specs/fase-1/1.9-repositorios-de-github.md`. El navegador pide el zip a `POST /api/repo` y lo abre como cualquier otro, con origen `github` (`ref` es `HEAD` si no se elige rama).
 
 ### Campo de la portada
 - Dos campos: la dirección y, opcional, la rama, etiqueta o commit. `input/github.ts` (puro, lo comparten formulario y ruta) interpreta la dirección y rellena la rama. Lo que no es un repositorio se dice sin pedir nada.
