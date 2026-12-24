@@ -314,7 +314,9 @@ describe("R8: falta, sobra o no es del tipo esperado", () => {
   });
 
   it.each(UNSAFE)("no admite %j en ningún campo de ruta suelto", (path) => {
-    expect(broken((p) => (p.model.facts.structure.value[0].path = path))).toStrictEqual(INVALID);
+    expect(broken((p) => (p.model.facts.structure.items[0].value.path = path))).toStrictEqual(
+      INVALID,
+    );
     expect(broken((p) => (p.model.facts.packageManager.lookedIn[0] = path))).toStrictEqual(INVALID);
   });
 });
@@ -345,6 +347,7 @@ describe("R9: referencias", () => {
     ["facts.found", (p) => (p.model.facts.name.sources[0].path = NOPE_PATH)],
     ["facts.conflict", (p) => (p.model.facts.description.options[1].source.path = NOPE_PATH)],
     ["existingReadme", (p) => (p.model.facts.existingReadme.value = NOPE_PATH)],
+    ["facts.items", (p) => (p.model.facts.scripts.items[0].sources[0].path = NOPE_PATH)],
     [
       "existingReadme en conflicto",
       (p) =>
@@ -461,49 +464,69 @@ describe("R15: módulos y símbolos son coherentes", () => {
 });
 
 describe("R16: ningún dato sin origen", () => {
-  const FACTS = Object.keys(sampleProject().model.facts);
   const VALUES = sampleProject().model.facts;
+  const SINGLE = ["name", "description", "license", "existingReadme"] as const;
+  const LISTS = Object.keys(VALUES).filter((key) => !(SINGLE as readonly string[]).includes(key));
 
   /** El valor de cada dato, para escribirlo en el estado que se prueba. */
-  function sampleValue(key: string) {
-    const fact = VALUES[key as keyof typeof VALUES];
+  function sampleValue(key: (typeof SINGLE)[number]) {
+    const fact = VALUES[key];
     if (fact.status === "found") return fact.value;
     if (fact.status === "conflict") return fact.options[0]?.value;
-    return key === "packageManager" || key === "license" ? "x" : undefined;
+    return "x";
   }
-  const source = () => sampleProject().model.facts.name;
   const at = () => {
-    const name = source();
+    const name = sampleProject().model.facts.name;
     if (name.status !== "found") throw new Error("muestra cambiada");
     return name.sources[0];
   };
-  const found = (key: string, sources: number) =>
-    broken(
-      (p) =>
-        (p.model.facts[key] = {
-          status: "found",
-          value: sampleValue(key),
-          sources: Array.from({ length: sources }, at),
-        }),
-    );
-  const conflict = (key: string, options: number) =>
-    broken(
-      (p) =>
-        (p.model.facts[key] = {
-          status: "conflict",
-          options: Array.from({ length: options }, () => ({
-            value: sampleValue(key),
-            source: at(),
-          })),
-        }),
-    );
+  const sources = (count: number) => Array.from({ length: count }, at);
+  const set = (key: string, fact: unknown) => broken((p) => (p.model.facts[key] = fact));
 
-  it.each(FACTS)("%s: found necesita un origen y conflict, dos opciones", (key) => {
-    expect(found(key, 1).ok).toBe(true);
-    expect(found(key, 0)).toStrictEqual(INVALID);
-    expect(conflict(key, 2).ok).toBe(true);
-    expect(conflict(key, 1)).toStrictEqual(INVALID);
-    expect(conflict(key, 0)).toStrictEqual(INVALID);
+  it("los datos sueltos y las listas son todos los del modelo", () => {
+    expect(SINGLE.length + LISTS.length).toBe(Object.keys(VALUES).length);
+    expect(LISTS).toHaveLength(9);
+  });
+
+  it.each(SINGLE)("%s: found necesita un origen y conflict, dos opciones", (key) => {
+    const found = (count: number) =>
+      set(key, { status: "found", value: sampleValue(key), sources: sources(count) });
+    const conflict = (count: number) =>
+      set(key, {
+        status: "conflict",
+        options: Array.from({ length: count }, () => ({ value: sampleValue(key), source: at() })),
+      });
+    expect(found(1).ok).toBe(true);
+    expect(found(0)).toStrictEqual(INVALID);
+    expect(conflict(2).ok).toBe(true);
+    expect(conflict(1)).toStrictEqual(INVALID);
+    expect(conflict(0)).toStrictEqual(INVALID);
+  });
+
+  it.each(LISTS)("%s: found necesita un elemento y cada elemento, un origen", (key) => {
+    const fact = VALUES[key as keyof typeof VALUES];
+    // Solo `packageManager` viene sin elementos en la muestra.
+    const sample =
+      fact.status === "found" && "items" in fact
+        ? fact.items[0]?.value
+        : { name: "pnpm", version: null };
+    const item = (count: number) => ({ value: sample, sources: sources(count), conflict: false });
+    const found = (...items: number[]) =>
+      set(key, {
+        status: "found",
+        items: items.map(item),
+      });
+    expect(found(1).ok).toBe(true);
+    expect(found(1, 2).ok).toBe(true);
+    expect(found()).toStrictEqual(INVALID);
+    expect(found(0)).toStrictEqual(INVALID);
+    expect(found(1, 0)).toStrictEqual(INVALID);
+    // En una lista el conflicto va en cada elemento, no en el dato entero.
+    expect(set(key, { status: "conflict", options: [] })).toStrictEqual(INVALID);
+    const flagless = { value: sample, sources: sources(1) };
+    expect(set(key, { status: "found", items: [flagless] })).toStrictEqual(INVALID);
+    const shared = { status: "found", value: [sample], sources: sources(1) };
+    expect(set(key, shared)).toStrictEqual(INVALID);
   });
 });
 
@@ -514,5 +537,20 @@ describe("unsafe-path", () => {
       { severity: "warning", code: "unsafe-path", params: { path: "../../x" }, at: null },
     ];
     expect(readStoredProject(project)).toStrictEqual({ ok: true, project });
+  });
+});
+
+describe("R1 de la 2.1: lo guardado antes", () => {
+  it("se abre con sus hechos como missing, con la misma versión del modelo", () => {
+    const project = sampleProject();
+    const missing = { status: "missing" as const, lookedIn: [] };
+    project.model.facts = Object.fromEntries(
+      Object.keys(project.model.facts).map((key) => [key, missing]),
+    ) as unknown as StoredProject["model"]["facts"];
+    expect(MODEL_VERSION).toBe(1);
+    expect(readStoredProject(JSON.parse(JSON.stringify(project)))).toStrictEqual({
+      ok: true,
+      project,
+    });
   });
 });

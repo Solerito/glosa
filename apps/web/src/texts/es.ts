@@ -495,6 +495,7 @@ export const es = {
       "No se ha podido cargar el analizador de su lenguaje. Comprueba la conexión y analiza otra vez.",
     "read-error": "No se han podido leer.",
     "unsafe-path": "Hay rutas rechazadas por seguridad: no se leen.",
+    "manifest-invalid": "No se han podido interpretar: faltan sus datos del proyecto.",
   } satisfies Record<Diagnostic["code"], string>,
   /** Los valores de `params.limit`. Una prueba busca en el motor que no falte ninguno. */
   limits: {
@@ -509,6 +510,7 @@ export const es = {
     "unresolved-imports": "Hay más importaciones sin localizar de las que se apuntan.",
     "link-steps": "El proyecto es demasiado enrevesado para seguir todas sus relaciones.",
     "call-targets": "Alguna llamada puede ir a demasiados sitios: no se listan todos.",
+    manifests: "Demasiados manifiestos o demasiado grandes: faltan datos del proyecto.",
   } as Record<string, string>,
   errors: {
     "input-unreadable":

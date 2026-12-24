@@ -2,7 +2,7 @@
 
 El detalle de cada tarea (archivos, dependencias, criterios y verificación) está en la sección 10 de `PLAN.md`.
 
-**Siguiente: 2.1.** Primero su especificación, aprobada por Unai.
+**Siguiente: 2.2.** Primero su especificación, aprobada por Unai.
 
 Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `implementador-web`.
 
@@ -31,7 +31,7 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
 
 ## Fase 2: README y diagramas
 
-- **2.1** Hechos del proyecto (M). Depende de: 1.6. Estado: `pendiente`
+- **2.1** Hechos del proyecto (M). Depende de: 1.6. Estado: `hecha`
 - **2.2** Generador de README (M). Depende de: 2.1. Estado: `pendiente`
 - **2.3** Editor de README (W). Depende de: 2.2. Estado: `pendiente`
 - **2.4** Diferencias con el README existente (W). Depende de: 2.3. Estado: `pendiente`
@@ -162,7 +162,7 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
 
 ### 1.1 Modelo y contratos (2026-12-23)
 - Rama: `tarea/1.1-modelo-y-contratos`.
-- Especificación: `docs/specs/1.1-modelo-y-contratos.md`, aprobada por Unai, con cambios aprobados tras la prueba y la revisión.
+- Especificación: `docs/specs/fase-1/1.1-modelo-y-contratos.md`, aprobada por Unai, con cambios aprobados tras la prueba y la revisión.
 - Hecho: tipos del modelo, identificadores y `readStoredProject` en `packages/engine/src/model`; `protocol.ts`; `adapters/types.ts`; prueba de capas del motor. Añadidas `zod` 4.6.7 y `fast-check` 5.0.1 (solo pruebas). Detalle en `docs/arquitectura.md`.
 - Comprobado: 450 pruebas en el motor (antes 169) y 61 en web. Validar 1.000 archivos, 20.026 símbolos y 46 MB tarda unos 0,3 s en Node en el portátil. `pnpm verify` en verde en Windows, con 142 E2E pasados y 11 saltados. CI de GitHub: pendiente.
 - Revisión: sin hallazgos graves. Una ronda de correcciones.
@@ -174,13 +174,13 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
   - Resuelto en la 1.8: la web adopta `packages/engine/src/protocol.ts`.
   - Resuelto en la 1.8: `analyze` no lleva presupuesto de tiempo; cada intento tiene sus 120 s (decisión 3 de la especificación, por revisar).
   - Resuelto en la 1.8 para los mensajes, probados en navegador. Resuelto en la 1.11: el worker valida con `readStoredProject` lo guardado al abrirlo.
-  - 2.1: todo dato encontrado cita al menos un origen, también `structure`. La raíz del proyecto no se puede escribir como `""` ni `"."`.
+  - Resuelto en la 2.1: todo dato encontrado cita al menos un origen, también `structure`. La raíz del proyecto no se puede escribir como `""` ni `"."`.
   - 2.6: hará falta un código de diagnóstico para SQL que no se entiende.
   - 4.1: `z.config({ jitless: true })` solo sirve si se ejecuta antes de crear esquemas. Al añadir los de `explain/` conviene un módulo común que configure `zod`.
 
 ### 1.2 Entrada e inventario (2026-12-23)
 - Rama: `tarea/1.2-entrada-e-inventario`.
-- Especificación: `docs/specs/1.2-entrada-e-inventario.md`, aprobada por Unai. Los cambios posteriores a la aprobación están pendientes de su visto bueno en el pull request.
+- Especificación: `docs/specs/fase-1/1.2-entrada-e-inventario.md`, aprobada por Unai. Los cambios posteriores a la aprobación están pendientes de su visto bueno en el pull request.
 - Hecho: `openInput` y `omittedFolderReason` en `packages/engine/src/input`, con lector de zip y de `.gitignore` propios; zips en `fixtures/github`, `fixtures/malicious` y `fixtures/windows`. Sin dependencias nuevas. Detalle en `docs/arquitectura.md`.
 - Comprobado: 693 pruebas en el motor (antes 450) y 61 en web. En Node, en el portátil: 20.000 entradas en 0,6 s sin reglas y de 1,2 a 1,4 s con 331 reglas; con 1.000 archivos y 8 MB, abrir 25 ms y leer 0,5 s. Los zips de `fixtures/` se abrieron y leyeron a mano en Chromium y WebKit. `pnpm verify` en verde en Windows, con 142 E2E pasados y 11 saltados. CI de GitHub: pendiente.
 - Hallazgos corregidos, en una ronda:
@@ -199,12 +199,12 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
   - Resuelto en la 1.8: el motor sigue leyendo de una en una; la web adelanta las lecturas de carpetas.
   - Resuelto en la 1.8: un `arrayBuffer()` que no termina bloquea las lecturas siguientes; lo cubre el vigilante.
   - 1.9: el repositorio `Solerito/glosa` está en privado y GitHub responde 404 a su zip sin cuenta.
-  - 2.1: `read()` no entrega los `.env`, así que leer solo los nombres de las variables pide un método aparte.
+  - Resuelto en la 2.1: `read()` no entrega los `.env`. Se decidió no leerlos: los nombres salen de `.env.example`, `.env.sample`, `.env.template` y Compose.
   - Sin comprobar: zips del Finder de macOS y el pico de memoria.
 
 ### 1.3 Adaptador TypeScript: símbolos (2026-12-23)
 - Rama: `tarea/1.3-adaptador-typescript-simbolos`.
-- Especificación: `docs/specs/1.3-adaptador-typescript-simbolos.md`, aprobada por Unai. R16 y R23 cambiaron tras la revisión, también aprobados. También las precisiones que se añadieron en el pull request.
+- Especificación: `docs/specs/fase-1/1.3-adaptador-typescript-simbolos.md`, aprobada por Unai. R16 y R23 cambiaron tras la revisión, también aprobados. También las precisiones que se añadieron en el pull request.
 - Hecho: `languageAdapters` (TypeScript y JavaScript) en `packages/engine/src/adapters`, `createSymbolIds`, `fixtures/broken`, `expected.json` en `ts-basic` y `js-basic` y `scripts/expected-fixtures.mjs`. Detalle en `docs/arquitectura.md`.
 - Comprobado, en local y en Windows: 1135 pruebas en el motor (antes 693) y 61 en web; 142 E2E pasados y 11 saltados. CI de GitHub en verde en el pull request 9. En Node, en el portátil: 1.000 archivos y 10,1 MB, 6,7 s de análisis y 2,6 s de extracción.
 - Hallazgos corregidos, en una ronda y tres retoques de la sesión principal:
@@ -230,7 +230,7 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
 
 ### 1.4 Enlazador y relaciones (2026-12-23)
 - Rama: `tarea/1.4-enlazador-y-relaciones`.
-- Especificación: `docs/specs/1.4-enlazador-y-relaciones.md`. No se paró a aprobarla porque Unai pidió hacer la tarea directamente; la revisa en el pull request.
+- Especificación: `docs/specs/fase-1/1.4-enlazador-y-relaciones.md`. No se paró a aprobarla porque Unai pidió hacer la tarea directamente; la revisa en el pull request.
 - Hecho: `linkProject` en `packages/engine/src/linking`; en el adaptador, imports, llamadas, herencia, complejidad, errores y `resolveImport`; `fixtures/projects/ts-workspace`. Detalle en `docs/arquitectura.md`.
 - Comprobado: 1.625 pruebas en el motor (antes 1.135) y 61 en web. Con StepScope, Navaja, finance-web y este repositorio no sale ningún import no encontrado que sea falso; los únicos tres son de `fixtures/`, a propósito. En Node, en el portátil, con 1.000 archivos y 8,6 MB: 9,8 s de análisis y extracción, de los que 4,9 s son extraer, y 0,3 s enlazar. La extracción de la 1.3 (2,6 s) se midió con otro corpus: no se comparan. `pnpm verify` en verde en Windows, con 142 E2E pasados y 11 saltados. CI de GitHub: pendiente.
 - Hallazgos corregidos, en dos rondas:
@@ -260,7 +260,7 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
 
 ### 1.7 Sistema visual (2026-12-24)
 - Rama: `tarea/1.7-sistema-visual`.
-- Especificación: `docs/specs/1.7-sistema-visual.md`, aprobada por Unai el 2026-12-23. R9 se aclaró el 2026-12-24, con su visto bueno.
+- Especificación: `docs/specs/fase-1/1.7-sistema-visual.md`, aprobada por Unai el 2026-12-23. R9 se aclaró el 2026-12-24, con su visto bueno.
 - Hecho: tokens y tema en `globals.css`, fuentes propias en `apps/web/src/fonts`, piezas en `apps/web/src/components` (con el código anotado), favicon, página de error general y la página provisional `/muestras`. La portada, el 404 y `/laboratorio` usan las piezas. Detalle en `docs/arquitectura.md`.
 - Comprobado: 142 pruebas en web (antes 61) y 1.625 en el motor; E2E 283 pasados y 14 saltados. Las dos fuentes pesan 112 kB. `pnpm verify` en verde en Windows. CI de GitHub: pendiente.
 - Capturas: Unai vio `/muestras` y las aprobó el 2026-12-24.
@@ -291,7 +291,7 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
 
 ### 1.5 Endpoints, cobertura y secretos (2026-12-24)
 - Rama: `tarea/1.5-endpoints-cobertura-y-secretos`.
-- Especificación: `docs/specs/1.5-endpoints-cobertura-y-secretos.md`, pendiente de que Unai la revise. Autorizó programar sin aprobarla.
+- Especificación: `docs/specs/fase-1/1.5-endpoints-cobertura-y-secretos.md`, pendiente de que Unai la revise. Autorizó programar sin aprobarla.
 - Hecho: endpoints de Express, Fastify, NestJS y Next (`adapters/typescript/endpoints` y `linking/routes.ts`), `measureCoverage`, `redactSecrets`, `redactSymbol` y `redactDoc`, y `fixtures/projects/ts-api`. Detalle en `docs/arquitectura.md`.
 - Comprobado: 1.965 pruebas en el motor (antes 1.625) y 142 en web. `pnpm verify` en verde en Windows (sus cinco pasos, con Playwright a 2 workers), con 283 E2E pasados y 14 saltados. CI de GitHub en verde en el pull request 12.
 - Medida a mano, sin sobrar ni faltar endpoints: Navaja 0 (su API es FastAPI), StepScope 0 y finance-web 6.
@@ -315,7 +315,7 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
 
 ### 1.6 Referencia y Markdown (2026-12-24)
 - Rama: `tarea/1.6-referencia-y-markdown`.
-- Especificación: `docs/specs/1.6-referencia-y-markdown.md`, pendiente de que Unai la revise. Autorizó programar sin aprobarla.
+- Especificación: `docs/specs/fase-1/1.6-referencia-y-markdown.md`, pendiente de que Unai la revise. Autorizó programar sin aprobarla.
 - Hecho: `analyzeProject`, `buildReference` y `exportProject` (Markdown en un `.zip`), y las claves escondidas antes de analizar. Añadida `fflate` 0.8.4, solo en `generators/export`. Detalle en `docs/arquitectura.md`.
 - Comprobado: 2.055 pruebas en el motor (antes 1.965) y 142 en web. `pnpm verify` en verde en Windows (sus cinco pasos, con Playwright a 2 workers), con 283 E2E pasados y 14 saltados. CI de GitHub en verde en el pull request 13.
 - Medida en Node, en el portátil: con 1.000 archivos generados y 8 MB, 3,5 s analizar y 0,9 s exportar. StepScope, 0,5 s en total. Este repositorio, 0,8 s, con 267 páginas y 5.375 enlaces, ninguno roto.
@@ -330,11 +330,12 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
   - Resuelto en la 1.8: `limit-reached` con `params.limit` `total-time` necesita texto, y `secret-redacted` también.
   - Resuelto en la 1.10: `buildReference` da los datos de la pantalla.
   - Resuelto en la 1.12: `e2e/bundle.spec.ts` comprueba que `fflate` no llega a la portada.
-  - 2.1 y 2.6: rellenar `facts` y `entities`, hoy vacíos.
+  - Resuelto en la 2.1: rellenar `facts`.
+  - 2.6: rellenar `entities`, hoy vacío.
 
 ### 1.8 Subir, revisar y analizar (2026-12-24)
 - Rama: `tarea/1.8-subir-revisar-y-analizar`.
-- Especificación: `docs/specs/1.8-subir-revisar-y-analizar.md`, pendiente de que Unai la revise. Autorizó programar sin aprobarla.
+- Especificación: `docs/specs/fase-1/1.8-subir-revisar-y-analizar.md`, pendiente de que Unai la revise. Autorizó programar sin aprobarla.
 - Hecho: entrada en `/`, revisión, análisis y resumen en `/proyecto`; la web sobre el protocolo del motor, con lectura adelantada; ejemplo (`fixtures/projects/sample` y `scripts/pack-sample.mjs`); capturas en `docs/capturas/1.8/`. Borrados `/laboratorio` y el protocolo propio del worker. Detalle en `docs/arquitectura.md`.
 - Comprobado: 2064 pruebas en el motor y 146 en web. `pnpm verify` en verde en Windows (sus cinco pasos, con Playwright a 2 workers), con 433 E2E pasados y 35 saltados. Dos E2E de WebKit eran intermitentes: uno destapó que el título cogía el foco tarde (corregido) y el otro era de la prueba. CI de GitHub en verde en el pull request 14.
 - Medidas en Chromium, en el portátil, en `docs/pruebas/tree-sitter-en-worker.md`: 1.000 archivos en 5 s (17 s sin adelantar lecturas) y 3,6 s en caliente; JavaScript inicial de `/`, 171 kB.
@@ -354,7 +355,7 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
 
 ### 1.9 Repositorios de GitHub (2026-12-24)
 - Rama: `tarea/1.9-repositorios-de-github`.
-- Especificación: `docs/specs/1.9-repositorios-de-github.md`, pendiente de que Unai la revise. Autorizó programar sin aprobarla.
+- Especificación: `docs/specs/fase-1/1.9-repositorios-de-github.md`, pendiente de que Unai la revise. Autorizó programar sin aprobarla.
 - Hecho: campo de repositorio y rama en la portada, `POST /api/repo` (con `server/outbound.ts` y un límite por IP), `/api/repo` fuera del proxy, E2E sin salida a la red y capturas en `docs/capturas/1.9/`. Detalle en `docs/arquitectura.md`.
 - Comprobado: 340 pruebas en web (antes 146) y 2.064 en el motor. `pnpm verify` en verde en Windows (sus cinco pasos, con Playwright a 2 workers), con 504 E2E pasados y 57 saltados. CI de GitHub en verde en el pull request 15.
 - A mano, con el build local, antes y después de las correcciones: `jonschlinkert/is-odd`, 200 y 7 kB en 0,4 s. Antes de ellas, un repositorio que no existe, 404.
@@ -374,7 +375,7 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
 
 ### 1.10 Referencia y ficha de función (2026-12-24)
 - Rama: `tarea/1.10-referencia-y-ficha`.
-- Especificación: `docs/specs/1.10-referencia-y-ficha.md`, pendiente de que Unai la revise. Autorizó programar sin aprobarla.
+- Especificación: `docs/specs/fase-1/1.10-referencia-y-ficha.md`, pendiente de que Unai la revise. Autorizó programar sin aprobarla.
 - Hecho: referencia y ficha en `/proyecto#vista=referencia`, que se abre al terminar un análisis; resaltado en el motor (`createHighlighter`) y en el worker; código por tramos; capturas en `docs/capturas/1.10/`. Borrados `/muestras` y `e2e/samples.spec.ts`. Detalle en `docs/arquitectura.md`.
 - Comprobado: 2.109 pruebas en el motor (antes 2.064) y 369 en web (antes 340). `pnpm verify` en verde en Windows (sus cinco pasos, con Playwright a 2 workers), con 531 E2E pasados y 72 saltados.
 - CI: falló una vez en el pull request 16, porque la prueba de 600 archivos pasó de los 30 s generales en una máquina más lenta. Se le dio su propio tope (commit e665c83). La nueva CI pasó en verde.
@@ -401,7 +402,7 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
 
 ### 1.11 Buscador, cobertura y guardado (2026-12-24)
 - Rama: `tarea/1.11-buscador-cobertura-y-guardado`.
-- Especificación: `docs/specs/1.11-buscador-cobertura-y-guardado.md`, pendiente de que Unai la revise. Autorizó programar sin aprobarla. Sus cambios, al final, también.
+- Especificación: `docs/specs/fase-1/1.11-buscador-cobertura-y-guardado.md`, pendiente de que Unai la revise. Autorizó programar sin aprobarla. Sus cambios, al final, también.
 - Hecho: buscador, vista `#vista=cobertura` y guardado en IndexedDB con la lista en la portada; capturas en `docs/capturas/1.11/`. Añadida `idb` 8.0.4, solo en la web. Detalle en `docs/arquitectura.md`.
 - Comprobado: los cinco pasos de `pnpm verify` en verde en Windows: 2.109 pruebas del motor, 415 de la web y 583 E2E (86 saltados).
 - CI: falló en el pull request 17. Los E2E no cabían en 15 minutos (ahora, 25) y una pulsación del buscador llegó a 105 ms. Se cambió `minisearch` por un índice propio. La nueva CI está pendiente.
@@ -424,7 +425,7 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
 
 ### 1.12 Exportar, privacidad y primer despliegue (2026-12-24)
 - Rama: `tarea/1.12-exportar-y-privacidad`.
-- Especificación: `docs/specs/1.12-exportar-privacidad-y-despliegue.md`, aprobada por Unai el 2026-12-24.
+- Especificación: `docs/specs/fase-1/1.12-exportar-privacidad-y-despliegue.md`, aprobada por Unai el 2026-12-24.
 - Hecho: exportar en `#vista=exportar`, copiar en Markdown un módulo o una ficha, `/privacidad` con «Borrar todo», uso sin red con un proyecto abierto, tope de JavaScript inicial en CI, `check:headers`, `apps/web/vercel.json`, `docs/despliegue.md` y capturas en `docs/capturas/1.12/`. Detalle en `docs/arquitectura.md`.
 - Comprobado: los cinco pasos de `pnpm verify` en verde en Windows (Playwright a 2 workers): 2.160 pruebas del motor, 454 de la web y 712 E2E (146 saltados). CI de GitHub: falló en el pull request 18, solo en una prueba, porque el WebKit de Linux guarda el zip con `_` en lugar de espacios; la prueba lo admite ahora. En el 19 falló otra, de accesibilidad en `/privacidad`, y destapó un fallo real: al salir de la referencia quedaba un `<title>` suelto y la pestaña decía «Proyecto · Glosa» en la portada y a veces en Privacidad. Corregido en `use-page-title.ts`, con su E2E. Los E2E de la CI van ahora en tres trabajos a la vez. Tras las correcciones no hubo segunda pasada de `probador` ni de `guardian`.
 - Hallazgos corregidos, en una ronda, ninguno grave:
@@ -446,3 +447,25 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
   - Resuelto, R16: desplegada en <https://glosa-liard.vercel.app>, con la regla del cortafuegos.
   - Resuelto, R17: comprobada; detalle en `docs/despliegue.md`. Falló una cosa, ya corregida: un repositorio de más de 40 MB decía «el zip está dañado», porque Vercel cierra como completa la descarga cortada.
   - Proteger `main`: opcional, de Unai.
+
+### 2.1 Hechos del proyecto (2026-12-24)
+- Rama: `tarea/2.1-hechos-del-proyecto`.
+- Especificación: `docs/specs/fase-2/2.1-hechos-del-proyecto.md`, aprobada por Unai el 2026-12-24, con tres cambios aprobados después. Los topes añadidos están pendientes de su visto bueno en el pull request.
+- Hecho: los hechos (`packages/engine/src/analysis/facts`), el cambio de `ProjectFacts` (sin cambiar `MODEL_VERSION`), `smol-toml` 1.9.1 y `yaml` 2.9.1, `fixtures/projects/facts` y dos textos en la web. Además, a petición de Unai, las especificaciones van en una carpeta por fase. Detalle en `docs/arquitectura.md`.
+- Comprobado: `pnpm check`, `typecheck`, `test` (2599 pruebas en el motor y 456 en la web), `build` y `e2e` (718 pasan y 146 se saltan) en Windows, con Playwright a 2 workers. La CI, en el pull request.
+- Medidas en el portátil: un proyecto normal, 9 ms en frío; el peor manifiesto suelto, unos 150 ms.
+- A mano: Navaja, market-scout, StepScope, finance-web y este repositorio; Project-PSWDDS, llamando a `extractFacts`.
+- Hallazgos corregidos, en una ronda y un retoque de la sesión principal:
+  - Grave: trozos de un valor de `.env.example` salían como nombres de variable.
+  - Grave: se atribuía una licencia por una mención.
+  - Grave: un `pyproject.toml` hostil de 100 KB colgaba el análisis más de un minuto.
+  - Medio: un comentario con `-----BEGIN` escondía las variables siguientes.
+  - Medio: la versión de un paquete secundario salía como la del framework.
+  - Medio: `curl -su usuario:clave` y `--secret-key` salían sin tapar en los scripts.
+- Límites conocidos: los del final de la especificación.
+- Pendiente:
+  - Sin aprobar: un tope total para muchos manifiestos hostiles a la vez (propuesta de `guardian`; cambia R22).
+  - 2.2: el ejemplo del taller no tiene gestor de paquetes, así que su instalación quedará pendiente.
+  - 2.2: `install` se ejecuta en la carpeta de su origen.
+  - 3.1 y 3.3: con los adaptadores de Python y C#, comprobar los hechos de un proyecto solo de esos lenguajes.
+  - Sin tarea: las variables que solo están en el código.

@@ -90,7 +90,8 @@ const LAYERS = new Map<string, Layer>([
   ["model", { folders: [], packages: ["zod"] }],
   ["parsing", { folders: ["model"], packages: ["web-tree-sitter"] }],
   ["input", ONLY_MODEL],
-  ["analysis", ONLY_MODEL],
+  // Para leer `pyproject.toml` y Compose.
+  ["analysis", { folders: ["model"], packages: ["smol-toml", "yaml"] }],
   ["security", ONLY_MODEL],
   ["generators", ONLY_MODEL],
   // Solo quien escribe el zip.

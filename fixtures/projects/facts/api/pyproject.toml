@@ -1,0 +1,14 @@
+[project]
+name = "reservas-api"
+version = "0.1.0"
+description = "API de reservas"
+requires-python = ">=3.12"
+dependencies = [
+  "fastapi>=0.118",
+  "uvicorn[standard]>=0.37",
+  "sqlalchemy>=2.0",
+  "python-dateutil>=2.9",
+]
+
+[dependency-groups]
+dev = ["pytest>=8.4", "ruff>=0.13"]

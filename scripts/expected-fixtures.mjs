@@ -9,6 +9,8 @@ import { registerHooks } from "node:module";
 const EXTRACTED = ["ts-basic", "js-basic"];
 /** De estos, lo enlazado, en líneas. */
 const LINKED = ["ts-workspace", "ts-api"];
+/** De estos, los hechos del proyecto, con cada origen como `archivo:línea`. */
+const FACTS = ["facts"];
 const WIDTH = 100;
 
 // Node quita los tipos, pero no completa las extensiones que omite `src`.
@@ -27,6 +29,8 @@ registerHooks({
 const { extract } = await import("../packages/engine/test/adapter-helpers.ts");
 const { FIXTURES, readFolder } = await import("../packages/engine/test/fixture-files.ts");
 const { describeProject } = await import("../packages/engine/test/linking-helpers.ts");
+const { analyze, fixtureFiles } = await import("../packages/engine/test/analyze-helpers.ts");
+const { describeFacts } = await import("../packages/engine/test/facts-helpers.ts");
 
 /** Como `JSON.stringify` con sangría, pero en una línea lo que cabe: se revisa mucho mejor. */
 function format(value, indent = "", used = 0) {
@@ -60,4 +64,10 @@ for (const project of EXTRACTED) {
 for (const project of LINKED) {
   const expected = await describeProject(readFolder(`projects/${project}`));
   write(project, expected, Object.keys(expected.files).length);
+}
+for (const project of FACTS) {
+  const files = fixtureFiles(project);
+  const { model } = await analyze(files);
+  const expected = { facts: describeFacts(model.facts), diagnostics: model.diagnostics };
+  write(project, expected, Object.keys(files).length);
 }

@@ -14,7 +14,7 @@ Responde siempre en español. Interfaz y textos en español; identificadores en 
 - `packages/engine`: motor puro. Entrada, inventario, adaptador, `ProjectModel`, generadores.
 - `apps/web`: Next.js. Interfaz, worker, IndexedDB y tres rutas de servidor.
 - `fixtures`: proyectos de referencia, código roto y archivos hostiles.
-- `docs/specs`: una especificación por tarea, desde la 1.1.
+- `docs/specs`: una especificación por tarea, desde la 1.1, en una carpeta por fase (`fase-1`, `fase-2`…).
 
 ## Comandos
 - `pnpm check` (Biome, con avisos como error), `pnpm typecheck`, `pnpm test`, `pnpm build` y `pnpm e2e`.
@@ -37,7 +37,7 @@ Responde siempre en español. Interfaz y textos en español; identificadores en 
 - No usar la API del compilador de TypeScript: la versión 7 no la expone.
 
 ## Especificaciones
-- Van en `docs/specs/N.M-nombre.md`, a partir de `docs/specs/plantilla.md`. Las escribe la sesión principal.
+- Van en `docs/specs/fase-N/N.M-nombre.md`, a partir de `docs/specs/plantilla.md`. Las escribe la sesión principal.
 - Sin la especificación aprobada por Unai no se programa.
 - Dice qué se construye y cómo se comprueba, no cómo se programa. Requisitos numerados: R1, R2…
 - Si algo cambia a mitad, primero se cambia la especificación, con el visto bueno de Unai, y luego el código.

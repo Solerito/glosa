@@ -88,6 +88,7 @@ export const DIAGNOSTIC_CODES = keys<Diagnostic["code"]>({
   "parse-crashed": true,
   "grammar-unavailable": true,
   "read-error": true,
+  "manifest-invalid": true,
   "unsafe-path": true,
 });
 export const COVERAGE_REASONS = keys<CoverageReason>({
@@ -235,6 +236,11 @@ function symbols(): SymbolNode[] {
 
 function model(): ProjectModel {
   const at = () => ({ path: CART, span: span() });
+  /** Una lista encontrada: cada elemento, con su origen y sin conflicto. */
+  const list = <T>(...values: T[]) => ({
+    status: "found" as const,
+    items: values.map((value) => ({ value, sources: [at()], conflict: false })),
+  });
   const all = symbols();
   const first = symbolId(CART, "class", 0);
   return {
@@ -342,27 +348,19 @@ function model(): ProjectModel {
           { value: "b", source: { path: README, span: span() } },
         ],
       },
-      stack: {
-        status: "found",
-        value: [
-          { name: "TypeScript", version: "7.1.2", kind: "language" },
-          { name: "React", version: null, kind: "framework" },
-          { name: "Vite", version: null, kind: "tool" },
-        ],
-        sources: [at()],
-      },
-      requirements: { status: "found", value: [{ name: "node", range: ">=24" }], sources: [at()] },
+      stack: list(
+        { name: "TypeScript", version: "7.1.2", kind: "language" },
+        { name: "React", version: null, kind: "framework" },
+        { name: "Vite", version: null, kind: "tool" },
+      ),
+      requirements: list({ name: "node", range: ">=24" }),
       packageManager: { status: "missing", lookedIn: ["package.json"] },
-      install: { status: "found", value: ["pnpm install"], sources: [at()] },
-      scripts: { status: "found", value: [{ name: "test", command: "vitest" }], sources: [at()] },
-      environment: { status: "found", value: [{ name: "KEY", hasExample: true }], sources: [at()] },
-      docker: {
-        status: "found",
-        value: { services: ["db"], hasDockerfile: false },
-        sources: [at()],
-      },
-      tests: { status: "found", value: { framework: "vitest", command: null }, sources: [at()] },
-      structure: { status: "found", value: [{ path: "src", fileCount: 2 }], sources: [at()] },
+      install: list("pnpm install"),
+      scripts: list({ name: "test", command: "vitest" }),
+      environment: list({ name: "KEY", hasExample: true }),
+      docker: list({ kind: "service", name: "db" }, { kind: "dockerfile", name: "Dockerfile" }),
+      tests: list({ framework: "vitest", script: null }),
+      structure: list({ path: "src", fileCount: 2 }),
       license: { status: "missing", lookedIn: [] },
       existingReadme: { status: "found", value: README, sources: [at()] },
     },

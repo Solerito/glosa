@@ -1,0 +1,101 @@
+{
+  "facts": {
+    "name": ["reservas", "package.json:2"],
+    "description": [
+      "Reservas de salas: web en Node, API en Python y avisos en .NET",
+      "package.json:5"
+    ],
+    "license": ["AGPL-3.0-only", "package.json:6", "LICENSE:1"],
+    "existingReadme": ["README.md", "README.md"],
+    "stack": [
+      [{ "name": "Next.js", "version": "16.0.0", "kind": "framework" }, "package.json:18"],
+      [{ "name": "React", "version": "^19.0.0", "kind": "framework" }, "package.json:19"],
+      [{ "name": "Playwright", "version": "^1.55.0", "kind": "tool" }, "package.json:23"],
+      [{ "name": "TypeScript", "version": "~5.9.0", "kind": "language" }, "package.json:24"],
+      [{ "name": "Vitest", "version": "^4.0.0", "kind": "tool" }, "package.json:25"],
+      [
+        { "name": "Python", "version": null, "kind": "language" },
+        "api/pyproject.toml",
+        "api/requirements.txt"
+      ],
+      [
+        { "name": "FastAPI", "version": ">=0.118", "kind": "framework" },
+        "api/pyproject.toml:7",
+        "conflict"
+      ],
+      [
+        { "name": "Uvicorn", "version": ">=0.37", "kind": "tool" },
+        "api/pyproject.toml:8",
+        "conflict"
+      ],
+      [{ "name": "SQLAlchemy", "version": ">=2.0", "kind": "tool" }, "api/pyproject.toml:9"],
+      [{ "name": "pytest", "version": ">=8.4", "kind": "tool" }, "api/pyproject.toml:14"],
+      [{ "name": "Ruff", "version": ">=0.13", "kind": "tool" }, "api/pyproject.toml:14"],
+      [
+        { "name": "FastAPI", "version": "==0.118.3", "kind": "framework" },
+        "api/requirements.txt:2",
+        "conflict"
+      ],
+      [
+        { "name": "Uvicorn", "version": "==0.37.0", "kind": "tool" },
+        "api/requirements.txt:3",
+        "conflict"
+      ],
+      [{ "name": "C#", "version": null, "kind": "language" }, "notifier/Notifier.csproj"],
+      [
+        { "name": "Entity Framework Core", "version": "10.0.0", "kind": "framework" },
+        "notifier/Notifier.csproj:9"
+      ],
+      [{ "name": "Serilog", "version": "4.3.0", "kind": "tool" }, "notifier/Notifier.csproj:10"]
+    ],
+    "requirements": [
+      [{ "name": "node", "range": ">=24" }, "package.json:9"],
+      [{ "name": "python", "range": ">=3.12" }, "api/pyproject.toml:5"],
+      [{ "name": "dotnet", "range": "net10.0" }, "notifier/Notifier.csproj:4"]
+    ],
+    "packageManager": [
+      [{ "name": "pnpm", "version": "12.30.1" }, "package.json:7", "pnpm-lock.yaml"],
+      [{ "name": "uv", "version": null }, "api/uv.lock"]
+    ],
+    "install": [
+      ["pnpm install", "package.json:7", "pnpm-lock.yaml"],
+      ["pip install -r requirements.txt", "api/requirements.txt"],
+      ["uv sync", "api/uv.lock"],
+      ["dotnet restore", "notifier/Notifier.csproj"]
+    ],
+    "scripts": [
+      [{ "name": "dev", "command": "NEXT_PUBLIC_API=*** next dev" }, "package.json:12"],
+      [{ "name": "build", "command": "next build" }, "package.json:13"],
+      [{ "name": "test", "command": "vitest run" }, "package.json:14"],
+      [{ "name": "test:e2e", "command": "playwright test" }, "package.json:15"]
+    ],
+    "environment": [
+      [{ "name": "DATABASE_URL", "hasExample": true }, ".env.example:2"],
+      [{ "name": "API_TOKEN", "hasExample": true }, ".env.example:3"],
+      [{ "name": "PORT", "hasExample": true }, ".env.example:5"],
+      [{ "name": "SIGNING_KEY", "hasExample": true }, ".env.example:7"],
+      [{ "name": "SMTP_HOST", "hasExample": true }, ".env.example:11"],
+      [{ "name": "DB_PASSWORD", "hasExample": false }, "compose.yaml:6"],
+      [{ "name": "LOG_LEVEL", "hasExample": false }, "compose.yaml:11"]
+    ],
+    "docker": [
+      [{ "kind": "dockerfile", "name": "Dockerfile" }, "Dockerfile"],
+      [{ "kind": "service", "name": "db" }, "compose.yaml:2"],
+      [{ "kind": "service", "name": "api" }, "compose.yaml:7"],
+      [{ "kind": "service", "name": "web" }, "compose.yaml:13"],
+      [{ "kind": "dockerfile", "name": "api/Dockerfile" }, "api/Dockerfile"]
+    ],
+    "tests": [
+      [{ "framework": "Playwright", "script": "test:e2e" }, "package.json:23"],
+      [{ "framework": "Vitest", "script": "test" }, "package.json:25"],
+      [{ "framework": "pytest", "script": null }, "api/pyproject.toml:14"],
+      [{ "framework": "xUnit", "script": null }, "notifier.Tests/Notifier.Tests.csproj:7"]
+    ],
+    "structure": [
+      [{ "path": "api", "fileCount": 4 }, "api/pyproject.toml"],
+      [{ "path": "notifier", "fileCount": 2 }, "notifier/Notifier.csproj"],
+      [{ "path": "src", "fileCount": 1 }, "src/app.ts"]
+    ]
+  },
+  "diagnostics": []
+}

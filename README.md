@@ -2,7 +2,7 @@
 
 Glosa será una web que analiza un proyecto de código en el navegador y genera referencia, README, diagramas y explicaciones. El código analizado no saldrá del navegador, salvo el fragmento que se envíe a la IA para explicarlo, siempre con aviso previo.
 
-Estado: en desarrollo. Hoy hay un motor (`@glosa/engine`) que abre un zip o una carpeta, analiza el proyecto y lo exporta como referencia en Markdown, y una web (`@glosa/web`) con una política de seguridad de contenido (CSP) estricta que ya analiza proyectos de TypeScript y JavaScript, enseña su referencia y la exporta en Markdown. Todavía no está desplegada (pasos en `docs/despliegue.md`). Todo lo demás está planeado en `PLAN.md` y su avance en `docs/tareas.md`.
+Estado: en desarrollo. Hoy hay un motor (`@glosa/engine`) que abre un zip o una carpeta, analiza el proyecto y lo exporta como referencia en Markdown, y una web (`@glosa/web`) con una política de seguridad de contenido (CSP) estricta que ya analiza proyectos de TypeScript y JavaScript, enseña su referencia y la exporta en Markdown. Está desplegada en <https://glosa-liard.vercel.app> (ver `docs/despliegue.md`). Todo lo demás está planeado en `PLAN.md` y su avance en `docs/tareas.md`.
 
 ## Qué se puede hacer en la web
 1. Soltar un `.zip` o una carpeta, elegirlos con un botón o abrir el ejemplo. También abrir un repositorio público de GitHub pegando su dirección, con la rama, etiqueta o commit si se quiere. Lo descarga el servidor de Glosa, sin guardarlo, y admite hasta 40 MB comprimidos.

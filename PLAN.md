@@ -166,7 +166,7 @@ documentation-generator/
 
 ### 4.2 Modelo intermedio
 
-> **2026-12-23, aprobado por Unai:** la tarea 1.1 cerró este contrato y el de 4.3 con cambios. Mandan `docs/specs/1.1-modelo-y-contratos.md` y el código de `packages/engine/src`. Los tipos de aquí abajo son el diseño de partida.
+> **2026-12-23, aprobado por Unai:** la tarea 1.1 cerró este contrato y el de 4.3 con cambios. Mandan `docs/specs/fase-1/1.1-modelo-y-contratos.md` y el código de `packages/engine/src`. Los tipos de aquí abajo son el diseño de partida. `ProjectFacts` cambió en la 2.1: mandan `docs/specs/fase-2/2.1-hechos-del-proyecto.md` y el código.
 
 Es JSON puro, con versión y sin código fuente dentro. El texto vive aparte, en `SourceStore`, y se une por ruta.
 
@@ -663,7 +663,7 @@ Añado dos archivos que no pediste, para que los límites no dependan solo del t
 
 **2026-12-23, a petición de Unai:** cuatro subagentes precargan skills con el campo `skills`. Están en `.claude/skills`, con su procedencia en `.claude/skills/ORIGEN.md`. El `documentador` no lleva ninguna: las que hay son genéricas o descargan sus reglas de internet en cada uso.
 
-**2026-12-23, con el visto bueno de Unai:** desde la 1.1 se trabaja con especificaciones. Antes de programar, la sesión principal escribe `docs/specs/N.M-nombre.md` con requisitos numerados y Unai la aprueba. El implementador construye desde ella, `probador` enlaza cada requisito con una prueba y `guardian` la recorre entera. La arquitectura no cambia: las tareas y criterios de la sección 10 son el punto de partida de cada especificación. El `CLAUDE.md` de 9.8 es el texto inicial; el vigente es el del repositorio.
+**2026-12-23, con el visto bueno de Unai:** desde la 1.1 se trabaja con especificaciones. Antes de programar, la sesión principal escribe `docs/specs/fase-N/N.M-nombre.md` con requisitos numerados y Unai la aprueba. El implementador construye desde ella, `probador` enlaza cada requisito con una prueba y `guardian` la recorre entera. La arquitectura no cambia: las tareas y criterios de la sección 10 son el punto de partida de cada especificación. El `CLAUDE.md` de 9.8 es el texto inicial; el vigente es el del repositorio.
 
 **2026-12-23, con el visto bueno de Unai:** `implementador-motor` y `guardian` pasan a esfuerzo `high`, porque sus fallos son los que más cuestan después. `documentador` pasa a Sonnet 5.6 con esfuerzo `low`. Los otros dos siguen en Sonnet 5.6 `medium`. Se revisa tras dos o tres tareas.
 
