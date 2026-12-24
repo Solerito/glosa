@@ -1,17 +1,15 @@
 # Despliegue en Vercel
 
-Para desplegar o repetir el despliegue. Lo hará Claude con el conector de Vercel cuando Unai fusione el pull request de la 1.12. También vale a mano.
+Para repetir el despliegue o cambiarlo.
 
-**A 2026-12-24 no hay nada desplegado.** Cada paso dice qué falta por comprobar.
+**Desplegado el 2026-12-24 en <https://glosa-liard.vercel.app>.** Cada fusión en `main` publica sola, sin esperar a la CI de `main`: se fusiona solo con la CI del pull request en verde.
 
 ## 1. Antes de empezar
 - El pull request está fusionado y la CI de `main` en verde.
 - La app de Vercel en GitHub ve `Solerito/glosa`: GitHub → Settings → Applications → Vercel → Configure → Repository access.
 - El repositorio puede seguir privado. La web queda pública.
 
-Comprobado el 2026-12-24: Vercel ya ve el repositorio y el plan es Hobby.
-
-Sin comprobar: la CI de `main` con la 1.12, que aún no está fusionada.
+Comprobado el 2026-12-24: Vercel ve el repositorio y el plan es Hobby.
 
 ## 2. Importar el proyecto
 En `vercel.com/new`, antes del primer despliegue:
@@ -23,16 +21,16 @@ En `vercel.com/new`, antes del primer despliegue:
 | Variable de entorno | `ENABLE_EXPERIMENTAL_COREPACK=1` |
 
 - La variable hace que Vercel use la versión de pnpm de `packageManager` (`package.json` de la raíz). Vercel la llama experimental.
-- Node: `engines` pide la 24 o posterior. Usar Node 24.
+- Node: `engines` pide la 24 o posterior. Usar Node 24: a un proyecto nuevo, Vercel le pone la 26.
 - El build ejecuta `scripts/copy-grammars.mjs` y `scripts/pack-sample.mjs`, que están fuera de `apps/web`. Debe seguir activada la opción de incluir archivos de fuera del directorio raíz.
 - No hace falta ninguna otra variable. La IA aún no existe.
 
-Sin comprobar: que el build termine en Vercel, con qué pnpm y con qué Node. `packageManager` y `engines` están en el `package.json` de la raíz, no en el de `apps/web`.
+Comprobado el 2026-12-24: el build termina en unos 20 segundos, con pnpm 12.30.1 y Node 24.
 
 ## 3. Primer despliegue
 El primer despliegue de un proyecto nuevo va siempre a producción. Por eso se conecta el repositorio antes y el despliegue sale de `main`.
 
-Sin comprobar: el despliegue en sí.
+Comprobado el 2026-12-24: al fusionar en `main`, Vercel publicó solo. La dirección pública es la de arriba; las de cada despliegue piden cuenta de Vercel.
 
 ## 4. Regla del cortafuegos
 Una regla de límite de peticiones (`PLAN.md` 6.5):
@@ -42,12 +40,14 @@ Una regla de límite de peticiones (`PLAN.md` 6.5):
 | Rutas | las que empiezan por `/api/` |
 | Límite | 40 peticiones cada 10 minutos (600 s), por IP |
 | Ventana | fija |
-| Al pasarse | denegar |
+| Al pasarse | `Too Many Requests (429)`; con `Deny (403)`, Glosa diría que ha fallado GitHub |
 
 - Según la documentación de Vercel, Hobby permite una regla de límite por proyecto y ventanas de hasta 10 minutos.
 - Se suma al límite propio de `/api/repo`, que vive en la memoria de cada instancia.
 
-Sin comprobar: crear la regla y que corte.
+Se crea en el panel, en el Firewall del proyecto, y hay que publicarla: el conector de Vercel puede leerla, pero no escribirla (403).
+
+Comprobado el 2026-12-24: creada por Unai; pasan 40 peticiones y la 41 da 429.
 
 ## 5. Proteger `main` (opcional, de Unai)
 En GitHub, en los ajustes del repositorio. Según la documentación de GitHub, con el plan gratuito solo se puede en repositorios públicos.
@@ -55,7 +55,7 @@ En GitHub, en los ajustes del repositorio. Según la documentación de GitHub, c
 Sin comprobar.
 
 ## 6. Qué mirar después
-Todo está sin comprobar en Vercel.
+Lo comprobado es del 2026-12-24, en producción.
 
 ### Cabeceras y CSP
 ```
@@ -67,14 +67,16 @@ Se lanza con el código de la versión desplegada, porque compara la CSP con la 
 - `/api/repo`: `GET` y `OPTIONS` dan 405, y un `POST` desde otro origen, 403. Son tres peticiones que cuentan para el cortafuegos.
 - Los seis `.wasm` de `/grammars`: 200, `application/wasm` y firma correcta.
 
-Una vista previa protegida responde 401 y el comando fallará.
+Resultado: 114 comprobaciones, todas bien.
+
+Una vista previa protegida pide cuenta de Vercel y el comando fallará.
 
 ### A mano
-- Abrir el ejemplo y un repositorio público pequeño.
-- Cancelar una descarga corta la descarga en el servidor (`supportsCancellation` en `apps/web/vercel.json`).
-- Un corte a mitad llega como error.
-- `x-forwarded-for` no se puede falsear. Vercel documenta que lo sobrescribe.
-- Ver si el panel de registros enseña la dirección pedida a GitHub, como avisa `/privacidad`.
+- Abrir el ejemplo y un repositorio público pequeño. Bien: el ejemplo, en Chromium y WebKit hasta exportar, sin errores de CSP ni otros dominios; `is-odd`, en Brave hasta la revisión.
+- Cancelar una descarga corta la descarga en el servidor (`supportsCancellation` en `apps/web/vercel.json`). Bien: registra `code=cancelled`.
+- Un corte a mitad llega como error. **No:** el servidor corta, pero Vercel cierra la respuesta como si estuviera completa. La web lo detecta mirando si el zip trae su registro final.
+- `x-forwarded-for` no se puede falsear. Bien: con cinco IP inventadas, corta igual al pasar de 10.
+- Los registros que da el conector no llevan el nombre del repositorio. Sin comprobar: si el panel enseña la dirección pedida a GitHub, como avisa `/privacidad`.
 - En las vistas previas, la CSP bloquea la barra de Vercel. Es lo esperado.
 
 ## Volver atrás

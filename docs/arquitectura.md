@@ -1,6 +1,6 @@
 # Arquitectura
 
-Describe lo que hay hoy (hasta la tarea 1.12). Lo planeado está en `PLAN.md`. Todavía no hay nada desplegado; ver `docs/despliegue.md`.
+Describe lo que hay hoy (hasta la tarea 1.12). Lo planeado está en `PLAN.md`. Desplegado en <https://glosa-liard.vercel.app>; ver `docs/despliegue.md`.
 
 ## Monorepo
 - Gestor: pnpm 12.30.1. `pnpm-workspace.yaml` declara `packages/*` y `apps/*`; hoy existen `packages/engine` y `apps/web`.
@@ -500,7 +500,7 @@ Playwright (`playwright.config.ts`) tiene tres proyectos: `chromium`, `webkit` y
 - Next prerenderiza un `_global-error` interno sin nonce. El proxy reescribe `/_global-error` a la ruta inexistente `/no-encontrado` y responde nuestro 404. Un `global-error.tsx` propio no lo sustituye.
 - Otros ajustes en `next.config.ts`: `images.unoptimized` (sin optimizador, `/_next/image` responde 404), `poweredByHeader: false`, `agentRules: false`, `experimental.agentUpgrade: false`, y las cabeceras `X-Content-Type-Options: nosniff` y `Referrer-Policy: no-referrer`.
 - En `next dev` aparecen violaciones de `style-src` por los estilos que Next inyecta; en producción no.
-- Pendiente: comprobar la CSP en Vercel (1.12).
+- Comprobada en Vercel (1.12).
 
 ## Interfaz
 Los requisitos están en `docs/specs/1.7-sistema-visual.md`.
@@ -643,7 +643,7 @@ Los requisitos están en `docs/specs/1.9-repositorios-de-github.md`. El navegado
 ### Campo de la portada
 - Dos campos: la dirección y, opcional, la rama, etiqueta o commit. `input/github.ts` (puro, lo comparten formulario y ruta) interpreta la dirección y rellena la rama. Lo que no es un repositorio se dice sin pedir nada.
 - Los campos no llevan `name`: un envío suelto del formulario no pondría el repositorio en la URL.
-- `fromGitHub` (`input/sources.ts`) cuenta los bytes, permite cancelar y corta en 40 MB. Si el flujo se rompe, deduce la causa: sin conexión, demasiado grande, demasiado lento o GitHub no responde.
+- `fromGitHub` (`input/sources.ts`) cuenta los bytes, permite cancelar y corta en 40 MB. Si el flujo se rompe, o acaba bien pero el zip no trae su registro final, deduce la causa: sin conexión, demasiado grande, demasiado lento o GitHub no responde.
 - Lo escrito, el avance y el fallo viven en `project/store.ts`, no en la portada. Si la descarga falla o se cancela, vuelve el proyecto que hubiera. Si acaba con la persona en otra pantalla, no se la mueve: la portada enseña un enlace.
 
 ### La ruta
@@ -652,7 +652,7 @@ Los requisitos están en `docs/specs/1.9-repositorios-de-github.md`. El navegado
 - Valida: `Origin` del mismo sitio y `Sec-Fetch-Site: same-origin` si viene (403); `Content-Type: application/json`, cuerpo de 2 kB como mucho, solo `owner`, `repo` y `ref`, con patrones estrictos (400).
 - Sale solo por `server/outbound.ts`, el único sitio del servidor con `fetch`: `https` y `codeload.github.com`, sin redirecciones, credenciales ni cabeceras del visitante.
 - Topes: 40 MB contados sobre lo que llega, y 55 s en total (`maxDuration` es 60).
-- Streaming: antes de contestar 200 comprueba la firma de zip. Solo lee de GitHub cuando el navegador pide más. Un corte acaba en error, no en un final limpio. Si el visitante cancela, corta la descarga.
+- Streaming: antes de contestar 200 comprueba la firma de zip. Solo lee de GitHub cuando el navegador pide más. Un corte acaba en error, no en un final limpio; Vercel, en cambio, lo cierra como completo, y por eso la web mira el final del zip. Si el visitante cancela, corta la descarga.
 - Errores: JSON `{ code }` de una lista cerrada. Registros: una línea con el código y la duración.
 - Límite (`server/rate-limit.ts`): por IP (`x-forwarded-for`), 10 peticiones válidas cada 10 minutos y 2 a la vez; 429 con `Retry-After`. Está en memoria de cada instancia, así que es orientativo. En cada petición se borran las IP cuya ventana ha pasado y no están descargando. Hay un tope de 5.000. La duración máxima declarada de la ruta es de 60 s.
 - Está fuera del proxy porque, con él delante, Next guardaba hasta 10 MB del cuerpo antes de llamar a la ruta. No responde documentos.

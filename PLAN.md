@@ -1020,7 +1020,7 @@ Convenciones:
 
 **0.5 Prueba en el worker con proyectos reales** — W. Depende de: 0.3 y 0.4.
 - Archivos: `web/worker/*`, página `/laboratorio` (se borra en la 1.8). Las medidas las escribe el `documentador` en `docs/pruebas/tree-sitter-en-worker.md`.
-- Acepta: en el build de producción y con la CSP puesta, analiza StepScope (106 archivos TS), Navaja (100 TS y 79 Python) y Project-PSWDDS (200 C#); mide tiempo, memoria y tareas largas; extrapola con 1.000 archivos; cancela en menos de 500 ms.
+- Acepta: en el build de producción y con la CSP puesta, analiza StepScope (106 archivos TS), Navaja (100 TS y 79 Python) y un proyecto en C# (200 archivos); mide tiempo, memoria y tareas largas; extrapola con 1.000 archivos; cancela en menos de 500 ms.
 - **Decisión de seguir o no:** si falla el worker o tarda más del doble del objetivo, parar y presentar alternativas (varios workers, menos lenguajes).
 
 ### Fase 1: recorrido completo con TypeScript
@@ -1124,7 +1124,7 @@ Convenciones:
 - Acepta: namespaces de archivo, `partial`, records, propiedades, genéricos, atributos y comentarios XML.
 
 **3.4 C#: relaciones y endpoints** — M. Depende de: 3.3.
-- Acepta: resolución por namespace y `using`; controladores con plantillas de ruta y Minimal APIs. Los `.razor` se cuentan como no compatibles. Prueba con Project-PSWDDS.
+- Acepta: resolución por namespace y `using`; controladores con plantillas de ruta y Minimal APIs. Los `.razor` se cuentan como no compatibles. Prueba con un proyecto en C#.
 
 **3.5 Lenguajes en la web** — W, con una entrega previa de M. Depende de: 3.2 y 3.4.
 - Archivos: `fixtures/projects/sample` con los tres lenguajes (M), `web/worker/*`, `web/texts/es.ts`.
@@ -1209,7 +1209,7 @@ Convenciones:
 
 1. `pnpm verify` en verde.
 2. `pnpm --filter @glosa/web start` y recorrido de demostración a mano.
-3. Repetirlo con StepScope por URL, Navaja como carpeta y Project-PSWDDS como zip.
+3. Repetirlo con StepScope por URL, Navaja como carpeta y un proyecto en C# como zip.
 4. En las herramientas del navegador: ninguna petición a otro dominio ni con nombres del proyecto.
 5. Sin red tras cargar un proyecto: referencia, README, diagramas y exportación siguen funcionando.
 

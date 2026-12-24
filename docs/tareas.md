@@ -2,7 +2,7 @@
 
 El detalle de cada tarea (archivos, dependencias, criterios y verificación) está en la sección 10 de `PLAN.md`.
 
-**Siguiente: terminar la 1.12.** Solo falta el despliegue (R16 y R17), cuando Unai fusione; pasos en `docs/despliegue.md`. Después, la 2.1: primero su especificación, aprobada por Unai.
+**Siguiente: 2.1.** Primero su especificación, aprobada por Unai.
 
 Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `implementador-web`.
 
@@ -27,7 +27,7 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
 - **1.9** Repositorios de GitHub (W). Depende de: 1.8. Estado: `hecha`
 - **1.10** Referencia y ficha de función (W). Depende de: 1.8. Estado: `hecha`
 - **1.11** Buscador, cobertura y guardado (W). Depende de: 1.10. Estado: `hecha`
-- **1.12** Exportar, privacidad y primer despliegue (W). Depende de: 1.9 y 1.11. Estado: `en curso`
+- **1.12** Exportar, privacidad y primer despliegue (W). Depende de: 1.9 y 1.11. Estado: `hecha`
 
 ## Fase 2: README y diagramas
 
@@ -109,7 +109,7 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
 - Para las tareas siguientes (no hecho):
   - `next dev` muestra violaciones de `style-src` por los estilos que Next inyecta en desarrollo. La página funciona y en producción no ocurre.
   - Resuelto en la 1.7: favicon (`/favicon.ico` ya no renderiza el 404 completo) y `global-error.tsx` en español. Un 500 real no se ha podido provocar desde fuera.
-  - 1.12: comprobar la CSP en Vercel; la barra de las vistas previas quedará bloqueada por ella. Abierto hasta R17.
+  - 1.12: comprobar la CSP en Vercel; la barra de las vistas previas queda bloqueada por ella. Hecho en R17.
 
 ### 0.4 Gramáticas en Node (2026-12-23)
 - Rama: `tarea/0.4-gramaticas-node`.
@@ -369,8 +369,8 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
   - Un repositorio renombrado puede dar «GitHub no ha respondido bien» (sin comprobar).
 - Para Unai: `Solerito/glosa` es privado, así que Glosa no puede abrirse a sí misma hasta que sea público.
 - Pendiente:
-  - 1.12: lo de «Por comprobar en Vercel», al final de la especificación. Abierto hasta R17.
-  - Resuelto en la 1.12: `apps/web/vercel.json` lleva `supportsCancellation`. Su efecto se mira en R17.
+  - 1.12: lo de «Por comprobar en Vercel», al final de la especificación. Hecho en R17, salvo si el panel de Vercel enseña la dirección pedida a GitHub.
+  - Resuelto en la 1.12: `apps/web/vercel.json` lleva `supportsCancellation`. Funciona en Vercel (R17).
 
 ### 1.10 Referencia y ficha de función (2026-12-24)
 - Rama: `tarea/1.10-referencia-y-ficha`.
@@ -422,7 +422,7 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
   - Sin tarea: guardar desde el worker, para no parar la página con proyectos enormes.
   - Sin tarea: abrir un guardado mientras se analiza otro cancela el análisis sin avisar.
 
-### 1.12 Exportar, privacidad y primer despliegue (2026-12-24, en curso)
+### 1.12 Exportar, privacidad y primer despliegue (2026-12-24)
 - Rama: `tarea/1.12-exportar-y-privacidad`.
 - Especificación: `docs/specs/1.12-exportar-privacidad-y-despliegue.md`, aprobada por Unai el 2026-12-24.
 - Hecho: exportar en `#vista=exportar`, copiar en Markdown un módulo o una ficha, `/privacidad` con «Borrar todo», uso sin red con un proyecto abierto, tope de JavaScript inicial en CI, `check:headers`, `apps/web/vercel.json`, `docs/despliegue.md` y capturas en `docs/capturas/1.12/`. Detalle en `docs/arquitectura.md`.
@@ -441,9 +441,8 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
   - Una clave en un nombre de archivo sale en el zip.
   - Sin red y con el worker recreado, el código sale sin colores en WebKit.
   - Sin red, «Privacidad» lleva a la página de error de Chromium y se pierde un proyecto sin guardar.
-- Sin comprobar: Vercel, lector de pantalla, Safari y móviles reales, y memoria agotada de verdad.
+- Sin comprobar: lector de pantalla, Safari y móviles reales, y memoria agotada de verdad.
 - Pendiente:
-  - Que Unai fusione el pull request.
-  - R16: crear el proyecto en Vercel, desplegar `main` y la regla del cortafuegos.
-  - R17: comprobar la web desplegada. Lo que falle, en otra rama.
+  - Resuelto, R16: desplegada en <https://glosa-liard.vercel.app>, con la regla del cortafuegos.
+  - Resuelto, R17: comprobada; detalle en `docs/despliegue.md`. Falló una cosa, ya corregida: un repositorio de más de 40 MB decía «el zip está dañado», porque Vercel cierra como completa la descarga cortada.
   - Proteger `main`: opcional, de Unai.
