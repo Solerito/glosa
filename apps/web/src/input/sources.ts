@@ -1,5 +1,6 @@
 /** De lo que da el navegador a un `ProjectInput`. Nada se lee todavía, salvo los nombres. */
 import type { OmittedFolder, ProjectInput } from "@glosa/engine";
+import { MAX_REPO_BYTES, REPO_TIMEOUT_MS, type RepoRequest } from "./github";
 
 /** El de `PLAN.md` 4.5: no se sigue recorriendo una carpeta que ya se ha pasado. */
 export const MAX_ENTRIES = 20_000;
@@ -10,7 +11,19 @@ export type InputErrorCode =
   | "folder-unreadable"
   | "sample-failed"
   | "engine-unavailable"
-  | "too-many-entries";
+  | "too-many-entries"
+  | RepoInputCode;
+
+/** Los de abrir un repositorio. Una rama que no existe y un repositorio que no, dan el mismo 404. */
+export type RepoInputCode =
+  | "repo-rejected"
+  | "repo-not-found"
+  | "repo-ref-not-found"
+  | "repo-too-large"
+  | "repo-timeout"
+  | "repo-unavailable"
+  | "repo-rate-limited"
+  | "repo-offline";
 
 export class InputError extends Error {
   constructor(readonly code: InputErrorCode) {
@@ -192,4 +205,72 @@ export async function fromSample(signal: AbortSignal): Promise<ProjectInput> {
     }
   }
   return { kind: "zip", origin: { kind: "zip", fileName: "taller.zip" }, data: sample };
+}
+
+export const REPO_URL = "/api/repo";
+
+/** La respuesta de la ruta a un fallo. Lo que no sea suyo (un proxy, el cortafuegos) va por estado. */
+async function repoFailure(response: Response, ref: string | null): Promise<RepoInputCode> {
+  const code = await response.json().then(
+    (body: { code?: unknown } | null) => body?.code,
+    () => undefined,
+  );
+  if (code === "not-found") return ref === null ? "repo-not-found" : "repo-ref-not-found";
+  if (code === "invalid-request" || code === "forbidden") return "repo-rejected";
+  if (code === "too-large") return "repo-too-large";
+  if (code === "timeout" || response.status === 504) return "repo-timeout";
+  if (code === "rate-limited" || response.status === 429) return "repo-rate-limited";
+  return "repo-unavailable";
+}
+
+/**
+ * Lo único que sale del navegador con el nombre de un proyecto, y va en el cuerpo. `onBytes` recibe
+ * lo descargado hasta el momento.
+ */
+export async function fromGitHub(
+  { owner, repo, ref }: RepoRequest,
+  signal: AbortSignal,
+  onBytes: (received: number) => void,
+): Promise<ProjectInput> {
+  const started = Date.now();
+  const offline = () => new InputError("repo-offline");
+  let response: Response;
+  try {
+    response = await fetch(REPO_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ owner, repo, ref }),
+      signal,
+    });
+  } catch {
+    throw offline();
+  }
+  if (!response.ok) throw new InputError(await repoFailure(response, ref));
+
+  const chunks: BlobPart[] = [];
+  let received = 0;
+  const tooLarge = () => new InputError("repo-too-large");
+  try {
+    const reader = response.body?.getReader();
+    while (reader) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      received += value.byteLength;
+      if (received > MAX_REPO_BYTES) {
+        void reader.cancel();
+        throw tooLarge();
+      }
+      chunks.push(value);
+      onBytes(received);
+    }
+  } catch (error) {
+    if (error instanceof InputError) throw error;
+    // El servidor corta el flujo sin poder decir por qué: se deduce de lo que ha llegado.
+    if (!navigator.onLine) throw offline();
+    if (received > MAX_REPO_BYTES - 2 * 1024 * 1024) throw tooLarge();
+    if (Date.now() - started > REPO_TIMEOUT_MS - 2000) throw new InputError("repo-timeout");
+    throw new InputError("repo-unavailable");
+  }
+  const origin = { kind: "github" as const, owner, repo, ref: ref ?? "HEAD" };
+  return { kind: "zip", origin, data: new Blob(chunks) };
 }

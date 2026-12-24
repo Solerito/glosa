@@ -1,6 +1,6 @@
 # Arquitectura
 
-Describe lo que hay hoy (hasta la tarea 1.8). Lo planeado está en `PLAN.md`.
+Describe lo que hay hoy (hasta la tarea 1.9). Lo planeado está en `PLAN.md`.
 
 ## Monorepo
 - Gestor: pnpm 12.30.1. `pnpm-workspace.yaml` declara `packages/*` y `apps/*`; hoy existen `packages/engine` y `apps/web`.
@@ -449,7 +449,7 @@ Para la entrada hay tres zips, cada uno con su `ORIGEN.md`: `fixtures/github/slu
 ## Web
 `apps/web` (`@glosa/web`, privado). Next 16.5.3, React 19.3.1 y Tailwind 4.3.5 (con `@tailwindcss/turbopack`).
 - Depende de `@glosa/engine`.
-- `src/app`: `layout.tsx`, `page.tsx` (`/`), `proyecto/` (`/proyecto`), `muestras/` (ver «Interfaz»), las páginas de error, `globals.css`, `fonts.ts` y `favicon.ico`.
+- `src/app`: `layout.tsx`, `page.tsx` (`/`), `proyecto/` (`/proyecto`), `api/repo/` (ver «Repositorios de GitHub»), `muestras/` (ver «Interfaz»), las páginas de error, `globals.css`, `fonts.ts` y `favicon.ico`.
 - `src/components` y `src/fonts`: piezas y fuentes (ver «Interfaz»). `components/screens` son las pantallas (ver «Pantallas»).
 - `src/input`: de lo que da el navegador a un `ProjectInput`.
 - `src/project`: el estado del proyecto abierto.
@@ -469,14 +469,14 @@ Dos configuraciones de TypeScript, ambas con `types: ["node"]` y `lib` con DOM:
 
 `typecheck` ejecuta `next typegen` antes de `tsc`: los tipos de las rutas se generan en `.next/types` y el `tsconfig.json` los incluye.
 
-Playwright (`playwright.config.ts`) tiene tres proyectos: `chromium`, `webkit` y `mobile` (Pixel 7 a 360 px). Arranca `pnpm start --port 3100`, por lo que necesita un build previo, y no reutiliza un servidor ya abierto.
+Playwright (`playwright.config.ts`) tiene tres proyectos: `chromium`, `webkit` y `mobile` (Pixel 7 a 360 px). Arranca `next start` en el puerto 3100 con el GitHub de mentira cargado (ver «Repositorios de GitHub»), por lo que necesita un build previo, y no reutiliza un servidor ya abierto.
 
 ### CSP
 - Cada petición pasa por `src/proxy.ts`. Genera un nonce aleatorio y pone la CSP en la petición (Next lee de ahí el nonce) y en la respuesta. Sobrescribe la que mande el cliente.
 - La política está en `buildDocumentCsp` (`src/server/csp.ts`): `default-src 'self'`, scripts con nonce y `'strict-dynamic'`, `'wasm-unsafe-eval'`, estilos con nonce, `object-src 'none'`, `base-uri 'none'`, `frame-ancestors 'none'`, entre otras.
 - `'unsafe-eval'` solo se añade si `NODE_ENV` vale exactamente `development`.
 - No lleva `upgrade-insecure-requests`: WebKit lo aplica en `http://localhost` y rompe la página.
-- El matcher cubre todo salvo `/_next/static/`. Las peticiones de prefetch también llevan CSP.
+- El matcher cubre todo salvo `/_next/static/` y la ruta exacta `/api/repo`. Las peticiones de prefetch también llevan CSP.
 - `/_next/static/*` recibe una CSP fija desde `next.config.ts` (`STATIC_ASSET_CSP`), porque un worker se rige por la CSP de su propio script.
 - Todo se renderiza por petición (`connection()` en el layout), también el 404: una página prerenderizada no lleva nonce.
 - Next prerenderiza un `_global-error` interno sin nonce. El proxy reescribe `/_global-error` a la ruta inexistente `/no-encontrado` y responde nuestro 404. Un `global-error.tsx` propio no lo sustituye.
@@ -521,7 +521,7 @@ Los requisitos están en `docs/specs/1.8-subir-revisar-y-analizar.md`.
 
 | Dónde | Qué hay |
 |---|---|
-| `/` (`home.tsx`) | Soltar un `.zip` o una carpeta, elegirlos con un botón o abrir el ejemplo. |
+| `/` (`home.tsx`, `repo-form.tsx`) | Soltar un `.zip` o una carpeta, elegirlos con un botón, pegar un repositorio de GitHub o abrir el ejemplo. |
 | `/proyecto#vista=revision` (`review.tsx`, `tree.tsx`) | Cuentas, avisos y árbol, para incluir y excluir. |
 | `/proyecto` mientras analiza (`analysis.tsx`) | Fase, archivo y cuántos van. Cancelar. Si falla, reintentar. |
 | `/proyecto#vista=resumen` (`summary.tsx`) | Archivos por lenguaje, símbolos, endpoints, relaciones, porcentaje documentado y avisos. |
@@ -540,6 +540,33 @@ Los requisitos están en `docs/specs/1.8-subir-revisar-y-analizar.md`.
 
 ### Fragmento
 `navigation/fragment.ts` es el único sitio donde se registran las vistas (`VIEWS`). Cambia de vista con `history.pushState`, no con `location.hash`: Next ignora las entradas sin su estado y deja pintada la página anterior.
+
+## Repositorios de GitHub
+Los requisitos están en `docs/specs/1.9-repositorios-de-github.md`. El navegador pide el zip a `POST /api/repo` y lo abre como cualquier otro, con origen `github` (`ref` es `HEAD` si no se elige rama).
+
+### Campo de la portada
+- Dos campos: la dirección y, opcional, la rama, etiqueta o commit. `input/github.ts` (puro, lo comparten formulario y ruta) interpreta la dirección y rellena la rama. Lo que no es un repositorio se dice sin pedir nada.
+- Los campos no llevan `name`: un envío suelto del formulario no pondría el repositorio en la URL.
+- `fromGitHub` (`input/sources.ts`) cuenta los bytes, permite cancelar y corta en 40 MB. Si el flujo se rompe, deduce la causa: sin conexión, demasiado grande, demasiado lento o GitHub no responde.
+- Lo escrito, el avance y el fallo viven en `project/store.ts`, no en la portada. Si la descarga falla o se cancela, vuelve el proyecto que hubiera. Si acaba con la persona en otra pantalla, no se la mueve: la portada enseña un enlace.
+
+### La ruta
+`app/api/repo/route.ts` pone las dependencias. La lógica está en `server/repo.ts`.
+
+- Valida: `Origin` del mismo sitio y `Sec-Fetch-Site: same-origin` si viene (403); `Content-Type: application/json`, cuerpo de 2 kB como mucho, solo `owner`, `repo` y `ref`, con patrones estrictos (400).
+- Sale solo por `server/outbound.ts`, el único sitio del servidor con `fetch`: `https` y `codeload.github.com`, sin redirecciones, credenciales ni cabeceras del visitante.
+- Topes: 40 MB contados sobre lo que llega, y 55 s en total (`maxDuration` es 60).
+- Streaming: antes de contestar 200 comprueba la firma de zip. Solo lee de GitHub cuando el navegador pide más. Un corte acaba en error, no en un final limpio. Si el visitante cancela, corta la descarga.
+- Errores: JSON `{ code }` de una lista cerrada. Registros: una línea con el código y la duración.
+- Límite (`server/rate-limit.ts`): por IP (`x-forwarded-for`), 10 peticiones válidas cada 10 minutos y 2 a la vez; 429 con `Retry-After`. Está en memoria de cada instancia, así que es orientativo. Las IP duran como mucho dos ventanas y hay un tope de 5.000.
+- Está fuera del proxy porque, con él delante, Next guardaba hasta 10 MB del cuerpo antes de llamar a la ruta. No responde documentos.
+- `outbound.ts` importa `server-only`; en Vitest, un alias apunta a la copia vacía que trae Next.
+
+### Los E2E no salen a la red
+- El servidor de prueba carga `e2e/fake-github.cjs`, que sustituye `fetch`: responde por `codeload.github.com` y hace fallar cualquier otro host.
+- `e2e/global-setup.ts` para todo si la respuesta no lleva la marca `x-fake-github`.
+- En el navegador, `e2e/fixtures.ts` aborta y hace fallar toda petición a `/api/repo` que la prueba no haya simulado.
+- La ruta de verdad se prueba en el build en `e2e/repo-server.spec.ts`.
 
 ## Worker
 Está en `apps/web/src/worker`. Habla el protocolo del motor. Un supervisor lo vigila desde el hilo principal.

@@ -7,7 +7,7 @@ import { InputError, type InputErrorCode } from "../input/sources";
 import type { ClientErrorCode, JobError, Progress, Supervisor } from "../worker/supervisor";
 
 export type OpenError = JobError | { code: InputErrorCode; params: JobError["params"] };
-export type OpenSource = "zip" | "folder" | "sample";
+export type OpenSource = "zip" | "folder" | "sample" | "github";
 
 export interface Loaded {
   input: ProjectInput;
@@ -37,17 +37,56 @@ export type ProjectState =
 
 const EMPTY: ProjectState = { status: "idle", error: null, source: null };
 
+export interface RepoValues {
+  address: string;
+  ref: string;
+}
+
+/**
+ * El formulario del repositorio y su descarga. Vive aquí y no en la portada, que se puede desmontar a
+ * mitad: solo en memoria.
+ */
+export interface RepoState {
+  /** Lo escrito. */
+  values: RepoValues;
+  /** Bytes recibidos de la descarga en curso. */
+  received: number;
+  /** El fallo de la última descarga, aunque el proyecto de antes siga abierto. */
+  failure: OpenError | null;
+  /** La descarga ha acabado bien con la persona en otra pantalla: la portada enlaza al proyecto. */
+  arrived: boolean;
+}
+
+const EMPTY_REPO: RepoState = {
+  values: { address: "", ref: "" },
+  received: 0,
+  failure: null,
+  arrived: false,
+};
+
 export function createProjectStore(createSupervisor: () => Supervisor) {
   let state: ProjectState = EMPTY;
   let supervisor: Supervisor | undefined;
   /** Cada acción gasta un número: lo que termina tarde no pinta encima. */
   let generation = 0;
   let download: AbortController | undefined;
+  let repo = EMPTY_REPO;
+  /** El proyecto que había al empezar a descargar: vuelve si la descarga no sale. */
+  let kept: ProjectState | null = null;
   const listeners = new Set<() => void>();
+
+  function emit() {
+    for (const listener of listeners) listener();
+  }
 
   function set(next: ProjectState) {
     state = next;
-    for (const listener of listeners) listener();
+    emit();
+  }
+
+  function setRepo(changes: Partial<RepoState>) {
+    repo = { ...repo, ...changes };
+    emit();
   }
 
   function begin(): number {
@@ -67,6 +106,11 @@ export function createProjectStore(createSupervisor: () => Supervisor) {
   return {
     getState: () => state,
     getServerState: () => EMPTY,
+    getRepo: () => repo,
+    getServerRepo: () => EMPTY_REPO,
+    /** Cambiar lo escrito quita el error de la descarga anterior. */
+    setRepoValues: (values: RepoValues) => setRepo({ values, failure: null }),
+    markArrived: () => setRepo({ arrived: true }),
     subscribe(listener: () => void) {
       listeners.add(listener);
       return () => {
@@ -77,16 +121,29 @@ export function createProjectStore(createSupervisor: () => Supervisor) {
     /** `true`: hay un proyecto que revisar. */
     async open(
       source: OpenSource,
-      read: (signal: AbortSignal) => Promise<ProjectInput>,
+      read: (signal: AbortSignal, onBytes: (received: number) => void) => Promise<ProjectInput>,
     ): Promise<boolean> {
+      // Una descarga puede fallar por cosas ajenas: lo que hubiera abierto no se toca.
+      const before = state.status === "opening" ? kept : state;
+      kept = null;
+      if (source === "github" && before && before.status !== "idle") {
+        kept = before.status === "analyzing" ? { status: "review", ...loaded(before) } : before;
+      }
       const mine = begin();
       const controller = new AbortController();
       download = controller;
+      setRepo({ received: 0, failure: null, arrived: false });
       set({ status: "opening", source });
-      const failed = (error: OpenError) => set({ status: "idle", error, source });
+      const onBytes = (received: number) => {
+        if (mine === generation) setRepo({ received });
+      };
+      const failed = (error: OpenError) => {
+        if (source === "github") setRepo({ failure: error });
+        set(kept ?? { status: "idle", error, source });
+      };
       let input: ProjectInput;
       try {
-        input = await read(controller.signal);
+        input = await read(controller.signal, onBytes);
       } catch (error) {
         if (mine !== generation) return false;
         // Cualquier otro fallo aquí es del navegador al leer: permisos o una carpeta que se ha ido.
@@ -136,7 +193,7 @@ export function createProjectStore(createSupervisor: () => Supervisor) {
       const previous = state;
       begin();
       if (previous.status === "analyzing") set({ status: "review", ...loaded(previous) });
-      else if (previous.status === "opening") set(EMPTY);
+      else if (previous.status === "opening") set(kept ?? EMPTY);
     },
 
     progress: (): Progress | undefined => supervisor?.progress(),

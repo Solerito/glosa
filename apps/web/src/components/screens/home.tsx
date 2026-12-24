@@ -1,12 +1,14 @@
 "use client";
 
-import type { ProjectInput } from "@glosa/engine";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type ChangeEvent, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import type { RepoRequest } from "../../input/github";
 import {
   type DirectoryHandle,
   fromDirectoryHandle,
   fromFileList,
+  fromGitHub,
   fromSample,
   fromZip,
   type InputErrorCode,
@@ -15,12 +17,17 @@ import {
 } from "../../input/sources";
 import { viewHref } from "../../navigation/fragment";
 import type { OpenSource } from "../../project/store";
-import { projectStore, useProject } from "../../project/use-project";
+import { projectStore, useProject, useRepo } from "../../project/use-project";
 import { es } from "../../texts/es";
 import { Button } from "../button";
 import { Notice } from "../notice";
 import { Progress } from "../progress";
+import { formatSize } from "./format";
+import { RepoForm } from "./repo-form";
 import { useHydrated } from "./use-hydrated";
+
+const homeLink =
+  "inline-flex min-h-11 items-center text-verdigris underline underline-offset-4 hover:decoration-2";
 
 type PickerWindow = Window & { showDirectoryPicker?: () => Promise<DirectoryHandle> };
 
@@ -59,11 +66,16 @@ export function Home() {
   const folderButton = useRef<HTMLButtonElement>(null);
   const sampleButton = useRef<HTMLButtonElement>(null);
   const retryButton = useRef<HTMLButtonElement>(null);
+  const addressField = useRef<HTMLInputElement>(null);
+  const { values, received, failure, arrived } = useRepo();
 
   const open = useCallback(
-    async (source: OpenSource, read: (signal: AbortSignal) => Promise<ProjectInput>) => {
+    async (source: OpenSource, read: Parameters<typeof projectStore.open>[1]) => {
       setRejected(null);
-      if (await projectStore.open(source, read)) router.push(`/proyecto${viewHref("revision")}`);
+      if (!(await projectStore.open(source, read))) return;
+      // Una descarga dura: si mientras tanto se ha ido a otra pantalla, no se la mueve.
+      if (source === "github" && window.location.pathname !== "/") projectStore.markArrived();
+      else router.push(`/proyecto${viewHref("revision")}`);
     },
     [router],
   );
@@ -131,9 +143,14 @@ export function Home() {
     void open("folder", () => fromFileList(files));
   }
 
+  function openRepo(request: RepoRequest) {
+    void open("github", (signal, onBytes) => fromGitHub(request, signal, onBytes));
+  }
+
   const openSample = () => void open("sample", fromSample);
   const opening = state.status === "opening" ? state.source : null;
-  const error = state.status === "idle" && !rejected ? state.error : null;
+  const error =
+    state.status === "idle" && state.source !== "github" && !rejected ? state.error : null;
 
   // Al abrir se desmontan los botones y, si no sale bien, vuelven: el foco va detrás.
   const previous = useRef(opening);
@@ -144,8 +161,13 @@ export function Home() {
     // Solo si no está en ningún sitio, o donde lo dejó este efecto al abrir.
     if (source === opening || (at !== document.body && at !== sheet.current)) return;
     if (opening) return sheet.current?.focus();
-    if (projectStore.getState().status !== "idle") return;
-    const button = { zip: zipButton, folder: folderButton, sample: sampleButton };
+    if (projectStore.getState().status !== "idle" && source !== "github") return;
+    const button = {
+      zip: zipButton,
+      folder: folderButton,
+      sample: sampleButton,
+      github: addressField,
+    };
     (retryButton.current ?? (source && button[source].current))?.focus();
   }, [opening]);
 
@@ -161,6 +183,17 @@ export function Home() {
 
       <div className="mt-8 space-y-3 empty:mt-8" aria-live="polite">
         {rejected && <Notice kind="error">{es.errors[rejected]}</Notice>}
+        {arrived && state.status !== "idle" && state.status !== "opening" && (
+          <p className="flex flex-wrap items-center gap-x-3">
+            {es.home.repo.arrived}
+            <Link
+              href={`/proyecto${viewHref(state.status === "done" ? "resumen" : "revision")}`}
+              className={homeLink}
+            >
+              {es.home.repo.seeProject}
+            </Link>
+          </p>
+        )}
         {error && (
           <>
             <Notice kind="error">{es.errors[error.code]}</Notice>
@@ -174,7 +207,9 @@ export function Home() {
       </div>
       {/* Está siempre, para que el lector de pantalla oiga lo que se le pone dentro. */}
       <p role="status" className="sr-only">
-        {opening && es.home.opening[opening]}
+        {opening === "github" && received >= 1_000_000
+          ? es.home.repo.downloaded(`${Math.floor(received / 1_000_000)} MB`)
+          : opening && es.home.opening[opening]}
       </p>
 
       <div className="glossed mt-3">
@@ -189,7 +224,11 @@ export function Home() {
           {opening ? (
             <Line number={1}>
               <div className="space-y-3">
-                <Progress label={es.home.openingLabel}>{es.home.opening[opening]}</Progress>
+                <Progress label={es.home.openingLabel}>
+                  {opening === "github" && received > 0
+                    ? es.home.repo.downloaded(formatSize(received).replace(" ", "\u00a0"))
+                    : es.home.opening[opening]}
+                </Progress>
                 <Button onClick={() => projectStore.cancel()}>{es.home.cancel}</Button>
               </div>
             </Line>
@@ -218,6 +257,16 @@ export function Home() {
                 </div>
               </Line>
               <Line number={3}>
+                <RepoForm
+                  addressRef={addressField}
+                  values={values}
+                  onChange={projectStore.setRepoValues}
+                  disabled={!hydrated}
+                  error={failure && es.errors[failure.code]}
+                  onSubmit={openRepo}
+                />
+              </Line>
+              <Line number={4}>
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                   <span className="text-faded leading-11">{es.home.sampleLead}</span>
                   <button

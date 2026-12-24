@@ -11,7 +11,7 @@ export const es = {
     title: "La documentación, al margen de tu código",
     lead: "Glosa lee un proyecto de TypeScript o JavaScript y te dice qué tiene: funciones y clases, endpoints, relaciones y lo que falta por documentar.",
     privacy:
-      "El código se lee y se analiza en tu navegador. No se ejecuta y no se envía a ningún sitio.",
+      "El código se analiza en tu navegador y no se ejecuta. Lo que abres desde tu equipo no se envía a ningún sitio.",
     noScript: "Glosa necesita JavaScript para leer tu proyecto.",
     dropLabel: "Abrir un proyecto",
     drop: "Suelta aquí un .zip o una carpeta",
@@ -22,10 +22,25 @@ export const es = {
     sample: "Abrir el ejemplo",
     cancel: "Cancelar",
     retry: "Reintentar",
+    repo: {
+      address: "O pega un repositorio público de GitHub",
+      addressExample: "github.com/usuario/proyecto…",
+      ref: "Rama, etiqueta o commit (opcional)",
+      refExample: "main…",
+      submit: "Abrir repositorio",
+      notice: "El servidor de Glosa descarga el repositorio y te lo pasa. No lo guarda.",
+      badAddress:
+        "No es una dirección de un repositorio de GitHub. Escribe, por ejemplo, github.com/usuario/proyecto.",
+      badRef: "No es un nombre de rama válido. Bórralo para usar la rama por defecto.",
+      downloaded: (size: string) => `Descargando el repositorio: ${size}.`,
+      arrived: "El repositorio ya está abierto.",
+      seeProject: "Ver el proyecto",
+    },
     opening: {
       zip: "Leyendo el zip…",
       folder: "Leyendo la carpeta…",
       sample: "Descargando el ejemplo…",
+      github: "Descargando el repositorio…",
     },
     openingLabel: "Apertura del proyecto",
   },
@@ -303,5 +318,17 @@ export const es = {
     "sample-failed": "No se ha podido descargar el ejemplo. Comprueba la conexión.",
     "engine-unavailable":
       "No se ha podido descargar el analizador. Comprueba la conexión y reintenta.",
+    "repo-rejected": "Glosa no ha aceptado la petición. Recarga la página y vuelve a intentarlo.",
+    "repo-not-found":
+      "No se encuentra el repositorio: o no existe o es privado, y GitHub no dice cuál. Revisa la dirección.",
+    "repo-ref-not-found":
+      "No se encuentra: puede faltar el repositorio, ser privado o no existir la rama. Revisa la dirección y la rama.",
+    "repo-too-large":
+      "El repositorio pasa de 40\u00a0MB comprimido. Clónalo y elige solo la carpeta que quieras documentar.",
+    "repo-timeout":
+      "La descarga ha tardado más de 55\u00a0segundos. Reintenta, o clónalo y ábrelo desde tu equipo.",
+    "repo-unavailable": "GitHub no ha respondido bien. Espera un momento y reintenta.",
+    "repo-rate-limited": "Demasiadas descargas seguidas. Espera unos minutos y reintenta.",
+    "repo-offline": "No hay conexión con Glosa. Comprueba la red y reintenta.",
   } satisfies Record<ClientErrorCode | InputErrorCode, string>,
 } as const;

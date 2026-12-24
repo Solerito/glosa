@@ -21,8 +21,10 @@ export function proxy(request: NextRequest): NextResponse {
   return response;
 }
 
-// Todo menos los estáticos, que llevan su CSP fija. No se excluyen las precargas:
-// bastaría mandar su cabecera para recibir un documento sin CSP.
+// Todo menos los estáticos, que llevan su CSP fija, y la ruta exacta `/api/repo`: con el proxy
+// delante, Next guarda hasta 10 MB del cuerpo antes de llamarla, así que ni su tope ni su corte
+// valdrían. No responde documentos. No se excluyen las precargas: bastaría mandar su cabecera para
+// recibir un documento sin CSP.
 export const config = {
-  matcher: ["/((?!_next/static/).*)"],
+  matcher: ["/((?!_next/static/|api/repo$).*)"],
 };
