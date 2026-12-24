@@ -426,7 +426,7 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
 - Rama: `tarea/1.12-exportar-y-privacidad`.
 - Especificación: `docs/specs/1.12-exportar-privacidad-y-despliegue.md`, aprobada por Unai el 2026-12-24.
 - Hecho: exportar en `#vista=exportar`, copiar en Markdown un módulo o una ficha, `/privacidad` con «Borrar todo», uso sin red con un proyecto abierto, tope de JavaScript inicial en CI, `check:headers`, `apps/web/vercel.json`, `docs/despliegue.md` y capturas en `docs/capturas/1.12/`. Detalle en `docs/arquitectura.md`.
-- Comprobado: los cinco pasos de `pnpm verify` en verde en Windows (Playwright a 2 workers): 2.160 pruebas del motor, 454 de la web y 712 E2E (146 saltados). CI de GitHub: en el pull request. Tras las correcciones no hubo segunda pasada de `probador` ni de `guardian`.
+- Comprobado: los cinco pasos de `pnpm verify` en verde en Windows (Playwright a 2 workers): 2.160 pruebas del motor, 454 de la web y 712 E2E (146 saltados). CI de GitHub: falló en el pull request 18, solo en una prueba, porque el WebKit de Linux guarda el zip con `_` en lugar de espacios; la prueba lo admite ahora. Tras las correcciones no hubo segunda pasada de `probador` ni de `guardian`.
 - Hallazgos corregidos, en una ronda, ninguno grave:
   - Una frase falsa sobre el proyecto abierto tras borrar.
   - La cuenta de guardados no se actualizaba.

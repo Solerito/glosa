@@ -118,7 +118,8 @@ for (const [folder, file] of [
   ["CON", "_CON-docs.zip|CON-docs.zip"],
   ["../x", "_x-docs.zip"],
   ["...", "proyecto-docs.zip"],
-  ["taller 👨‍👩‍👧", "taller .*-docs.zip"],
+  // El WebKit de Linux cambia por `_` los espacios y las uniones del emoji: también vale.
+  ["taller 👨‍👩‍👧", "taller[ _].*-docs.zip"],
   ["a\u202Egpj.exe", "a_gpj.exe-docs.zip"],
   [`${"l".repeat(300)}`, "l{100}-docs.zip"],
 ] as const) {
