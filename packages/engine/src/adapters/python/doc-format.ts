@@ -144,7 +144,7 @@ interface Field {
 }
 
 /** `:param x: …` o `@param x: …`. */
-function fieldOf(line: string): Field | null {
+export function fieldOf(line: string): Field | null {
   if (line[0] !== ":" && line[0] !== "@") return null;
   let end = 1;
   while (end < line.length && line.charCodeAt(end) >= 97 && line.charCodeAt(end) <= 122) end += 1;
@@ -157,7 +157,7 @@ function fieldOf(line: string): Field | null {
   return { kind, arg: line.slice(end + 1, colon).trim(), rest: line.slice(colon + 1).trim() };
 }
 
-const isUnderline = (line: string | undefined): boolean => {
+export const isUnderline = (line: string | undefined): boolean => {
   if (line === undefined || line.length < 3) return false;
   for (const char of line) if (char !== "-") return false;
   return true;

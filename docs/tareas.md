@@ -2,7 +2,7 @@
 
 El detalle de cada tarea (archivos, dependencias, criterios y verificación) está en la sección 10 de `PLAN.md`.
 
-**Siguiente: 3.5.**
+**Siguiente: 3.6**, con su especificación por escribir. La fase 4 está bloqueada.
 
 Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `implementador-web`.
 
@@ -47,9 +47,12 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
 - **3.2** Python: relaciones y endpoints (M). Depende de: 3.1. Estado: `hecha`
 - **3.3** C#: símbolos (M). Depende de: 1.6. Estado: `hecha`
 - **3.4** C#: relaciones y endpoints (M). Depende de: 3.3. Estado: `hecha`
-- **3.5** Lenguajes en la web (W, con una entrega previa de M). Depende de: 3.2 y 3.4. Estado: `pendiente`
+- **3.5** Lenguajes en la web (W, con una entrega previa de M). Depende de: 3.2 y 3.4. Estado: `hecha`
+- **3.6** Ampliar el tapado de claves, en todos los lenguajes (M). Añadida el 2026-12-25 a petición de Unai. Depende de: 3.5. Estado: `pendiente`
 
 ## Fase 4: explicaciones y comentarios
+
+**Bloqueada por Unai (2026-12-25).** No se empieza, ni se hace ninguna prueba con IA, hasta que estén hechas la 3.6 y una revisión de todo lo que podría salir del navegador, y Unai dé el visto bueno.
 
 - **4.1** Contexto, prompt y validación (M). Depende de: 1.6. Estado: `pendiente`
 - **4.2** Servidor de IA (W). Depende de: 4.1. Estado: `pendiente`
@@ -68,7 +71,7 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
 
 ## Para Unai
 Solo lo puede hacer él.
-- Revisar y fusionar los pull requests, en orden.
+- Aprobar la especificación de la 3.6, ampliar el tapado de claves, que Claude escribe al cerrar la 3.5 (Unai la pidió el 2026-12-25). Comprobado el 2026-12-25, en todos los lenguajes: una contraseña sin formato conocido se ve si va en una lista, partida con `+`, en la segunda rama de un condicional, en una `lambda` o como argumento sin nombre (`auth=("admin", "…")`, `new NetworkCredential("admin", "…")`). Las de formato conocido (AWS, OpenAI…) se tapan en cualquier sitio, pero solo si van escritas enteras: partida con `+`, una así llega entera a la firma y a lo exportado, sin aviso. Además, el tapado a veces se come texto normal de alrededor (``"`password = '…'` y `fin`."``).
 - Revisar las decisiones del final de `docs/specs/fase-2/2.3-editor-de-readme.md` («Decisiones por revisar» y «Cambios tras aprobarla»).
 - Revisar lo mismo en `docs/specs/fase-2/2.4-diferencias-con-el-readme.md`.
 - Revisar lo mismo en `docs/specs/fase-2/2.5-grafos.md`.
@@ -77,9 +80,10 @@ Solo lo puede hacer él.
 - Revisar lo mismo en `docs/specs/fase-2/2.8-lienzo.md`.
 - Revisar lo mismo en `docs/specs/fase-2/2.9-pantalla-de-diagramas.md`.
 - Revisar lo mismo en `docs/specs/fase-3/3.1-python-simbolos.md`.
-- Revisar lo mismo en `docs/specs/fase-3/3.2-python-relaciones-y-endpoints.md`. Ojo: el enlazador cambia, en contra de `PLAN.md` 10.
+- Revisar lo mismo en `docs/specs/fase-3/3.2-python-relaciones-y-endpoints.md`.
 - Revisar lo mismo en `docs/specs/fase-3/3.3-csharp-simbolos.md`.
-- Revisar lo mismo en `docs/specs/fase-3/3.4-csharp-relaciones-y-endpoints.md`. Ojo: el enlazador vuelve a cambiar, en contra de `PLAN.md` 10.
+- Revisar lo mismo en `docs/specs/fase-3/3.4-csharp-relaciones-y-endpoints.md`.
+- Revisar «Cambios tras aprobarla» de `docs/specs/fase-3/3.5-lenguajes-en-la-web.md`.
 - Desplegar juntas la 3.1 con la 3.2, y la 3.3 con la 3.4: por separado, la web dice «No importa nada» en esos lenguajes.
 - Descargar un SVG y un PNG a mano, también en un iPhone.
 - Pegar en GitHub los cinco diagramas del ejemplo en Mermaid, para ver que los pinta.
@@ -687,7 +691,7 @@ Solo lo puede hacer él.
 - Pendiente:
   - Resuelto en la 3.2: imports, llamadas, herencia y endpoints.
   - Resuelto en la 3.2: hasta entonces, la web decía «No importa nada» y «Ningún archivo importa otro» en Python, y no era cierto.
-  - 3.5: los textos de la web aún dicen que solo se admiten TypeScript y JavaScript; las marcas de Sphinx (`:class:`) se ven en crudo; el buscador pone el campo `Serializer.signer` antes que la clase `Signer`.
+  - Resuelto en la 3.5: los textos de la web decían que solo se admitían TypeScript y JavaScript; las marcas de Sphinx (`:class:`) se veían en crudo; el buscador ponía el campo `Serializer.signer` antes que la clase `Signer`.
   - Sin tarea (motor): 1 MB de `b<c<c<…` en un `.ts` tumba la gramática (`crashed`).
   - Sin tarea (motor): claves en listas, tuplas o `lambda` sin tapar.
 
@@ -741,7 +745,7 @@ Solo lo puede hacer él.
 - Sin comprobar: `#if` en un proyecto real, y que el worker de la web siga con el resto tras un archivo de C# que tumba la gramática (comprobado solo en el motor).
 - Pendiente:
   - Resuelto en la 3.4: `using`, llamadas, herencia y endpoints, y juntar las partes de un `partial`.
-  - 3.5: el README de un proyecto solo de C# dice que ha buscado scripts en `package.json`.
+  - Resuelto en la 3.5: el README de un proyecto solo de C# decía que había buscado scripts en `package.json`.
 
 ### 3.4 C#: relaciones y endpoints (2026-12-25)
 - Rama: `tarea/3.4-csharp-relaciones`.
@@ -765,4 +769,30 @@ Solo lo puede hacer él.
 - La CI falló en WebKit por las pruebas, no por la web: `networkidle` responde al momento si la red ya estuvo quieta, y se cortaba la red con descargas en marcha. Ahora esperan con `settled` (`apps/web/e2e/fixtures.ts`).
 - Sin comprobar: los archivos que tumban la gramática, en el navegador; el comportamiento esperado de ASP.NET, contra un .NET en marcha.
 - Pendiente:
-  - 3.5: la web con los cuatro lenguajes.
+  - Resuelto en la 3.5: la web con los cuatro lenguajes.
+
+### 3.5 Lenguajes en la web (2026-12-25)
+- Rama: `tarea/3.5-lenguajes-en-la-web`.
+- Especificación: `docs/specs/fase-3/3.5-lenguajes-en-la-web.md`, aprobada el 2026-12-25. «Cambios tras aprobarla», por revisar.
+- Hecho:
+  - El ejemplo suma un servicio en Python con FastAPI (`services/estimates`) y otro en C# con Minimal API (`services/notices`). El zip lleva 35 archivos (34 analizados y 1 ignorado) y pesa 18,7 kB: 156 símbolos, 16 endpoints y 5 entidades.
+  - Marcas de Sphinx, reintento de las gramáticas que llegan mal, aviso cuando no se ha podido leer el código, README sin manifiesto de scripts y dos pruebas de arquitectura nuevas.
+  - En la web, los textos nombran los cuatro lenguajes y el buscador pone el nombre entero antes que el que solo acaba así. Capturas en `docs/capturas/3.5/`.
+  - Detalle en `docs/arquitectura.md`.
+- Comprobado: `pnpm check`, `typecheck`, `test` (5032 pruebas en el motor y 700 en la web), `build` y `e2e` (979 pasan y 260 se saltan) en Windows, con Playwright a 2 workers. La portada sigue por debajo de 200 kB de JavaScript. La CI, en el pull request.
+- A mano, en Brave: el ejemplo, un proyecto público de Python (`pallets/click`) y otro de C# (`ardalis/Specification`, 1.942 símbolos), sin errores en la consola. Ahí se vio que el código entre acentos dobles, el normal en Python, se pintaba con acentos sueltos y a veces unía dos trozos: corregido en `comment.ts`, con prueba. El ejemplo se abre y se analiza en 0,6 s en un Chromium sin caché, con el servidor en el mismo equipo (R2). La web publicada sirve `csharp.wasm` comprimida con Brotli.
+- Hallazgos corregidos, en una ronda, ninguno grave:
+  - Medio (`probador`): una gramática que llegaba mal no se volvía a pedir.
+  - Medio (`guardian`), en este documento: decía que las claves de formato conocido se tapan siempre.
+  - Leves: un carácter interno en el nombre de un parámetro, marcas de Sphinx poco comunes, código sin leer que parecía un proyecto vacío, huecos en la prueba de los generadores y la nota de las llamadas seguras.
+- La CI destapó un fallo anterior: al volver atrás enseguida a una dirección escrita a mano, Next recargaba la página y se perdía el proyecto abierto. Corregido en `navigation/fragment.ts`, con una prueba que fallaba siempre.
+- Tras la ronda no hubo otra pasada de `probador` ni de `guardian`.
+- Sin comprobar:
+  - `app/main.py` del ejemplo no se ha ejecutado (sin FastAPI instalado).
+  - Su servicio de C# se ha probado con .NET 8, no con el 10 que pide.
+- Pendiente, sin tarea:
+  - Con seis archivos que tumban la gramática se llega al tope de reinicios y el análisis no termina.
+  - En un proyecto solo de Python, la instalación dice que ha mirado en `package.json`.
+  - `[project.scripts]` de `pyproject.toml` no se lee.
+  - Las directivas de Sphinx como `.. versionchanged::` se ven tal cual: la R9 solo cubre los roles.
+  - Si solo fallan algunos archivos, los diagramas vacíos hablan solo de lo leído sin decirlo.

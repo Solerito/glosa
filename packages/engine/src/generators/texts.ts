@@ -82,6 +82,12 @@ export const TEXTS = {
   missing: "Sin documentar, de más a menos importante",
   reasons: "Por qué importa",
   nothingToCount: "No hay símbolos que contar.",
+  nothingToCountInRead: "No hay símbolos que contar en lo que se ha podido leer.",
+  nothingRead: "No se ha podido leer ningún archivo de código, así que no se sabe qué hay dentro.",
+  someUnread: (count: number) =>
+    count === 1
+      ? "1 archivo de código no se ha podido leer: lo que tenga dentro no está aquí."
+      : `${count} archivos de código no se han podido leer: lo que tengan dentro no está aquí.`,
   summary: (documented: number, total: number) =>
     `Documentados: ${documented} de ${total} (${Math.floor((documented * 100) / total)} %).`,
 };

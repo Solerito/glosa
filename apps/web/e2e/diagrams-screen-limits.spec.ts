@@ -245,6 +245,35 @@ test("R2: hostile fragments are said or ignored, never break, and names stay in 
   expect(await watch.violations()).toEqual([]);
 });
 
+test("going straight back to a typed fragment does not reload the page", async ({ page }) => {
+  await open(page, NESTED);
+  let loads = 0;
+  page.on("load", () => {
+    loads += 1;
+  });
+  await page.evaluate(async () => {
+    const moved = () =>
+      new Promise((resolve) => addEventListener("popstate", resolve, { once: true }));
+    // La segunda sale antes de que Next haya completado la entrada de la primera.
+    for (const type of ["clases", "arquitectura"]) {
+      const arrived = moved();
+      location.hash = `vista=diagramas&tipo=${type}`;
+      await arrived;
+    }
+    history.back();
+  });
+  await expect(page).toHaveURL(/tipo=clases$/);
+  await expect(page.getByRole("link", { name: "Clases", exact: true })).toHaveAttribute(
+    "aria-current",
+    /./,
+  );
+  await expect(heading(page, "Diagramas")).toBeVisible();
+  await settled(page);
+  expect(loads).toBe(0);
+  await chooseType(page, "Dependencias");
+  await expect(drawing(page, "dependencias")).toBeVisible();
+});
+
 const axe = async (page: Page) => {
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
 };

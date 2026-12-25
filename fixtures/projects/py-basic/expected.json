@@ -4456,5 +4456,251 @@
     "constants": [],
     "diagnostics": [],
     "open": { "passesStars": true, "seesStatic": true, "mayConstruct": true }
+  },
+  "shop/signing.py": {
+    "module": {
+      "id": "m:shop/signing.py",
+      "path": "shop/signing.py",
+      "language": "python",
+      "name": "signing",
+      "namespace": "shop",
+      "doc": {
+        "format": "docstring",
+        "summary": "Firma de etiquetas con `hmac`.",
+        "description": "",
+        "params": [],
+        "returns": null,
+        "throws": [],
+        "examples": [],
+        "deprecated": null,
+        "tags": [],
+        "span": {
+          "startLine": 1,
+          "startColumn": 0,
+          "endLine": 1,
+          "endColumn": 41,
+          "startOffset": 0,
+          "endOffset": 41
+        }
+      },
+      "symbolIds": [
+        "s:shop/signing.py#Signer~0"
+      ],
+      "exports": [
+        {
+          "name": "Signer",
+          "symbolId": "s:shop/signing.py#Signer~0",
+          "from": null
+        }
+      ],
+      "lineCount": 27
+    },
+    "symbols": [
+      {
+        "id": "s:shop/signing.py#Signer~0",
+        "moduleId": "m:shop/signing.py",
+        "parentId": null,
+        "kind": "class",
+        "name": "Signer",
+        "qualifiedName": "Signer",
+        "language": "python",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "class Signer",
+        "typeParameters": [],
+        "callable": null,
+        "valueType": null,
+        "doc": {
+          "format": "docstring",
+          "summary": "Firma textos con una clave.",
+          "description": "Se usa como `Signer`; ver\ncómo se firma.\n\nUn ejemplo::\n\n    Signer().sign(\":class:`Signer`\")",
+          "params": [],
+          "returns": null,
+          "throws": [],
+          "examples": [],
+          "deprecated": null,
+          "tags": [],
+          "span": {
+            "startLine": 5,
+            "startColumn": 4,
+            "endLine": 13,
+            "endColumn": 7,
+            "startOffset": 62,
+            "endOffset": 248
+          }
+        },
+        "span": {
+          "startLine": 4,
+          "startColumn": 0,
+          "endLine": 27,
+          "endColumn": 59,
+          "startOffset": 44,
+          "endOffset": 631
+        },
+        "nameSpan": {
+          "startLine": 4,
+          "startColumn": 6,
+          "endLine": 4,
+          "endColumn": 12,
+          "startOffset": 50,
+          "endOffset": 56
+        },
+        "hashText": "class Signer:\u00019cace5fee225eacd\u0001\n\n    \u000109fc696d827c102e\u0001"
+      },
+      {
+        "id": "s:shop/signing.py#Signer.sign~0",
+        "moduleId": "m:shop/signing.py",
+        "parentId": "s:shop/signing.py#Signer~0",
+        "kind": "method",
+        "name": "sign",
+        "qualifiedName": "Signer.sign",
+        "language": "python",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "def sign(self, value)",
+        "typeParameters": [],
+        "callable": {
+          "parameters": [
+            {
+              "name": "value",
+              "type": null,
+              "optional": false,
+              "rest": false,
+              "defaultValue": null
+            }
+          ],
+          "returnType": {
+            "text": "str"
+          },
+          "throws": [],
+          "complexity": 1,
+          "lineCount": 10
+        },
+        "valueType": null,
+        "doc": {
+          "format": "docstring",
+          "summary": "Firma ``value``, como `hmac.new`.",
+          "description": "",
+          "params": [
+            {
+              "name": "value",
+              "text": "Un `str`."
+            }
+          ],
+          "returns": null,
+          "throws": [
+            {
+              "type": "ValueError",
+              "text": "Si está vacío. Ver `check`."
+            }
+          ],
+          "examples": [
+            ">>> Signer().sign(\":func:`x`\")"
+          ],
+          "deprecated": null,
+          "tags": [],
+          "span": {
+            "startLine": 16,
+            "startColumn": 8,
+            "endLine": 23,
+            "endColumn": 11,
+            "startOffset": 285,
+            "endOffset": 528
+          }
+        },
+        "span": {
+          "startLine": 15,
+          "startColumn": 4,
+          "endLine": 24,
+          "endColumn": 20,
+          "startOffset": 254,
+          "endOffset": 549
+        },
+        "nameSpan": {
+          "startLine": 15,
+          "startColumn": 8,
+          "endLine": 15,
+          "endColumn": 12,
+          "startOffset": 258,
+          "endOffset": 262
+        },
+        "hashText": "def sign(self, value):return value"
+      },
+      {
+        "id": "s:shop/signing.py#Signer.check~0",
+        "moduleId": "m:shop/signing.py",
+        "parentId": "s:shop/signing.py#Signer~0",
+        "kind": "method",
+        "name": "check",
+        "qualifiedName": "Signer.check",
+        "language": "python",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "def check(self)",
+        "typeParameters": [],
+        "callable": {
+          "parameters": [],
+          "returnType": null,
+          "throws": [],
+          "complexity": 1,
+          "lineCount": 2
+        },
+        "valueType": null,
+        "doc": {
+          "format": "docstring",
+          "summary": "Sin cerrar :class:`Signer, y vacía :class:``.",
+          "description": "",
+          "params": [],
+          "returns": null,
+          "throws": [],
+          "examples": [],
+          "deprecated": null,
+          "tags": [],
+          "span": {
+            "startLine": 27,
+            "startColumn": 8,
+            "endLine": 27,
+            "endColumn": 59,
+            "startOffset": 580,
+            "endOffset": 631
+          }
+        },
+        "span": {
+          "startLine": 26,
+          "startColumn": 4,
+          "endLine": 27,
+          "endColumn": 59,
+          "startOffset": 555,
+          "endOffset": 631
+        },
+        "nameSpan": {
+          "startLine": 26,
+          "startColumn": 8,
+          "endLine": 26,
+          "endColumn": 13,
+          "startOffset": 559,
+          "endOffset": 564
+        },
+        "hashText": "def check(self):"
+      }
+    ],
+    "imports": [],
+    "references": [],
+    "endpoints": [],
+    "mounts": [],
+    "routers": [],
+    "constants": [],
+    "diagnostics": [],
+    "open": {
+      "passesStars": true,
+      "seesStatic": true,
+      "mayConstruct": true
+    }
   }
 }

@@ -1,7 +1,9 @@
 import type { ReferenceData } from "../../project/reference";
-import { failReasonTexts } from "../../texts/es-project";
+import { unreadText } from "../../project/summary";
+import { failReasonText } from "../../texts/es-project";
 import { referenceTexts } from "../../texts/es-reference";
 import { InlineText } from "../comment";
+import { Notice } from "../notice";
 import { formatNumber } from "../screens/format";
 import { ScreenTitle } from "../screens/screen-title";
 import { Go, LinkTo, MoreList, Passage, resolver } from "./parts";
@@ -26,6 +28,7 @@ export function ReferenceHome({ data }: { data: ReferenceData }) {
     if (folder !== previous) firstOfFolder.add(file.path);
     previous = folder;
   }
+  const unread = unreadText(data.model);
 
   return (
     <div className="space-y-10">
@@ -36,46 +39,50 @@ export function ReferenceHome({ data }: { data: ReferenceData }) {
         </p>
       </header>
 
-      <Passage title={texts.endpoints}>
-        {data.endpoints.length === 0 ? (
-          <p>{texts.noEndpoints}</p>
-        ) : (
-          <MoreList
-            id="endpoints"
-            className="divide-y divide-faded/30 rounded bg-leaf px-4"
-            items={data.endpoints}
-            keyOf={(_, index) => String(index)}
-            render={({ endpoint, handler, path }) => (
-              <div className="py-3">
-                <p className="break-all font-mono text-sm" translate="no">
-                  <strong>{endpoint.method}</strong> {endpoint.path}
-                </p>
-                {endpoint.confidence !== "exact" && (
-                  <p className="text-sm">
-                    {endpoint.confidence === "inferred" ? texts.inferred : texts.ambiguous}
+      {unread && <Notice kind="error">{unread}</Notice>}
+
+      {!unread && (
+        <Passage title={texts.endpoints}>
+          {data.endpoints.length === 0 ? (
+            <p>{texts.noEndpoints}</p>
+          ) : (
+            <MoreList
+              id="endpoints"
+              className="divide-y divide-faded/30 rounded bg-leaf px-4"
+              items={data.endpoints}
+              keyOf={(_, index) => String(index)}
+              render={({ endpoint, handler, path }) => (
+                <div className="py-3">
+                  <p className="break-all font-mono text-sm" translate="no">
+                    <strong>{endpoint.method}</strong> {endpoint.path}
                   </p>
-                )}
-                <p className="text-faded text-sm">{texts.framework(endpoint.framework)}</p>
-                <div className="flex flex-wrap items-center gap-x-3">
-                  {handler ? (
-                    <>
-                      <span className="text-sm">{texts.handler}</span>
-                      <LinkTo link={handler} />
-                    </>
-                  ) : (
-                    <>
-                      <span className="text-sm">{texts.noHandler}</span>
-                      <Go to={{ module: path, line: endpoint.at.span.startLine }}>
-                        <span translate="no">{path}</span>
-                      </Go>
-                    </>
+                  {endpoint.confidence !== "exact" && (
+                    <p className="text-sm">
+                      {endpoint.confidence === "inferred" ? texts.inferred : texts.ambiguous}
+                    </p>
                   )}
+                  <p className="text-faded text-sm">{texts.framework(endpoint.framework)}</p>
+                  <div className="flex flex-wrap items-center gap-x-3">
+                    {handler ? (
+                      <>
+                        <span className="text-sm">{texts.handler}</span>
+                        <LinkTo link={handler} />
+                      </>
+                    ) : (
+                      <>
+                        <span className="text-sm">{texts.noHandler}</span>
+                        <Go to={{ module: path, line: endpoint.at.span.startLine }}>
+                          <span translate="no">{path}</span>
+                        </Go>
+                      </>
+                    )}
+                  </div>
                 </div>
-              </div>
-            )}
-          />
-        )}
-      </Passage>
+              )}
+            />
+          )}
+        </Passage>
+      )}
 
       <Passage title={texts.modules}>
         {byFolder.length === 0 ? (
@@ -100,7 +107,7 @@ export function ReferenceHome({ data }: { data: ReferenceData }) {
                   </Go>
                   <span className="text-faded text-sm tabular-nums">
                     {file.failure
-                      ? texts.failedDetail(failReasonTexts[file.failure])
+                      ? texts.failedDetail(failReasonText(file.failure, file.language))
                       : symbolCount(file.symbols)}
                   </span>
                 </p>

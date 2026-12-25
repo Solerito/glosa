@@ -78,7 +78,12 @@ export function createHighlighter(host: GrammarHost & HighlightHost): Highlighte
   function loadText(id: GrammarId): Promise<string> {
     let text = texts.get(id);
     if (!text) {
-      text = (async () => host.loadHighlights(id))().catch((error: unknown) => {
+      text = (async () => {
+        const loaded = await host.loadHighlights(id);
+        // Una consulta no empieza por `<`: es una página, como la de un portal cautivo. No se guarda.
+        if (loaded.trimStart().startsWith("<")) throw new Error("no es una consulta");
+        return loaded;
+      })().catch((error: unknown) => {
         texts.delete(id);
         throw new HighlightQueryError(id, error);
       });

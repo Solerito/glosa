@@ -3,6 +3,7 @@
  * Cada frase afirma solo lo que se ha mirado: con una carpeta o sin las pruebas, lo dice.
  */
 import type { DiagramGraph, ProjectModel, SymbolNode } from "@glosa/engine";
+import { unreadText } from "../../project/summary";
 import { diagramTexts as texts } from "../../texts/es-diagrams";
 import { overloadKey } from "./functions";
 import type { Params } from "./params";
@@ -44,6 +45,14 @@ export function emptyOf(model: ProjectModel, params: Params, chosen: Choices): E
     : { text: texts.nothing, actions: [] };
   /** Todo lo que habría está en archivos de prueba. */
   const onlyTests = (text: string): Empty => ({ text, actions: [includeTests(), ...andFolder] });
+
+  // Las tablas salen de Prisma y SQL; lo demás, del código: si no se ha leído, no se afirma nada.
+  const unread = kind === "entities" ? null : unreadText(model);
+  if (unread) {
+    // Sin código leído, los módulos que haya son de pruebas.
+    const tests = !chosen.tests && model.modules.length > 0 ? [includeTests()] : [];
+    return { text: unread, actions: [...tests, ...andFolder] };
+  }
 
   if (kind === "entities") {
     if (model.entities.length === 0) {
@@ -163,6 +172,10 @@ export function bareOf(
   if (graph.nodes.length === 0 || graph.edges.length > 0 || graph.omitted.edges > 0) return null;
   const { folder, direction } = params;
   if (graph.kind === "dependencies") {
+    const unread = unreadText(model);
+    if (unread) {
+      return { text: unread, actions: folder === null ? [] : [removeFolder()] };
+    }
     const hidden = !chosen.tests && hasTestImports(model, folder);
     return {
       text: folder === null ? texts.noImports : texts.noImportsInFolder,

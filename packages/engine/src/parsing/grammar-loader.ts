@@ -14,6 +14,9 @@ export class GrammarLoadError extends Error {
   }
 }
 
+/** Así empieza todo `.wasm`: `\0asm`. */
+const WASM_MAGIC = [0x00, 0x61, 0x73, 0x6d];
+
 type GrammarLoader = (id: GrammarId) => Promise<Language>;
 
 const loaders = new WeakMap<GrammarHost, GrammarLoader>();
@@ -29,8 +32,10 @@ export function grammarLoaderFor(host: GrammarHost): GrammarLoader {
 }
 
 /**
- * Carga cada gramática solo cuando se pide y una sola vez. Si falla el arranque o el host, se puede
- * reintentar. Si tree-sitter rechaza los bytes, el fallo se guarda: cada intento pierde memoria.
+ * Carga cada gramática solo cuando se pide y una sola vez. Se puede reintentar si falla el arranque o
+ * el host, o si lo que llega no es un `.wasm`, como la página de un portal cautivo: no llega a
+ * tree-sitter. Si es un `.wasm` y tree-sitter lo rechaza, el fallo se guarda: cada intento pierde
+ * memoria.
  */
 function createGrammarLoader(host: GrammarHost): GrammarLoader {
   const languages = new Map<GrammarId, Promise<Language>>();
@@ -38,7 +43,9 @@ function createGrammarLoader(host: GrammarHost): GrammarLoader {
   async function fetchBytes(id: GrammarId): Promise<Uint8Array> {
     await initRuntime(host);
     try {
-      return await host.loadGrammar(id);
+      const bytes = await host.loadGrammar(id);
+      if (!WASM_MAGIC.every((byte, at) => bytes[at] === byte)) throw new Error("no es un wasm");
+      return bytes;
     } catch (error) {
       throw new GrammarLoadError(id, error);
     }

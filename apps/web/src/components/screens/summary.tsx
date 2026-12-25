@@ -58,36 +58,42 @@ export function Summary({ project }: { project: StoredProject }) {
           ]}
         />
       </Block>
-      <Block title={summaryTexts.found}>
-        <Counts
-          rows={[
-            [summaryTexts.symbols, summary.symbols],
-            [summaryTexts.endpoints, summary.endpoints],
-            [summaryTexts.relations, summary.relations],
-          ]}
-        />
-      </Block>
-      <Block title={summaryTexts.documentation}>
-        {documentedPercent === null ? (
-          <p>{summaryTexts.nothingPublic}</p>
-        ) : (
-          <div className="max-w-sm space-y-2">
-            <p>
-              {summaryTexts.documented(
-                documentedPercent,
-                formatNumber(documented),
-                formatNumber(summary.public),
-              )}
-            </p>
-            <progress
-              className="bar"
-              aria-label={summaryTexts.documentation}
-              value={documented}
-              max={summary.public}
+      {summary.unread ? (
+        <Notice kind="error">{summary.unread}</Notice>
+      ) : (
+        <>
+          <Block title={summaryTexts.found}>
+            <Counts
+              rows={[
+                [summaryTexts.symbols, summary.symbols],
+                [summaryTexts.endpoints, summary.endpoints],
+                [summaryTexts.relations, summary.relations],
+              ]}
             />
-          </div>
-        )}
-      </Block>
+          </Block>
+          <Block title={summaryTexts.documentation}>
+            {documentedPercent === null ? (
+              <p>{summaryTexts.nothingPublic}</p>
+            ) : (
+              <div className="max-w-sm space-y-2">
+                <p>
+                  {summaryTexts.documented(
+                    documentedPercent,
+                    formatNumber(documented),
+                    formatNumber(summary.public),
+                  )}
+                </p>
+                <progress
+                  className="bar"
+                  aria-label={summaryTexts.documentation}
+                  value={documented}
+                  max={summary.public}
+                />
+              </div>
+            )}
+          </Block>
+        </>
+      )}
       <Block title={summaryTexts.notices}>
         {summary.groups.length === 0 ? (
           <p>{summaryTexts.noNotices}</p>

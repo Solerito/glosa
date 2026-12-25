@@ -128,7 +128,7 @@ flowchart LR
 Reglas de dependencia, comprobadas por una prueba que lee los `import`:
 - `engine` no importa React, Next, DOM ni `fetch`.
 - Los generadores solo importan `model/`: nunca adaptadores ni `web-tree-sitter`.
-- El enlazador no conoce ningún lenguaje: pregunta al adaptador.
+- El enlazador no nombra ningún lenguaje: usa lo que declara el adaptador y le pregunta a dónde lleva un import.
 - `web` importa solo lo que exporta `@glosa/engine`.
 
 ### 4.1 Carpetas
@@ -435,6 +435,8 @@ Los tipos auxiliares que aquí solo se nombran (`RawImport`, `DocDraft`, `Export
 `extract` es síncrono y `crypto.subtle` no: los hashes los calcula `analyzeProject` al terminar cada archivo. El README, los grafos y el contexto de la IA son funciones puras sobre `ProjectModel` y no necesitan mensaje propio.
 
 **Añadir un lenguaje:** carpeta en `adapters/`, una línea en `registry.ts`, su gramática en `scripts/copy-grammars.mjs` y un proyecto en `fixtures/`. La batería de contrato de adaptadores se le aplica sola.
+
+El enlazador sabe buscar un nombre de dos formas: por los imports de cada archivo (TypeScript, JavaScript y Python) y por espacio de nombres (C#, con `scoped`). El adaptador elige una y entrega datos, nunca reglas. Si un lenguaje no cabe en ninguna, ampliar el enlazador es una tarea aparte, con su especificación, y los resultados esperados de los demás lenguajes no pueden cambiar. Decidido el 2026-12-25, tras la 3.2 y la 3.4.
 
 ### 4.4 Límites conocidos del análisis
 - Las llamadas se resuelven por imports, ámbito y nombre, no por tipos. `obj.save()` con varias clases con `save` sale como `ambiguous`.
@@ -1118,7 +1120,7 @@ Convenciones:
 - Acepta: clases, funciones, decoradores, `__all__`, docstrings (Google, NumPy y reST), tipos y `async`.
 
 **3.2 Python: relaciones y endpoints** — M. Depende de: 3.1.
-- Acepta: imports relativos y de paquete, carpeta `src`; FastAPI con prefijo de router, Flask y Django; no toca nada fuera de su adaptador.
+- Acepta: imports relativos y de paquete, carpeta `src`; FastAPI con prefijo de router, Flask y Django; fuera de su adaptador solo amplía el enlazador, sin nombrar el lenguaje (4.3).
 
 **3.3 C#: símbolos** — M. Depende de: 1.6. `engine/adapters/csharp/*`, `fixtures/projects/cs-basic`.
 - Acepta: namespaces de archivo, `partial`, records, propiedades, genéricos, atributos y comentarios XML.

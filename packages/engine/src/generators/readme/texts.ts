@@ -23,6 +23,11 @@ export const REQUIREMENT_NAMES: ReadonlyMap<string, string> = new Map([
   ["dotnet", ".NET"],
 ]);
 
+const UNREAD = (count: number) =>
+  count === 1
+    ? "1 archivo de código no se ha podido leer."
+    : `${count} archivos de código no se han podido leer.`;
+
 const ELEMENTS = (count: number) =>
   count === 1
     ? "Y 1 elemento más que no cabe aquí."
@@ -90,6 +95,9 @@ export const README_TEXTS = {
   script: "Script",
   runs: "Qué ejecuta",
   noScripts: "No se han encontrado scripts para usar el proyecto.",
+  noScriptsManifest:
+    "No se han encontrado scripts para usar el proyecto: no hay ningún manifiesto del que se " +
+    "sepan leer.",
   // Las frases con nombres en medio van en dos trozos.
   scriptsWithManagers: [
     "Hay más de un gestor de paquetes para los scripts de ",
@@ -127,6 +135,10 @@ export const README_TEXTS = {
   method: "Método",
   path: "Ruta",
   noEndpoints: "No se han encontrado endpoints en el código analizado.",
+  noEndpointsRead:
+    "No se ha podido leer ningún archivo de código, así que no se sabe qué endpoints hay.",
+  unread: UNREAD,
+  mayMissEndpoints: (count: number) => `Puede faltar alguno: ${UNREAD(count)}`,
   onlyHiddenEndpoints: "No queda ningún endpoint que enseñar.",
   hiddenEndpoints: (count: number) =>
     count === 1

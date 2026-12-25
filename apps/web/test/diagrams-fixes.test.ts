@@ -144,7 +144,7 @@ describe("empty diagrams say only what has been looked at", () => {
   it("R14: the classes are in tests, not the whole project or folder", () => {
     const folder = emptyOf(filtered, params({ kind: "classes", folder: "only" }), chosen());
     expect(folder.text).toBe(
-      "Las clases, interfaces, estructuras y enumeraciones de esta carpeta están en archivos de prueba, y ahora no salen.",
+      "Las clases, interfaces, registros, estructuras y enumeraciones de esta carpeta están en archivos de prueba, y ahora no salen.",
     );
     expect(labels(folder.actions)).toEqual(["Incluir archivos de prueba", "Quitar la carpeta"]);
     const none = emptyOf(filtered, params({ kind: "classes", folder: "lib" }), chosen());

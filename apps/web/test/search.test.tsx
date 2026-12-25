@@ -54,6 +54,21 @@ describe("search index", () => {
     expect(names(built.search("save"))).toEqual(["save", "saveAll", "saveLater", "saveNow"]);
   });
 
+  it("3.5 R10: the whole name goes before what only ends like it", async () => {
+    const built = await index([
+      hit("Serializer.signer"),
+      hit("signerFor"),
+      hit("Signer", { exported: false }),
+      hit("Other.signer", { exported: false }),
+    ]);
+    expect(names(built.search("signer"))).toEqual([
+      "Signer",
+      "Serializer.signer",
+      "Other.signer",
+      "signerFor",
+    ]);
+  });
+
   it("R2 looks at paths from two letters on, and finds `$` and `_`", async () => {
     const built = await index([hit("alpha", { path: "db/x.ts" }), hit("$scope"), hit("_private")]);
     expect(names(built.search("db"))).toEqual(["alpha"]);

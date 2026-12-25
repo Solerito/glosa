@@ -13,7 +13,8 @@ export type Block =
   | { kind: "list"; ordered: boolean; items: Inline[][] }
   | { kind: "code"; text: string };
 
-const INLINE = /(`[^`\n]+`|\{@link(?:code|plain)?\s[^{}]*\})/;
+/** El código va entre acentos simples o dobles, que son los normales en Python. */
+const INLINE = /(``[^`\n]+(?:`[^`\n]+)*`?``(?!`)|`[^`\n]+`|\{@link(?:code|plain)?\s[^{}]*\})/;
 // `[\s\S]` y no `.`: con un separador de línea dentro, `.*$` retrocedía espacio a espacio.
 const BULLET = /^\s{0,8}(?:([-*+])|\d{1,4}[.)])\s+([\s\S]*)$/;
 
@@ -21,6 +22,7 @@ export function parseInline(text: string): Inline[] {
   return text.split(INLINE).flatMap((part, index): Inline[] => {
     if (part === "") return [];
     if (index % 2 === 0) return [{ kind: "text", text: part }];
+    if (part.startsWith("``")) return [{ kind: "code", text: part.slice(2, -2).trim() }];
     if (part.startsWith("`")) return [{ kind: "code", text: part.slice(1, -1) }];
     const inside = part.slice(part.search(/\s/), -1).trim();
     const space = inside.search(/[\s|]/);

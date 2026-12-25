@@ -4,8 +4,24 @@
  * misma y que no se vuelve a juntar aquí. Las páginas de error tienen lo suyo en `es-shell.ts`.
  * Para una pantalla nueva: archivo nuevo, y su marca en `e2e/bundle.spec.ts`.
  */
+import type { LanguageId } from "@glosa/engine";
 import type { InputErrorCode } from "../input/sources";
 import type { ClientErrorCode } from "../worker/supervisor";
+
+/** Los lenguajes admitidos, escritos una vez: los demás textos los nombran desde aquí. */
+export const languageNames = {
+  typescript: "TypeScript",
+  javascript: "JavaScript",
+  python: "Python",
+  csharp: "C#",
+} satisfies Record<LanguageId, string>;
+
+/** «A, B y C», o con «o». */
+export const listed = (names: string[], type: "conjunction" | "disjunction" = "conjunction") =>
+  new Intl.ListFormat("es", { type }).format(names);
+
+export const supported = (type?: "conjunction" | "disjunction") =>
+  listed(Object.values(languageNames), type);
 
 export const es = {
   meta: {
@@ -14,7 +30,7 @@ export const es = {
   },
   home: {
     title: "La documentación, al margen de tu código",
-    lead: "Glosa lee un proyecto de TypeScript o JavaScript y te dice qué tiene: funciones y clases, endpoints, relaciones y lo que falta por documentar.",
+    lead: `Glosa lee un proyecto de ${supported("disjunction")} y te dice qué tiene: funciones y clases, endpoints, relaciones y lo que falta por documentar.`,
     privacy:
       "El código se analiza en tu navegador y no se ejecuta. Lo que abres desde tu equipo no se envía a ningún sitio.",
     noScript: "Glosa necesita JavaScript para leer tu proyecto.",
@@ -100,7 +116,7 @@ export const es = {
     "too-many-entries":
       "Tiene más de 20.000 archivos y carpetas. Comprime o elige solo la carpeta con el código.",
     "too-many-files": "Hay más de 5.000 archivos incluidos. Excluye carpetas y analiza otra vez.",
-    "no-supported-files": "No hay código compatible. Se admiten TypeScript y JavaScript.",
+    "no-supported-files": `No hay código compatible. Se admiten ${supported()}.`,
     "runtime-unavailable":
       "No se ha podido cargar el analizador. Comprueba la conexión y reintenta.",
     "stored-version": "El proyecto guardado es de otra versión. Ábrelo otra vez.",

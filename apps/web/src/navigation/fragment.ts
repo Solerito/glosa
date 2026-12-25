@@ -132,6 +132,8 @@ let entries = 0;
 let returning: number | null = null;
 const positions = new Map<number, number>();
 let watching = false;
+/** El último estado que Next completó. */
+let completed: unknown = null;
 
 const numberOf = (state: unknown) => (state as { glosaEntry?: number } | null)?.glosaEntry ?? 0;
 
@@ -150,6 +152,9 @@ function watch() {
       entries += 1;
       entry = entries;
       returning = null;
+      // Next copia lo suyo de la entrada actual, que aquí no tiene nada, y lo completa más tarde. Si
+      // se vuelve a ella antes, recarga la página: se le pone primero lo de la anterior.
+      if (completed) window.history.replaceState(completed, "", window.location.href);
       window.history.replaceState({ glosaEntry: entry }, "", window.location.href);
     } else {
       entry = numberOf(state);
@@ -163,6 +168,7 @@ function watch() {
 }
 
 function notify() {
+  completed = window.history.state ?? completed;
   for (const changed of listeners) changed();
 }
 
@@ -223,6 +229,7 @@ export function followViewLink(
 
 function subscribe(changed: () => void) {
   watch();
+  completed = window.history.state ?? completed;
   listeners.add(changed);
   return () => {
     listeners.delete(changed);

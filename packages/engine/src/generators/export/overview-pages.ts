@@ -3,6 +3,7 @@ import type { ProjectModel } from "../../model/project";
 import { codeSpan, flat, inline, table } from "../markdown";
 import type { Reference, ReferenceModule } from "../reference/build";
 import { CERTAINTY, REASONS, TEXTS } from "../texts";
+import { unreadSources } from "../unread";
 import { href, linked, type Targets } from "./links";
 
 /** De la descripción de un módulo en el índice. */
@@ -23,8 +24,16 @@ function summaryOf({ doc }: ReferenceModule): string {
   return `: ${inline(`${text.slice(0, end)}…`)}`;
 }
 
+/** Los módulos, o por qué faltan: sin leer nada, no se sabe si los hay. */
+function moduleSections(model: ProjectModel, sections: string[]): string[] {
+  const { count, isAll } = unreadSources(model);
+  if (isAll) return [TEXTS.nothingRead];
+  if (count > 0) return [TEXTS.someUnread(count), ...sections];
+  return sections.length > 0 ? sections : [TEXTS.noModules];
+}
+
 export function indexPage(
-  name: string,
+  model: ProjectModel,
   { modules }: Reference,
   targets: Targets,
   files: readonly string[],
@@ -53,10 +62,10 @@ export function indexPage(
     ]);
   const others = files.map((file) => `- ${link(titles[file] ?? file, from, file)}`);
   return page([
-    `# ${codeSpan(name) || TEXTS.index}`,
+    `# ${codeSpan(model.name) || TEXTS.index}`,
     others.join("\n"),
     `## ${TEXTS.modules}`,
-    ...(sections.length > 0 ? sections : [TEXTS.noModules]),
+    ...moduleSections(model, sections),
   ]);
 }
 
@@ -96,7 +105,13 @@ export function coveragePage(model: ProjectModel, targets: Targets): string {
   const paths = new Map(model.modules.map(({ id, path }) => [id, path]));
   const symbols = new Map(model.symbols.map((symbol) => [symbol.id, symbol]));
   const parts = [`# ${TEXTS.coverage}`, link(TEXTS.index, from, "indice.md")];
-  if (total === 0) return page([...parts, TEXTS.nothingToCount]);
+  const { count, isAll } = unreadSources(model);
+  if (isAll) return page([...parts, TEXTS.nothingRead]);
+  const unread = count > 0 ? [TEXTS.someUnread(count)] : [];
+  if (total === 0) {
+    const nothing = count > 0 ? TEXTS.nothingToCountInRead : TEXTS.nothingToCount;
+    return page([...parts, nothing, ...unread]);
+  }
 
   const moduleRows = byModule.map(({ moduleId, documented, total }) => {
     const path = paths.get(moduleId) ?? "";
@@ -104,6 +119,7 @@ export function coveragePage(model: ProjectModel, targets: Targets): string {
   });
   parts.push(
     TEXTS.summary(documented, total),
+    ...unread,
     `## ${TEXTS.byModule}`,
     table([TEXTS.module, TEXTS.documented], moduleRows),
   );

@@ -19,8 +19,9 @@ export interface Violation {
   line: number;
 }
 
-interface Token {
-  type: "word" | "string" | "punct" | "other";
+export interface Token {
+  /** `template` es un trozo de una plantilla con `${}`; `regex`, una expresión regular entera. */
+  type: "word" | "string" | "template" | "regex" | "punct" | "other";
   value: string;
   line: number;
 }
@@ -226,7 +227,7 @@ function isForbiddenGlobal(tokens: Token[], i: number): boolean {
 }
 
 /** Las directivas van en comentarios, así que se señalan mientras se separan los tokens. */
-function tokenize(source: string): { tokens: Token[]; violations: Violation[] } {
+export function tokenize(source: string): { tokens: Token[]; violations: Violation[] } {
   const tokens: Token[] = [];
   const violations: Violation[] = [];
   /** Llaves abiertas; `true` si la llave es la de un `${` de una plantilla. */
@@ -247,12 +248,13 @@ function tokenize(source: string): { tokens: Token[]; violations: Violation[] } 
       if (char === "`") {
         i += 1;
         // Solo una plantilla sin `${}` vale como nombre de módulo.
-        push(isFirstPart ? "string" : "other", value, startLine);
+        push(isFirstPart ? "string" : "template", value, startLine);
         return;
       }
       if (char === "$" && source.charAt(i + 1) === "{") {
         i += 2;
         braces.push(true);
+        push("template", value, startLine);
         push("other", "${", startLine);
         return;
       }
@@ -288,8 +290,8 @@ function tokenize(source: string): { tokens: Token[]; violations: Violation[] } 
       else if (char === "[") inClass = true;
       else if (char === "]") inClass = false;
       else if (char === "/" && !inClass) {
+        push("regex", source.slice(i, end + 1));
         i = end + 1;
-        push("other", "regex");
         return true;
       }
     }

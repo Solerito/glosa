@@ -79,7 +79,7 @@ export const referenceTexts = {
   callDiagram: "Ver sus llamadas en un diagrama",
   possible: "Posibles",
   confidenceNote:
-    "Segura: el destino está identificado por un import o por el archivo. Posible: se ha deducido por el nombre y puede ser otro.",
+    "Segura: lo escrito en el código identifica el destino. Posible: se ha deducido por el nombre y puede ser otro.",
   noCalls: "No llama a nada que se haya podido reconocer.",
   noCallers: "No se ha visto ninguna llamada en este proyecto.",
   noCallersNote: "Solo se ven las llamadas directas, no los usos como valor.",

@@ -16,8 +16,9 @@ const NAME = "taller";
 /** Con hora local, que es como la lee el zip: así no cambia con la zona horaria. */
 const DATE = new Date(2026, 0, 1, 12, 0, 0);
 /** Lo que deja quien prueba el ejemplo en su equipo, y que no se publica. */
+const LOCAL_FOLDERS = new Set(["node_modules", "__pycache__", ".venv", "bin", "obj"]);
 const isLocal = (name) =>
-  name === "node_modules" || (name.startsWith(".env") && name !== ".env.example");
+  LOCAL_FOLDERS.has(name) || (name.startsWith(".env") && name !== ".env.example");
 
 /** Las rutas de los archivos, con `/`. */
 function list(folder, prefix = "") {

@@ -1,5 +1,6 @@
 /** Textos de la pantalla de diagramas: se cargan con ella, no con la portada. */
 import type { DiagramGraph } from "@glosa/engine";
+import { supported } from "./es";
 
 type NodeType = DiagramGraph["nodes"][number]["type"];
 type Kind = DiagramGraph["kind"];
@@ -96,21 +97,21 @@ export const diagramTexts = {
   failed: "No se ha podido colocar el dibujo. Abajo tienes las relaciones en una tabla.",
   unprepared: "No se ha podido preparar el diagrama.",
   retry: "Reintentar",
-  empty:
-    "No hay módulos que dibujar. Hace falta al menos un archivo de TypeScript o JavaScript que se haya podido leer y que no sea de pruebas.",
+  empty: `No hay módulos que dibujar. Hace falta al menos un archivo de ${supported("disjunction")} que se haya podido leer y que no sea de pruebas.`,
   emptyFolder: "En esta carpeta no hay nada de este diagrama.",
   nothing: "No hay nada que dibujar con estos filtros.",
   onlyTestsInFolder: "En esta carpeta solo hay archivos de prueba, y ahora no salen.",
   testTables: (folder: boolean) =>
     `Las tablas ${folder ? "de esta carpeta" : "del proyecto"} están en archivos de prueba, y ahora no salen.`,
   testClasses: (folder: boolean) =>
-    `Las clases, interfaces, estructuras y enumeraciones ${folder ? "de esta carpeta" : "del proyecto"} están en archivos de prueba, y ahora no salen.`,
+    `Las clases, interfaces, registros, estructuras y enumeraciones ${folder ? "de esta carpeta" : "del proyecto"} están en archivos de prueba, y ahora no salen.`,
   testsNotSeen: "Las pruebas no se han mirado.",
   testsAndExamplesNotSeen: "Las carpetas de pruebas y de ejemplos no se han mirado.",
   noImports: "Ningún archivo importa otro.",
   noImportsInFolder: "Ningún archivo de esta carpeta importa otro de ella.",
-  noClasses: "No hay clases, interfaces, estructuras ni enumeraciones.",
-  noClassesInFolder: "En esta carpeta no hay clases, interfaces, estructuras ni enumeraciones.",
+  noClasses: "No hay clases, interfaces, registros, estructuras ni enumeraciones.",
+  noClassesInFolder:
+    "En esta carpeta no hay clases, interfaces, registros, estructuras ni enumeraciones.",
   noRelatedClasses: "Ninguna clase hereda ni implementa otra.",
   noRelatedInFolder: "Ninguna clase de esta carpeta hereda ni implementa otra de ella.",
   lonely: {
