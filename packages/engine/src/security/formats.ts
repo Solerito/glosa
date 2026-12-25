@@ -7,6 +7,10 @@ interface Format {
   /** El primer grupo se conserva y el segundo se tapa. */
   pattern: RegExp;
   accepts?: (secret: string) => boolean;
+  /** De una cadena de conexión: en C# se mira además que lo tapado esté escrito. */
+  connection?: boolean;
+  /** Aprendido con C#: solo con `extended`. */
+  onlyExtended?: boolean;
 }
 
 /** Donde no sigue una palabra ya empezada. Un salto o un tabulador escritos, `\n`, no lo son. */
@@ -72,19 +76,43 @@ const FORMATS: readonly Format[] = [
   {
     pattern: /([;"'](?:Password|Pwd)=)([^;"'`\r\n]{1,200})(?=[;"'])/gi,
     accepts: notPlaceholder,
+    connection: true,
+  },
+  // Con espacios alrededor del `=`, solo detrás de otro par que dice que es una de conexión.
+  {
+    pattern:
+      /((?<![A-Za-z0-9_])(?:Data Source|Server|Host|Initial Catalog|Database|User Id|Uid)[ \t]{0,4}=[^;"'`\r\n]{0,200};(?:[^;="'`\r\n]{1,40}=[^;"'`\r\n]{0,200};){0,12}?[ \t]{0,4}(?:Password|Pwd)[ \t]{0,4}=[ \t]{0,4})([^;"'`\s]{1,200})/gi,
+    // `Password = password;` es una variable.
+    accepts: (value) => notPlaceholder(value) && !/^(?:password|pwd)$/i.test(value),
+    connection: true,
+    onlyExtended: true,
+  },
+  // Con espacios y la clave delante, si otro par de la misma cadena dice que es de conexión.
+  {
+    pattern:
+      /(["'](?:Password|Pwd)[ \t]{0,4}=[ \t]{0,4})([^;"'`\s]{1,200})(?=[ \t]{0,4};[^"'`\r\n]{0,300}?(?<![A-Za-z0-9_])(?:Server|Data Source|Host|Initial Catalog|Database|User Id|Uid)[ \t]{0,4}=)/gi,
+    accepts: notPlaceholder,
+    connection: true,
+    onlyExtended: true,
   },
   // Y sin comillas, al final de la línea.
   {
     pattern: /(;(?:Password|Pwd)=)([^;"'`\s]{1,200})(?=[\r\n]|$)/gi,
     accepts: notPlaceholder,
+    connection: true,
   },
 ];
 
-export function knownFormats(text: string, found: Finding[]): void {
-  for (const { pattern, accepts } of FORMATS) {
+/** `pwd=readPassword()` es una llamada, y `"password=\"" + x`, una comilla escapada. */
+const NOT_WRITTEN = /^(?:\\+|[A-Za-z_][\w.]{0,100}\(.{0,100}\))$/;
+
+export function knownFormats(text: string, found: Finding[], extended: boolean): void {
+  for (const { pattern, accepts, connection, onlyExtended } of FORMATS) {
+    if (onlyExtended && !extended) continue;
     for (const match of text.matchAll(pattern)) {
       const [, kept = "", secret = ""] = match;
       if (accepts && !accepts(secret)) continue;
+      if (extended && connection && NOT_WRITTEN.test(secret)) continue;
       const start = match.index + kept.length;
       found.push({ start, end: start + secret.length, group: null });
     }

@@ -18,41 +18,66 @@ const TYPED = new RegExp(
   String.raw`(?:${ATOM}|["'][\w.[\], |]{1,80}["'])(?:[ \t]{0,4}\|[ \t]{0,4}${ATOM}){0,4}[ \t]{0,4}=(?!=)[ \t]{0,40}`,
   "y",
 );
-/** Lo que puede ir delante de la comilla de una cadena: `b"…"`, `rf"…"`. */
-const PREFIX = String.raw`(?:[rRbBuUfF]{1,2})?(?=["'\`])`;
 const GAP = String.raw`[ \t\r\n]{0,40}`;
 const DEFAULT = String.raw`default[ \t]{0,4}=[ \t]{0,4}`;
 /** Lo que envuelve a un valor: `SecretStr(…)`, `Field(..., default=…)`. */
 const WRAPPER = String.raw`(?:str|bytes|SecretStr|SecretBytes|Secret|Field|field|Query|Header|Form|Cookie|Body)\(${GAP}(?:(?:\.\.\.|None)[ \t]{0,4},${GAP})?(?:${DEFAULT})?`;
-/** El respaldo de una lectura: `os.getenv("X", …)`. */
-const READER = String.raw`[\w.]{0,60}(?:getenv|\.get|setdefault|env|env\.str|config)\(${GAP}["'][\w.-]{0,60}["'][ \t]{0,4},${GAP}(?:${DEFAULT})?`;
 /** `Column(String(50), default=…)`: sin comillas por medio y con un solo paréntesis dentro. */
 const WITH_DEFAULT = String.raw`[A-Za-z_][\w.]{0,60}\((?:[^()"']|\([^()"']{0,40}\)){0,120}?\b${DEFAULT}`;
-/** Del signo a la comilla. Un formateador puede haber dejado el texto en la línea de abajo. */
-const OPENING = new RegExp(
-  String.raw`(?:\r?\n[ \t]{0,40})?(?:\(${GAP})?(?:${WRAPPER}|${READER}|${WITH_DEFAULT})?${PREFIX}`,
-  "y",
-);
-/** Las cadenas que siguen, pegadas o con `+`, son la misma: entre paréntesis, también en otra línea. */
-const JOINED = new RegExp(String.raw`[ \t]{0,40}(?:\+[ \t]{0,40})?${PREFIX}`, "y");
-const JOINED_WRAPPED = new RegExp(String.raw`[ \t\r\n]{0,80}(?:\+[ \t\r\n]{0,80})?${PREFIX}`, "y");
 const MAX_JOINED = 8;
-const BARE = new RegExp(PREFIX, "y");
-/** Detrás de un nombre secreto escrito como cadena: otro argumento, o un respaldo. */
-const READ_AFTER = new RegExp(
-  String.raw`["'](?:[ \t]{0,4}(?:,[ \t]{0,4}None[ \t]{0,4})?[\])][ \t]{0,10}(?:or(?!\w)|\|\||\?\?)[ \t]{0,10}|[ \t\r\n]{0,40},${GAP}(?:${DEFAULT})?)${PREFIX}`,
-  "y",
-);
-/** Lo que lo lee: `getenv("…`, `.get("…`, `getattr(x, "…` o `environ["…`. */
-const READ_BEFORE =
-  /(?:(?:getenv|\.get|setdefault|setenv|putenv|\benv|env\.str|\bconfig)\([ \t\r\n]{0,40}|\bgetattr\([\w. \t\r\n]{0,60},[ \t\r\n]{0,40}|(?:\benv|environ)\[)["'][\w.-]{0,60}$/;
-/** `process.env.X`, `env["X"]` u `os.getenv("X")`: cada paso empieza por un signo distinto. */
-const TERM = String.raw`[A-Za-z_$][\w$]{0,60}(?:(?:\?\.|\.)[A-Za-z_$][\w$]{0,60}|\[[ \t]{0,4}["'][\w.-]{1,60}["'][ \t]{0,4}\]|\((?:[ \t]{0,4}["'][\w.-]{0,60}["'](?:[ \t]{0,4},[ \t]{0,4}(?:None|["'][\w.-]{0,60}["']))?[ \t]{0,4})?\)){0,8}`;
-/** Lo que va delante de un valor de respaldo: `x || "…"`, `x ?? "…"` y `x or "…"`. */
-const FALLBACK = new RegExp(
-  String.raw`(?:${TERM}(?:[ \t]{0,10}(?:\|\||\?\?)|[ \t]{1,10}or(?=[ \t"']))[ \t]{0,10}){1,3}`,
-  "y",
-);
+
+/**
+ * Las formas de leer un valor. Con `extended`, además, las de C#: `@"…"`, `$"…"`, las claves con
+ * `:` y lo que lee la configuración. En TypeScript, JavaScript y Python no se miran (3.3).
+ */
+function formsOf(extended: boolean) {
+  /** Lo que puede ir delante de la comilla de una cadena: `b"…"`, `rf"…"`, `@"…"`. */
+  const letters = "[rRbBuUfF]{1,2}";
+  const prefix = String.raw`(?:${extended ? `${letters}|[@$]{1,4}` : letters})?(?=["'\`])`;
+  /** Lo que lleva el nombre de una variable de entorno o de una clave de configuración. */
+  const key = extended ? String.raw`[\w.:-]` : String.raw`[\w.-]`;
+  const generic = String.raw`(?:<[\w.?]{1,40}>)?`;
+  const getValue = extended ? `|GetValue${generic}` : "";
+  /** El respaldo de una lectura: `os.getenv("X", …)`. */
+  const reader = String.raw`[\w.]{0,60}(?:getenv|\.get|setdefault|env|env\.str|config${getValue})\(${GAP}["']${key}{0,60}["'][ \t]{0,4},${GAP}(?:${DEFAULT})?`;
+  /** `process.env.X`, `env["X"]` u `os.getenv("X")`: cada paso empieza por un signo distinto. */
+  const term = String.raw`[A-Za-z_$][\w$]{0,60}(?:(?:\?\.|\.)[A-Za-z_$][\w$]{0,60}|\[[ \t]{0,4}["']${key}{1,60}["'][ \t]{0,4}\]|${extended ? generic : ""}\((?:[ \t]{0,4}["']${key}{0,60}["'](?:[ \t]{0,4},[ \t]{0,4}(?:None|["']${key}{0,60}["']))?[ \t]{0,4})?\)){0,8}`;
+  const calls = extended ? `|GetEnvironmentVariable${getValue}` : "";
+  const indexed = extended ? `|[Cc]onfig(?:uration)?` : "";
+  return {
+    extended,
+    /** Del signo a la comilla. Un formateador puede haber dejado el texto en la línea de abajo. */
+    opening: new RegExp(
+      String.raw`(?:\r?\n[ \t]{0,40})?(?:\(${GAP})?(?:${WRAPPER}|${reader}|${WITH_DEFAULT})?${prefix}`,
+      "y",
+    ),
+    /** Las cadenas que siguen, pegadas o con `+`, son la misma: entre paréntesis, en otra línea. */
+    joined: new RegExp(String.raw`[ \t]{0,40}(?:\+[ \t]{0,40})?${prefix}`, "y"),
+    joinedWrapped: new RegExp(String.raw`[ \t\r\n]{0,80}(?:\+[ \t\r\n]{0,80})?${prefix}`, "y"),
+    bare: new RegExp(prefix, "y"),
+    /** Detrás de un nombre secreto escrito como cadena: otro argumento, o un respaldo. */
+    readAfter: new RegExp(
+      String.raw`["'](?:[ \t]{0,4}(?:,[ \t]{0,4}None[ \t]{0,4})?[\])][ \t]{0,10}(?:or(?!\w)|\|\||\?\?)[ \t]{0,10}|[ \t\r\n]{0,40},${GAP}(?:${DEFAULT})?)${prefix}`,
+      "y",
+    ),
+    /** Lo que lo lee: `getenv("…`, `.get("…`, `getattr(x, "…` o `environ["…`. */
+    readBefore: new RegExp(
+      String.raw`(?:(?:getenv|\.get|setdefault|setenv|putenv|\benv|env\.str|\bconfig${calls})\([ \t\r\n]{0,40}|\bgetattr\([\w. \t\r\n]{0,60},[ \t\r\n]{0,40}|(?:\benv|environ${indexed})\[)["']${key}{0,60}$`,
+    ),
+    /** Lo que va delante de un valor de respaldo: `x || "…"`, `x ?? "…"` y `x or "…"`. */
+    fallback: new RegExp(
+      String.raw`(?:${term}(?:[ \t]{0,10}(?:\|\||\?\?)|[ \t]{1,10}or(?=[ \t"']))[ \t]{0,10}){1,3}`,
+      "y",
+    ),
+    /** Lo que, delante de una cadena, dice que solo es fija su parte sin llaves. */
+    interpolated: extended ? /[fF$]/ : /[fF]/,
+  };
+}
+
+type Forms = ReturnType<typeof formsOf>;
+const COMMON = formsOf(false);
+const EXTENDED = formsOf(true);
+
 /** Lo que puede ir delante del nombre en una línea de configuración. */
 const LINE_PREFIX = /^\uFEFF?[ \t]*(?:-[ \t]+|export[ \t]+|ENV[ \t]+|ARG[ \t]+)?$/;
 /** Como en un `.env`: sin sangría. Con el nombre en mayúsculas, el valor puede llevar signos. */
@@ -82,6 +107,19 @@ const HOLDER =
 /** `user_input`: en el código, una variable. */
 const SNAKE = /^[A-Za-z]+(?:_[A-Za-z]+)+$/;
 const CALL = /^[A-Za-z_$][\w$.]*\(.*\);?$/;
+/** Un atributo que habla de identificarse. `Author` no es uno de ellos. */
+const KEY_ATTRIBUTE =
+  /[[,][ \t]{0,4}(?:[A-Za-z_]\w{0,40}\.){0,4}[A-Za-z_]{0,40}?(?:Auth(?!or(?!i[sz]))|ApiKey|Secret|Token)\w{0,40}\(/g;
+/** En él, como en `[Auth(Key = "…")]`, `Key` es la clave. */
+const KEY_ARGUMENT = /(?<![\w.])Key[ \t]{0,4}=[ \t]{0,4}(?:[@$]{1,4})?(?=")/;
+/** `[ApiKey("…")]`: aquí la clave va sin nombre. */
+const KEY_POSITIONAL =
+  /[[,][ \t]{0,4}(?:[A-Za-z_]\w{0,40}\.){0,4}[A-Za-z_]{0,40}?ApiKey(?:Auth)?(?:Attribute)?\([ \t]{0,4}(?:[@$]{1,4})?(?=")/g;
+/** Sin nombre, se tapa solo si tiene pinta de clave: `"X-Api-Key"` es una cabecera. */
+const looksLikeKey = (value: string) =>
+  value.length >= 8 && /[A-Za-z]/.test(value) && /\d/.test(value);
+/** Hasta dónde se busca el `Key` de un atributo, en su línea. */
+const MAX_ARGUMENTS = 200;
 /** `max_token: 4096` es cuántos, no cuál. */
 const COUNTED = /(?:max|min|num|count|limit|total)[_-]?(?:(?:new|output|input|completion)[_-]?)?$/i;
 
@@ -118,13 +156,20 @@ function closing(text: string, next: (from: number) => number, from: number, end
   return -1;
 }
 
+/** `@"…"`, de C#: la barra no escapa y la comilla se escribe dos veces. */
+const isVerbatim = (text: string, quoteAt: number) =>
+  text.charAt(quoteAt - 1) === "@" ||
+  (text.charAt(quoteAt - 1) === "$" && text.charAt(quoteAt - 2) === "@");
+
 /** Como `closing`, pero mirando solo lo que mide un valor: se puede pedir hacia atrás. */
-function closingNear(text: string, quote: string, from: number): number {
+function closingNear(text: string, quote: string, from: number, extended: boolean): number {
   const end = Math.min(text.length, from + MAX_PLAIN);
+  const verbatim = extended && isVerbatim(text, from - 1);
   for (let at = from; at < end; at += 1) {
     const char = text.charAt(at);
     if (char === "\n") return -1;
-    if (char === "\\") at += 1;
+    if (verbatim && char === quote && text.charAt(at + 1) === quote) at += 1;
+    else if (char === "\\" && !verbatim) at += 1;
     else if (char === quote) return at;
   }
   return -1;
@@ -170,16 +215,16 @@ function plainValue(line: string, operator: string, envLine: boolean): string | 
 }
 
 /** Dónde empieza el valor detrás de un tipo, o `at` si eso no era un tipo. */
-function afterType(text: string, at: number): number {
+function afterType(text: string, at: number, forms: Forms): number {
   ANNOTATION.lastIndex = at;
   if (ANNOTATION.test(text)) return ANNOTATION.lastIndex;
   TYPED.lastIndex = at;
   if (!TYPED.test(text)) return at;
   // Solo si detrás hay una cadena: en `password: abc=def` todo es el valor.
   const value = TYPED.lastIndex;
-  OPENING.lastIndex = value;
-  FALLBACK.lastIndex = value;
-  return OPENING.test(text) || FALLBACK.test(text) ? value : at;
+  forms.opening.lastIndex = value;
+  forms.fallback.lastIndex = value;
+  return forms.opening.test(text) || forms.fallback.test(text) ? value : at;
 }
 
 const isTriple = (text: string, at: number) => {
@@ -198,13 +243,41 @@ function tripleContent(text: string, at: number): [number, number] | null {
   return [from, to];
 }
 
-/** De una `f"…"` solo es fijo lo que no va entre llaves. */
-const fixedPart = (text: string, quoteAt: number, value: string): string =>
-  /[fF]/.test(text.slice(Math.max(0, quoteAt - 2), quoteAt))
+/** De una `f"…"`, o una `$"…"`, solo es fijo lo que no va entre llaves. */
+const fixedPart = (text: string, quoteAt: number, value: string, forms: Forms): string =>
+  forms.interpolated.test(text.slice(Math.max(0, quoteAt - 2), quoteAt))
     ? value.replace(/\{[^{}]{0,80}\}/g, "")
     : value;
 
-export function assignments(text: string, found: Finding[]): void {
+/** Dónde empieza y acaba lo de dentro de la cadena de C# cuya comilla está en `at`. */
+function literalAt(text: string, at: number): [number, number] | null {
+  if (isTriple(text, at)) return tripleContent(text, at);
+  const close = closingNear(text, '"', at + 1, true);
+  return close < 0 ? null : [at + 1, close];
+}
+
+/** Las claves que van en un atributo de C#. */
+function attributeKeys(text: string, found: Finding[]): void {
+  const redact = (at: number, accepts: (value: string) => boolean) => {
+    const content = literalAt(text, at);
+    if (!content) return;
+    const [start, end] = content;
+    if (accepts(text.slice(start, end))) found.push({ start, end, group: null });
+  };
+  for (const match of text.matchAll(KEY_ATTRIBUTE)) {
+    const from = match.index + match[0].length;
+    const rest = text.slice(from, from + MAX_ARGUMENTS).split("\n", 1)[0] as string;
+    const argument = KEY_ARGUMENT.exec(rest);
+    if (argument) redact(from + argument.index + argument[0].length, isSecret);
+  }
+  for (const match of text.matchAll(KEY_POSITIONAL)) {
+    redact(match.index + match[0].length, (value) => looksLikeKey(value) && isSecret(value));
+  }
+}
+
+export function assignments(text: string, found: Finding[], extended: boolean): void {
+  const forms = extended ? EXTENDED : COMMON;
+  if (extended) attributeKeys(text, found);
   const quotes = new Map(['"', "'", "`"].map((quote) => [quote, forward(text, quote)]));
   const newline = forward(text, "\n");
   const names = new RegExp(NAME);
@@ -213,13 +286,18 @@ export function assignments(text: string, found: Finding[]): void {
     const { index } = match;
     const end = names.lastIndex;
     if (GOES_ON.test(text.slice(end, end + 2))) continue;
-    READ_AFTER.lastIndex = end;
-    if (READ_AFTER.test(text) && READ_BEFORE.test(text.slice(Math.max(0, index - 160), end))) {
-      const start = READ_AFTER.lastIndex;
+    forms.readAfter.lastIndex = end;
+    if (
+      forms.readAfter.test(text) &&
+      forms.readBefore.test(text.slice(Math.max(0, index - 160), end))
+    ) {
+      const start = forms.readAfter.lastIndex;
       const content = isTriple(text, start) ? tripleContent(text, start) : null;
-      const close = content ? content[1] : closingNear(text, text.charAt(start), start + 1);
+      const close = content
+        ? content[1]
+        : closingNear(text, text.charAt(start), start + 1, extended);
       const from = content ? content[0] : start + 1;
-      if (close >= 0 && isSecret(fixedPart(text, start, text.slice(from, close)))) {
+      if (close >= 0 && isSecret(fixedPart(text, start, text.slice(from, close), forms))) {
         found.push({ start: from, end: close, group: null });
       }
       continue;
@@ -229,11 +307,11 @@ export function assignments(text: string, found: Finding[]): void {
     let at = OPERATOR.lastIndex;
     let operator = text.slice(end, at);
     if (operator.includes(":")) {
-      at = afterType(text, at);
+      at = afterType(text, at, forms);
       operator = text.slice(end, at);
     }
-    OPENING.lastIndex = at;
-    const opened = OPENING.exec(text)?.[0] ?? "";
+    forms.opening.lastIndex = at;
+    const opened = forms.opening.exec(text)?.[0] ?? "";
     const isBelow = opened.includes("\n");
     at += opened.length;
 
@@ -248,6 +326,16 @@ export function assignments(text: string, found: Finding[]): void {
       return true;
     };
 
+    // `"password = \"abc\""`: la clave va entre comillas escapadas.
+    if (extended && text.startsWith('\\"', at)) {
+      const close = text.slice(at + 2, at + 2 + MAX_PLAIN).indexOf('\\"');
+      // Con una comilla dentro no es un valor: son dos cadenas que se suman.
+      if (close >= 0 && !text.slice(at + 2, at + 2 + close).includes('"')) {
+        redact(at + 2, at + 2 + close);
+        continue;
+      }
+    }
+
     const quote = text.charAt(at);
     const next = quotes.get(quote);
     // La comilla con la que empieza la cadena en la que está el nombre, como en `"TOKEN=abc"`.
@@ -261,7 +349,10 @@ export function assignments(text: string, found: Finding[]): void {
         continue;
       }
       const lineEnd = newline(at) < 0 ? text.length : newline(at);
-      const close = closing(text, next, at + 1, lineEnd);
+      const close =
+        extended && isVerbatim(text, at)
+          ? closingNear(text, quote, at + 1, extended)
+          : closing(text, next, at + 1, lineEnd);
       if (close < 0) continue;
       let after = close + 1;
       while (text.charAt(after) === " ") after += 1;
@@ -269,13 +360,13 @@ export function assignments(text: string, found: Finding[]): void {
       if (text.charAt(after) === "|" || (isBelow && text.charAt(after) === ":")) continue;
       const { prefix } = before(text, index, end);
       if (/(?:^|\s)type[ \t]+$/.test(prefix ?? "")) continue;
-      if (!redact(at + 1, close, fixedPart(text, at, text.slice(at + 1, close)))) continue;
-      const joined = opened.includes("(") ? JOINED_WRAPPED : JOINED;
+      if (!redact(at + 1, close, fixedPart(text, at, text.slice(at + 1, close), forms))) continue;
+      const joined = opened.includes("(") ? forms.joinedWrapped : forms.joined;
       for (let piece = 0, from = close + 1; piece < MAX_JOINED; piece += 1) {
         joined.lastIndex = from;
         if (!joined.test(text) || isTriple(text, joined.lastIndex)) break;
         const start = joined.lastIndex;
-        const stop = closingNear(text, text.charAt(start), start + 1);
+        const stop = closingNear(text, text.charAt(start), start + 1, extended);
         if (stop < 0) break;
         if (stop > start + 1) found.push({ start: start + 1, end: stop, group: null });
         from = stop + 1;
@@ -283,16 +374,16 @@ export function assignments(text: string, found: Finding[]): void {
       continue;
     }
     if (quotes.has(outer)) {
-      const close = closingNear(text, outer, at);
+      const close = closingNear(text, outer, at, extended);
       if (close >= 0) redact(at, close);
       continue;
     }
-    FALLBACK.lastIndex = at;
-    if (FALLBACK.test(text)) {
-      BARE.lastIndex = FALLBACK.lastIndex;
-      const start = FALLBACK.lastIndex + (BARE.exec(text)?.[0].length ?? 0);
+    forms.fallback.lastIndex = at;
+    if (forms.fallback.test(text)) {
+      forms.bare.lastIndex = forms.fallback.lastIndex;
+      const start = forms.fallback.lastIndex + (forms.bare.exec(text)?.[0].length ?? 0);
       const mark = text.charAt(start);
-      const close = quotes.has(mark) ? closingNear(text, mark, start + 1) : -1;
+      const close = quotes.has(mark) ? closingNear(text, mark, start + 1, extended) : -1;
       if (close >= 0) {
         redact(start + 1, close);
         continue;

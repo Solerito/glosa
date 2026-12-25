@@ -2,7 +2,7 @@
 
 El detalle de cada tarea (archivos, dependencias, criterios y verificación) está en la sección 10 de `PLAN.md`.
 
-**Siguiente: 3.3.** Primero su especificación, aprobada por Unai.
+**Siguiente: 3.4.** Primero su especificación, aprobada por Unai.
 
 Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `implementador-web`.
 
@@ -45,7 +45,7 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
 
 - **3.1** Python: símbolos (M). Depende de: 1.6. Estado: `hecha`
 - **3.2** Python: relaciones y endpoints (M). Depende de: 3.1. Estado: `hecha`
-- **3.3** C#: símbolos (M). Depende de: 1.6. Estado: `pendiente`
+- **3.3** C#: símbolos (M). Depende de: 1.6. Estado: `hecha`
 - **3.4** C#: relaciones y endpoints (M). Depende de: 3.3. Estado: `pendiente`
 - **3.5** Lenguajes en la web (W, con una entrega previa de M). Depende de: 3.2 y 3.4. Estado: `pendiente`
 
@@ -78,6 +78,7 @@ Solo lo puede hacer él.
 - Revisar lo mismo en `docs/specs/fase-2/2.9-pantalla-de-diagramas.md`.
 - Revisar lo mismo en `docs/specs/fase-3/3.1-python-simbolos.md`.
 - Revisar lo mismo en `docs/specs/fase-3/3.2-python-relaciones-y-endpoints.md`. Ojo: el enlazador cambia, en contra de `PLAN.md` 10.
+- Revisar lo mismo en `docs/specs/fase-3/3.3-csharp-simbolos.md`.
 - Descargar un SVG y un PNG a mano, también en un iPhone.
 - Pegar en GitHub los cinco diagramas del ejemplo en Mermaid, para ver que los pinta.
 - Probar los diagramas en un móvil de verdad y con VoiceOver.
@@ -713,3 +714,29 @@ Solo lo puede hacer él.
   - El texto de una ruta se corta a 60 caracteres. Con usuario y contraseña, el corte puede dejar ver el principio del usuario.
 - A mano, en Brave, con `miguelgrinberg/flasky`, público y con Flask: sus rutas salen con el prefijo de cada blueprint y quien las atiende, y el diagrama enseña sus dependencias y su ciclo. No se han contrastado una a una con el código. Sin errores en la consola.
 - Sin comprobar: Django en un proyecto real.
+
+### 3.3 C#: símbolos (2026-12-25)
+- Rama: `tarea/3.3-csharp-simbolos`.
+- Especificación: `docs/specs/fase-3/3.3-csharp-simbolos.md`, pendiente de que Unai la revise. Autorizó programar sin aprobarla. Sus cambios, al final, también.
+- Hecho: adaptador de C# (`packages/engine/src/adapters/csharp`) con símbolos y comentarios XML; preparación opcional del texto antes de analizar (`PreparesSource`) para leer las ramas de `#if`; `adapters/shared/strip.ts`; archivos generados fuera del análisis; reglas de claves de C#, solo para adaptadores con `extendedSecrets`; `fixtures/projects/cs-basic` y los archivos de C# de `fixtures/broken`. Detalle en `docs/arquitectura.md`.
+- Comprobado: `pnpm check`, `typecheck`, `test` (4635 pruebas en el motor y 684 en la web), `build` y `e2e` (930 pasan y 240 se saltan) en Windows, con Playwright a 2 workers. Portada: 163,9 kB de JavaScript (tope, 200). La CI, en el pull request.
+- A mano, solo leyendo, con dos proyectos reales en C#: 190 archivos y 1.375 símbolos en 388 ms; 75 archivos y 476 símbolos en 175 ms. Sin errores de sintaxis. Tipos y métodos cuadran con la búsqueda en el código. Ninguno usa `#if`.
+- TypeScript, JavaScript y Python: el análisis de este repositorio, idéntico al de antes.
+- Hallazgos corregidos, en una ronda (`probador` dejó 29 pruebas, 19 en rojo al principio):
+  - Grave (`guardian`): `@""""` se tomaba por una cadena en bruto y se perdía código tras un `#if`.
+  - Medio: una regla nueva de claves tapaba código normal en todos los lenguajes.
+  - Medio: las pruebas esquivaban las entradas de 1 MB que tumban la gramática.
+  - Medio: se juntaban ramas de `#if` que no se debían juntar y el archivo quedaba sin símbolos.
+  - Medio: un `<example>` dentro de `<remarks>` desaparecía.
+  - Medio: una clave en un atributo con cadena en bruto no se tapaba.
+- Tras la ronda no hubo otra pasada de `probador` ni de `guardian`.
+- Límites conocidos:
+  - Las ramas de `#if` que no se juntan no dan aviso.
+  - Dos entradas de 1 MB tumban la gramática y otra agota el tiempo.
+  - Las claves partidas (`"a" + "clave"`) no se tapan.
+  - En TypeScript, JavaScript y Python siguen los falsos positivos que ya había (`"password=\""+x`).
+- A mano, en Brave, con `ardalis/GuardClauses`, público: clases, firmas y comentarios XML con sus referencias bien leídos. Hasta la 3.4 dice «No importa nada». Sin errores en la consola.
+- Sin comprobar: `#if` en un proyecto real, y que el worker de la web siga con el resto tras un archivo de C# que tumba la gramática (comprobado solo en el motor).
+- Pendiente:
+  - 3.4: `using`, llamadas, herencia y endpoints, y juntar las partes de un `partial`. Hasta entonces no conviene desplegar la 3.3.
+  - 3.5: el README de un proyecto solo de C# dice que ha buscado scripts en `package.json`.

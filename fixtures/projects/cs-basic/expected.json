@@ -1,0 +1,3814 @@
+{
+  "Catalog.cs": {
+    "module": {
+      "id": "m:Catalog.cs",
+      "path": "Catalog.cs",
+      "language": "csharp",
+      "name": "Catalog",
+      "namespace": "Glosa.Fixtures.Catalog",
+      "doc": null,
+      "symbolIds": [
+        "s:Catalog.cs#IShelf~0",
+        "s:Catalog.cs#Shelf~0",
+        "s:Catalog.cs#ShelfFullException~0",
+        "s:Catalog.cs#ShelfChanged~0"
+      ],
+      "exports": [
+        {
+          "name": "IShelf",
+          "symbolId": "s:Catalog.cs#IShelf~0",
+          "from": null
+        },
+        {
+          "name": "Shelf",
+          "symbolId": "s:Catalog.cs#Shelf~0",
+          "from": null
+        },
+        {
+          "name": "ShelfFullException",
+          "symbolId": "s:Catalog.cs#ShelfFullException~0",
+          "from": null
+        },
+        {
+          "name": "ShelfChanged",
+          "symbolId": "s:Catalog.cs#ShelfChanged~0",
+          "from": null
+        }
+      ],
+      "lineCount": 117
+    },
+    "symbols": [
+      {
+        "id": "s:Catalog.cs#IShelf~0",
+        "moduleId": "m:Catalog.cs",
+        "parentId": null,
+        "kind": "interface",
+        "name": "IShelf",
+        "qualifiedName": "IShelf",
+        "language": "csharp",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "public interface IShelf<T>",
+        "typeParameters": [
+          "T"
+        ],
+        "callable": null,
+        "valueType": null,
+        "doc": {
+          "format": "xml",
+          "summary": "Algo que guarda elementos.",
+          "description": "",
+          "params": [],
+          "returns": null,
+          "throws": [],
+          "examples": [],
+          "tags": [
+            {
+              "name": "typeparam",
+              "text": "T: Lo que guarda."
+            }
+          ],
+          "deprecated": null,
+          "span": {
+            "startLine": 7,
+            "startColumn": 0,
+            "endLine": 8,
+            "endColumn": 50,
+            "startOffset": 114,
+            "endOffset": 214
+          }
+        },
+        "span": {
+          "startLine": 9,
+          "startColumn": 0,
+          "endLine": 18,
+          "endColumn": 1,
+          "startOffset": 215,
+          "endOffset": 501
+        },
+        "nameSpan": {
+          "startLine": 9,
+          "startColumn": 17,
+          "endLine": 9,
+          "endColumn": 23,
+          "startOffset": 232,
+          "endOffset": 238
+        },
+        "hashText": "public interface IShelf<T>\n{\n    \u0001cbed0b5e04eb1e67\u0001\n\n    \u000157d973a345748b9e\u0001\n}"
+      },
+      {
+        "id": "s:Catalog.cs#IShelf.Count~0",
+        "moduleId": "m:Catalog.cs",
+        "parentId": "s:Catalog.cs#IShelf~0",
+        "kind": "property",
+        "name": "Count",
+        "qualifiedName": "IShelf.Count",
+        "language": "csharp",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [
+          "readonly"
+        ],
+        "decorators": [],
+        "signature": "int Count { get; }",
+        "typeParameters": [],
+        "callable": null,
+        "valueType": {
+          "text": "int"
+        },
+        "doc": {
+          "format": "xml",
+          "summary": "Cuántos hay.",
+          "description": "",
+          "params": [],
+          "returns": null,
+          "throws": [],
+          "examples": [],
+          "tags": [],
+          "deprecated": null,
+          "span": {
+            "startLine": 11,
+            "startColumn": 4,
+            "endLine": 11,
+            "endColumn": 39,
+            "startOffset": 248,
+            "endOffset": 283
+          }
+        },
+        "span": {
+          "startLine": 12,
+          "startColumn": 4,
+          "endLine": 12,
+          "endColumn": 22,
+          "startOffset": 288,
+          "endOffset": 306
+        },
+        "nameSpan": {
+          "startLine": 12,
+          "startColumn": 8,
+          "endLine": 12,
+          "endColumn": 13,
+          "startOffset": 292,
+          "endOffset": 297
+        },
+        "hashText": "int Count { get; }"
+      },
+      {
+        "id": "s:Catalog.cs#IShelf.Add~0",
+        "moduleId": "m:Catalog.cs",
+        "parentId": "s:Catalog.cs#IShelf~0",
+        "kind": "method",
+        "name": "Add",
+        "qualifiedName": "IShelf.Add",
+        "language": "csharp",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "void Add(T item)",
+        "typeParameters": [],
+        "callable": {
+          "parameters": [
+            {
+              "name": "item",
+              "type": {
+                "text": "T"
+              },
+              "optional": false,
+              "rest": false,
+              "defaultValue": null
+            }
+          ],
+          "returnType": {
+            "text": "void"
+          },
+          "throws": [],
+          "complexity": 1,
+          "lineCount": 1
+        },
+        "valueType": null,
+        "doc": {
+          "format": "xml",
+          "summary": "Guarda uno.",
+          "description": "",
+          "params": [
+            {
+              "name": "item",
+              "text": "El que se guarda."
+            }
+          ],
+          "returns": null,
+          "throws": [
+            {
+              "type": "ShelfFullException",
+              "text": "No cabe ninguno más."
+            }
+          ],
+          "examples": [],
+          "tags": [],
+          "deprecated": null,
+          "span": {
+            "startLine": 14,
+            "startColumn": 4,
+            "endLine": 16,
+            "endColumn": 77,
+            "startOffset": 312,
+            "endOffset": 477
+          }
+        },
+        "span": {
+          "startLine": 17,
+          "startColumn": 4,
+          "endLine": 17,
+          "endColumn": 21,
+          "startOffset": 482,
+          "endOffset": 499
+        },
+        "nameSpan": {
+          "startLine": 17,
+          "startColumn": 9,
+          "endLine": 17,
+          "endColumn": 12,
+          "startOffset": 487,
+          "endOffset": 490
+        },
+        "hashText": "void Add(T item);"
+      },
+      {
+        "id": "s:Catalog.cs#Shelf~0",
+        "moduleId": "m:Catalog.cs",
+        "parentId": null,
+        "kind": "class",
+        "name": "Shelf",
+        "qualifiedName": "Shelf",
+        "language": "csharp",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [
+          "abstract"
+        ],
+        "decorators": [],
+        "signature": "public abstract class Shelf<T> : IShelf<T> where T : class, new()",
+        "typeParameters": [
+          "T"
+        ],
+        "callable": null,
+        "valueType": null,
+        "doc": {
+          "format": "xml",
+          "summary": "Estantería con un tope. Usa `Add(T)` para llenarla.",
+          "description": "No es segura entre hilos.\n\n- Tope: el de `MaxItems`.",
+          "params": [],
+          "returns": null,
+          "throws": [],
+          "examples": [],
+          "tags": [],
+          "deprecated": null,
+          "span": {
+            "startLine": 20,
+            "startColumn": 0,
+            "endLine": 28,
+            "endColumn": 14,
+            "startOffset": 503,
+            "endOffset": 781
+          }
+        },
+        "span": {
+          "startLine": 29,
+          "startColumn": 0,
+          "endLine": 110,
+          "endColumn": 1,
+          "startOffset": 782,
+          "endOffset": 2880
+        },
+        "nameSpan": {
+          "startLine": 29,
+          "startColumn": 22,
+          "endLine": 29,
+          "endColumn": 27,
+          "startOffset": 804,
+          "endOffset": 809
+        },
+        "hashText": "public abstract class Shelf<T> : IShelf<T>\n    where T : class, new()\n{\n    \u00019249f9c8ec7587a7\u0001\n    \u0001f409500e9d935fcb\u0001\n    \u000128fe1ba4eed4fd4d\u0001\n    \u00017ba14cf5bfcc1810\u0001\n\n    \u00017f0a86327e72c333\u0001\n\n    \u0001ec77c9095981e5aa\u0001\n\n    \u000155804178ed72b387\u0001\n\n    \u0001f71bb456922ac2fd\u0001\n\n    \u000121d4bd66def8a415\u0001\n\n    \u00012ead29ad7628d4e2\u0001\n\n    \u0001ca5c29db61cde554\u0001\n\n    \u0001a46d439bab28cca6\u0001\n\n    \u00014fedf8fb4ab79dde\u0001\n\n    \u000104fb39127f80c129\u0001\n\n    \u000126f64a7a657298c5\u0001\n\n    \u000116e78ab203195bdf\u0001\n\n    \u0001df88304208028e65\u0001\n\n    \u00017ffdc477a57f8638\u0001\n\n    \u0001573a5c7a9ca03149\u0001\n}"
+      },
+      {
+        "id": "s:Catalog.cs#Shelf.MaxItems~0",
+        "moduleId": "m:Catalog.cs",
+        "parentId": "s:Catalog.cs#Shelf~0",
+        "kind": "constant",
+        "name": "MaxItems",
+        "qualifiedName": "Shelf.MaxItems",
+        "language": "csharp",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "public const int MaxItems",
+        "typeParameters": [],
+        "callable": null,
+        "valueType": {
+          "text": "int"
+        },
+        "doc": null,
+        "span": {
+          "startLine": 32,
+          "startColumn": 4,
+          "endLine": 32,
+          "endColumn": 50,
+          "startOffset": 858,
+          "endOffset": 904
+        },
+        "nameSpan": {
+          "startLine": 32,
+          "startColumn": 21,
+          "endLine": 32,
+          "endColumn": 29,
+          "startOffset": 875,
+          "endOffset": 883
+        },
+        "hashText": "MaxItems\u00019249f9c8ec7587a7"
+      },
+      {
+        "id": "s:Catalog.cs#Shelf.MinItems~0",
+        "moduleId": "m:Catalog.cs",
+        "parentId": "s:Catalog.cs#Shelf~0",
+        "kind": "constant",
+        "name": "MinItems",
+        "qualifiedName": "Shelf.MinItems",
+        "language": "csharp",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "public const int MinItems",
+        "typeParameters": [],
+        "callable": null,
+        "valueType": {
+          "text": "int"
+        },
+        "doc": null,
+        "span": {
+          "startLine": 32,
+          "startColumn": 4,
+          "endLine": 32,
+          "endColumn": 50,
+          "startOffset": 858,
+          "endOffset": 904
+        },
+        "nameSpan": {
+          "startLine": 32,
+          "startColumn": 37,
+          "endLine": 32,
+          "endColumn": 45,
+          "startOffset": 891,
+          "endOffset": 899
+        },
+        "hashText": "MinItems\u00019249f9c8ec7587a7"
+      },
+      {
+        "id": "s:Catalog.cs#Shelf.All~0",
+        "moduleId": "m:Catalog.cs",
+        "parentId": "s:Catalog.cs#Shelf~0",
+        "kind": "field",
+        "name": "All",
+        "qualifiedName": "Shelf.All",
+        "language": "csharp",
+        "visibility": "private",
+        "exported": false,
+        "modifiers": [
+          "static",
+          "readonly"
+        ],
+        "decorators": [],
+        "signature": "private static readonly List<Shelf<T>> All",
+        "typeParameters": [],
+        "callable": null,
+        "valueType": {
+          "text": "List<Shelf<T>>"
+        },
+        "doc": null,
+        "span": {
+          "startLine": 33,
+          "startColumn": 4,
+          "endLine": 33,
+          "endColumn": 55,
+          "startOffset": 909,
+          "endOffset": 960
+        },
+        "nameSpan": {
+          "startLine": 33,
+          "startColumn": 43,
+          "endLine": 33,
+          "endColumn": 46,
+          "startOffset": 948,
+          "endOffset": 951
+        },
+        "hashText": "private static readonly List<Shelf<T>> All = new();"
+      },
+      {
+        "id": "s:Catalog.cs#Shelf.items~0",
+        "moduleId": "m:Catalog.cs",
+        "parentId": "s:Catalog.cs#Shelf~0",
+        "kind": "field",
+        "name": "items",
+        "qualifiedName": "Shelf.items",
+        "language": "csharp",
+        "visibility": "protected",
+        "exported": true,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "protected List<T> items",
+        "typeParameters": [],
+        "callable": null,
+        "valueType": {
+          "text": "List<T>"
+        },
+        "doc": null,
+        "span": {
+          "startLine": 34,
+          "startColumn": 4,
+          "endLine": 34,
+          "endColumn": 45,
+          "startOffset": 965,
+          "endOffset": 1006
+        },
+        "nameSpan": {
+          "startLine": 34,
+          "startColumn": 22,
+          "endLine": 34,
+          "endColumn": 27,
+          "startOffset": 983,
+          "endOffset": 988
+        },
+        "hashText": "items\u000128fe1ba4eed4fd4d"
+      },
+      {
+        "id": "s:Catalog.cs#Shelf.removed~0",
+        "moduleId": "m:Catalog.cs",
+        "parentId": "s:Catalog.cs#Shelf~0",
+        "kind": "field",
+        "name": "removed",
+        "qualifiedName": "Shelf.removed",
+        "language": "csharp",
+        "visibility": "protected",
+        "exported": true,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "protected List<T> removed",
+        "typeParameters": [],
+        "callable": null,
+        "valueType": {
+          "text": "List<T>"
+        },
+        "doc": null,
+        "span": {
+          "startLine": 34,
+          "startColumn": 4,
+          "endLine": 34,
+          "endColumn": 45,
+          "startOffset": 965,
+          "endOffset": 1006
+        },
+        "nameSpan": {
+          "startLine": 34,
+          "startColumn": 37,
+          "endLine": 34,
+          "endColumn": 44,
+          "startOffset": 998,
+          "endOffset": 1005
+        },
+        "hashText": "removed\u000128fe1ba4eed4fd4d"
+      },
+      {
+        "id": "s:Catalog.cs#Shelf.label~0",
+        "moduleId": "m:Catalog.cs",
+        "parentId": "s:Catalog.cs#Shelf~0",
+        "kind": "field",
+        "name": "label",
+        "qualifiedName": "Shelf.label",
+        "language": "csharp",
+        "visibility": "internal",
+        "exported": false,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "internal string? label",
+        "typeParameters": [],
+        "callable": null,
+        "valueType": {
+          "text": "string?"
+        },
+        "doc": null,
+        "span": {
+          "startLine": 35,
+          "startColumn": 4,
+          "endLine": 35,
+          "endColumn": 27,
+          "startOffset": 1011,
+          "endOffset": 1034
+        },
+        "nameSpan": {
+          "startLine": 35,
+          "startColumn": 21,
+          "endLine": 35,
+          "endColumn": 26,
+          "startOffset": 1028,
+          "endOffset": 1033
+        },
+        "hashText": "internal string? label;"
+      },
+      {
+        "id": "s:Catalog.cs#Shelf.Filled~0",
+        "moduleId": "m:Catalog.cs",
+        "parentId": "s:Catalog.cs#Shelf~0",
+        "kind": "event",
+        "name": "Filled",
+        "qualifiedName": "Shelf.Filled",
+        "language": "csharp",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "public event EventHandler? Filled",
+        "typeParameters": [],
+        "callable": null,
+        "valueType": {
+          "text": "EventHandler?"
+        },
+        "doc": null,
+        "span": {
+          "startLine": 37,
+          "startColumn": 4,
+          "endLine": 37,
+          "endColumn": 47,
+          "startOffset": 1040,
+          "endOffset": 1083
+        },
+        "nameSpan": {
+          "startLine": 37,
+          "startColumn": 31,
+          "endLine": 37,
+          "endColumn": 37,
+          "startOffset": 1067,
+          "endOffset": 1073
+        },
+        "hashText": "Filled\u00017f0a86327e72c333"
+      },
+      {
+        "id": "s:Catalog.cs#Shelf.Emptied~0",
+        "moduleId": "m:Catalog.cs",
+        "parentId": "s:Catalog.cs#Shelf~0",
+        "kind": "event",
+        "name": "Emptied",
+        "qualifiedName": "Shelf.Emptied",
+        "language": "csharp",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "public event EventHandler? Emptied",
+        "typeParameters": [],
+        "callable": null,
+        "valueType": {
+          "text": "EventHandler?"
+        },
+        "doc": null,
+        "span": {
+          "startLine": 37,
+          "startColumn": 4,
+          "endLine": 37,
+          "endColumn": 47,
+          "startOffset": 1040,
+          "endOffset": 1083
+        },
+        "nameSpan": {
+          "startLine": 37,
+          "startColumn": 39,
+          "endLine": 37,
+          "endColumn": 46,
+          "startOffset": 1075,
+          "endOffset": 1082
+        },
+        "hashText": "Emptied\u00017f0a86327e72c333"
+      },
+      {
+        "id": "s:Catalog.cs#Shelf.Added~0",
+        "moduleId": "m:Catalog.cs",
+        "parentId": "s:Catalog.cs#Shelf~0",
+        "kind": "event",
+        "name": "Added",
+        "qualifiedName": "Shelf.Added",
+        "language": "csharp",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "public event EventHandler<T> Added",
+        "typeParameters": [],
+        "callable": null,
+        "valueType": {
+          "text": "EventHandler<T>"
+        },
+        "doc": null,
+        "span": {
+          "startLine": 39,
+          "startColumn": 4,
+          "endLine": 43,
+          "endColumn": 5,
+          "startOffset": 1089,
+          "endOffset": 1170
+        },
+        "nameSpan": {
+          "startLine": 39,
+          "startColumn": 33,
+          "endLine": 39,
+          "endColumn": 38,
+          "startOffset": 1118,
+          "endOffset": 1123
+        },
+        "hashText": "public event EventHandler<T> Added\n    {\n        add { }\n        remove { }\n    }"
+      },
+      {
+        "id": "s:Catalog.cs#Shelf.Shelf~0",
+        "moduleId": "m:Catalog.cs",
+        "parentId": "s:Catalog.cs#Shelf~0",
+        "kind": "constructor",
+        "name": "Shelf",
+        "qualifiedName": "Shelf.Shelf",
+        "language": "csharp",
+        "visibility": "protected",
+        "exported": true,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "protected Shelf(string name = \"estantería\")",
+        "typeParameters": [],
+        "callable": {
+          "parameters": [
+            {
+              "name": "name",
+              "type": {
+                "text": "string"
+              },
+              "optional": true,
+              "rest": false,
+              "defaultValue": "\"estantería\""
+            }
+          ],
+          "returnType": null,
+          "throws": [
+            {
+              "type": "ArgumentException",
+              "span": {
+                "startLine": 47,
+                "startColumn": 40,
+                "endLine": 47,
+                "endColumn": 76,
+                "startOffset": 1266,
+                "endOffset": 1302
+              }
+            }
+          ],
+          "complexity": 2,
+          "lineCount": 5
+        },
+        "valueType": null,
+        "doc": null,
+        "span": {
+          "startLine": 45,
+          "startColumn": 4,
+          "endLine": 49,
+          "endColumn": 5,
+          "startOffset": 1176,
+          "endOffset": 1329
+        },
+        "nameSpan": {
+          "startLine": 45,
+          "startColumn": 14,
+          "endLine": 45,
+          "endColumn": 19,
+          "startOffset": 1186,
+          "endOffset": 1191
+        },
+        "hashText": "protected Shelf(string name = \"estantería\")\n    {\n        if (string.IsNullOrEmpty(name)) throw new ArgumentException(\"name\");\n        Name = name;\n    }"
+      },
+      {
+        "id": "s:Catalog.cs#Shelf.%7EShelf~0",
+        "moduleId": "m:Catalog.cs",
+        "parentId": "s:Catalog.cs#Shelf~0",
+        "kind": "method",
+        "name": "~Shelf",
+        "qualifiedName": "Shelf.~Shelf",
+        "language": "csharp",
+        "visibility": "private",
+        "exported": false,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "~Shelf()",
+        "typeParameters": [],
+        "callable": {
+          "parameters": [],
+          "returnType": null,
+          "throws": [],
+          "complexity": 1,
+          "lineCount": 1
+        },
+        "valueType": null,
+        "doc": null,
+        "span": {
+          "startLine": 51,
+          "startColumn": 4,
+          "endLine": 51,
+          "endColumn": 16,
+          "startOffset": 1335,
+          "endOffset": 1347
+        },
+        "nameSpan": {
+          "startLine": 51,
+          "startColumn": 4,
+          "endLine": 51,
+          "endColumn": 10,
+          "startOffset": 1335,
+          "endOffset": 1341
+        },
+        "hashText": "~Shelf() { }"
+      },
+      {
+        "id": "s:Catalog.cs#Shelf.Name~0",
+        "moduleId": "m:Catalog.cs",
+        "parentId": "s:Catalog.cs#Shelf~0",
+        "kind": "property",
+        "name": "Name",
+        "qualifiedName": "Shelf.Name",
+        "language": "csharp",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "public string Name { get; init; }",
+        "typeParameters": [],
+        "callable": null,
+        "valueType": {
+          "text": "string"
+        },
+        "doc": null,
+        "span": {
+          "startLine": 53,
+          "startColumn": 4,
+          "endLine": 53,
+          "endColumn": 37,
+          "startOffset": 1353,
+          "endOffset": 1386
+        },
+        "nameSpan": {
+          "startLine": 53,
+          "startColumn": 18,
+          "endLine": 53,
+          "endColumn": 22,
+          "startOffset": 1367,
+          "endOffset": 1371
+        },
+        "hashText": "public string Name { get; init; }"
+      },
+      {
+        "id": "s:Catalog.cs#Shelf.Count~0",
+        "moduleId": "m:Catalog.cs",
+        "parentId": "s:Catalog.cs#Shelf~0",
+        "kind": "property",
+        "name": "Count",
+        "qualifiedName": "Shelf.Count",
+        "language": "csharp",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [
+          "readonly"
+        ],
+        "decorators": [],
+        "signature": "public int Count { get; }",
+        "typeParameters": [],
+        "callable": null,
+        "valueType": {
+          "text": "int"
+        },
+        "doc": null,
+        "span": {
+          "startLine": 55,
+          "startColumn": 4,
+          "endLine": 55,
+          "endColumn": 36,
+          "startOffset": 1392,
+          "endOffset": 1424
+        },
+        "nameSpan": {
+          "startLine": 55,
+          "startColumn": 15,
+          "endLine": 55,
+          "endColumn": 20,
+          "startOffset": 1403,
+          "endOffset": 1408
+        },
+        "hashText": "public int Count => items.Count;"
+      },
+      {
+        "id": "s:Catalog.cs#Shelf.IsFull~0",
+        "moduleId": "m:Catalog.cs",
+        "parentId": "s:Catalog.cs#Shelf~0",
+        "kind": "property",
+        "name": "IsFull",
+        "qualifiedName": "Shelf.IsFull",
+        "language": "csharp",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [
+          "virtual"
+        ],
+        "decorators": [],
+        "signature": "public virtual bool IsFull { get; private set; }",
+        "typeParameters": [],
+        "callable": null,
+        "valueType": {
+          "text": "bool"
+        },
+        "doc": null,
+        "span": {
+          "startLine": 57,
+          "startColumn": 4,
+          "endLine": 57,
+          "endColumn": 76,
+          "startOffset": 1430,
+          "endOffset": 1502
+        },
+        "nameSpan": {
+          "startLine": 57,
+          "startColumn": 24,
+          "endLine": 57,
+          "endColumn": 30,
+          "startOffset": 1450,
+          "endOffset": 1456
+        },
+        "hashText": "public virtual bool IsFull { get => Count >= MaxItems; private set { } }"
+      },
+      {
+        "id": "s:Catalog.cs#Shelf.this~0",
+        "moduleId": "m:Catalog.cs",
+        "parentId": "s:Catalog.cs#Shelf~0",
+        "kind": "property",
+        "name": "this",
+        "qualifiedName": "Shelf.this",
+        "language": "csharp",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [
+          "readonly"
+        ],
+        "decorators": [],
+        "signature": "public T this[int index] { get; }",
+        "typeParameters": [],
+        "callable": null,
+        "valueType": {
+          "text": "T"
+        },
+        "doc": null,
+        "span": {
+          "startLine": 59,
+          "startColumn": 4,
+          "endLine": 59,
+          "endColumn": 45,
+          "startOffset": 1508,
+          "endOffset": 1549
+        },
+        "nameSpan": {
+          "startLine": 59,
+          "startColumn": 13,
+          "endLine": 59,
+          "endColumn": 17,
+          "startOffset": 1517,
+          "endOffset": 1521
+        },
+        "hashText": "public T this[int index] => items[index];"
+      },
+      {
+        "id": "s:Catalog.cs#Shelf.IShelf<T>.Count~0",
+        "moduleId": "m:Catalog.cs",
+        "parentId": "s:Catalog.cs#Shelf~0",
+        "kind": "property",
+        "name": "IShelf<T>.Count",
+        "qualifiedName": "Shelf.IShelf<T>.Count",
+        "language": "csharp",
+        "visibility": "private",
+        "exported": false,
+        "modifiers": [
+          "readonly"
+        ],
+        "decorators": [],
+        "signature": "int IShelf<T>.Count { get; }",
+        "typeParameters": [],
+        "callable": null,
+        "valueType": {
+          "text": "int"
+        },
+        "doc": null,
+        "span": {
+          "startLine": 61,
+          "startColumn": 4,
+          "endLine": 61,
+          "endColumn": 33,
+          "startOffset": 1555,
+          "endOffset": 1584
+        },
+        "nameSpan": {
+          "startLine": 61,
+          "startColumn": 8,
+          "endLine": 61,
+          "endColumn": 23,
+          "startOffset": 1559,
+          "endOffset": 1574
+        },
+        "hashText": "int IShelf<T>.Count => Count;"
+      },
+      {
+        "id": "s:Catalog.cs#Shelf.Add~0",
+        "moduleId": "m:Catalog.cs",
+        "parentId": "s:Catalog.cs#Shelf~0",
+        "kind": "method",
+        "name": "Add",
+        "qualifiedName": "Shelf.Add",
+        "language": "csharp",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [
+          "virtual"
+        ],
+        "decorators": [],
+        "signature": "public virtual void Add(T item)",
+        "typeParameters": [],
+        "callable": {
+          "parameters": [
+            {
+              "name": "item",
+              "type": {
+                "text": "T"
+              },
+              "optional": false,
+              "rest": false,
+              "defaultValue": null
+            }
+          ],
+          "returnType": {
+            "text": "void"
+          },
+          "throws": [
+            {
+              "type": "ShelfFullException",
+              "span": {
+                "startLine": 66,
+                "startColumn": 36,
+                "endLine": 66,
+                "endColumn": 71,
+                "startOffset": 1686,
+                "endOffset": 1721
+              }
+            }
+          ],
+          "complexity": 3,
+          "lineCount": 5
+        },
+        "valueType": null,
+        "doc": {
+          "format": "xml",
+          "summary": "",
+          "description": "",
+          "params": [],
+          "returns": null,
+          "throws": [],
+          "examples": [],
+          "tags": [
+            {
+              "name": "inheritdoc",
+              "text": ""
+            }
+          ],
+          "deprecated": null,
+          "span": {
+            "startLine": 63,
+            "startColumn": 4,
+            "endLine": 63,
+            "endColumn": 21,
+            "startOffset": 1590,
+            "endOffset": 1607
+          }
+        },
+        "span": {
+          "startLine": 64,
+          "startColumn": 4,
+          "endLine": 68,
+          "endColumn": 5,
+          "startOffset": 1612,
+          "endOffset": 1752
+        },
+        "nameSpan": {
+          "startLine": 64,
+          "startColumn": 24,
+          "endLine": 64,
+          "endColumn": 27,
+          "startOffset": 1632,
+          "endOffset": 1635
+        },
+        "hashText": "public virtual void Add(T item)\n    {\n        if (IsFull || item is null) throw new ShelfFullException(Name);\n        items.Add(item);\n    }"
+      },
+      {
+        "id": "s:Catalog.cs#Shelf.IShelf<T>.Add~0",
+        "moduleId": "m:Catalog.cs",
+        "parentId": "s:Catalog.cs#Shelf~0",
+        "kind": "method",
+        "name": "IShelf<T>.Add",
+        "qualifiedName": "Shelf.IShelf<T>.Add",
+        "language": "csharp",
+        "visibility": "private",
+        "exported": false,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "void IShelf<T>.Add(T item)",
+        "typeParameters": [],
+        "callable": {
+          "parameters": [
+            {
+              "name": "item",
+              "type": {
+                "text": "T"
+              },
+              "optional": false,
+              "rest": false,
+              "defaultValue": null
+            }
+          ],
+          "returnType": {
+            "text": "void"
+          },
+          "throws": [],
+          "complexity": 1,
+          "lineCount": 1
+        },
+        "valueType": null,
+        "doc": null,
+        "span": {
+          "startLine": 70,
+          "startColumn": 4,
+          "endLine": 70,
+          "endColumn": 44,
+          "startOffset": 1758,
+          "endOffset": 1798
+        },
+        "nameSpan": {
+          "startLine": 70,
+          "startColumn": 9,
+          "endLine": 70,
+          "endColumn": 22,
+          "startOffset": 1763,
+          "endOffset": 1776
+        },
+        "hashText": "void IShelf<T>.Add(T item) => Add(item);"
+      },
+      {
+        "id": "s:Catalog.cs#Shelf.Walk~0",
+        "moduleId": "m:Catalog.cs",
+        "parentId": "s:Catalog.cs#Shelf~0",
+        "kind": "method",
+        "name": "Walk",
+        "qualifiedName": "Shelf.Walk",
+        "language": "csharp",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [
+          "generator"
+        ],
+        "decorators": [],
+        "signature": "public IEnumerable<T> Walk()",
+        "typeParameters": [],
+        "callable": {
+          "parameters": [],
+          "returnType": {
+            "text": "IEnumerable<T>"
+          },
+          "throws": [],
+          "complexity": 4,
+          "lineCount": 7
+        },
+        "valueType": null,
+        "doc": {
+          "format": "xml",
+          "summary": "Recorre lo que hay.",
+          "description": "",
+          "params": [],
+          "returns": "Cada elemento, en orden.",
+          "throws": [],
+          "examples": [],
+          "tags": [],
+          "deprecated": null,
+          "span": {
+            "startLine": 72,
+            "startColumn": 4,
+            "endLine": 73,
+            "endColumn": 51,
+            "startOffset": 1804,
+            "endOffset": 1898
+          }
+        },
+        "span": {
+          "startLine": 74,
+          "startColumn": 4,
+          "endLine": 80,
+          "endColumn": 5,
+          "startOffset": 1903,
+          "endOffset": 2075
+        },
+        "nameSpan": {
+          "startLine": 74,
+          "startColumn": 26,
+          "endLine": 74,
+          "endColumn": 30,
+          "startOffset": 1925,
+          "endOffset": 1929
+        },
+        "hashText": "public IEnumerable<T> Walk()\n    {\n        foreach (var item in items)\n        {\n            if (item != null && !removed.Contains(item)) yield return item;\n        }\n    }"
+      },
+      {
+        "id": "s:Catalog.cs#Shelf.CountAsync~0",
+        "moduleId": "m:Catalog.cs",
+        "parentId": "s:Catalog.cs#Shelf~0",
+        "kind": "method",
+        "name": "CountAsync",
+        "qualifiedName": "Shelf.CountAsync",
+        "language": "csharp",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [
+          "async"
+        ],
+        "decorators": [],
+        "signature": "public async Task<int?> CountAsync(Func<T, bool> predicate)",
+        "typeParameters": [],
+        "callable": {
+          "parameters": [
+            {
+              "name": "predicate",
+              "type": {
+                "text": "Func<T, bool>"
+              },
+              "optional": false,
+              "rest": false,
+              "defaultValue": null
+            }
+          ],
+          "returnType": {
+            "text": "Task<int?>"
+          },
+          "throws": [],
+          "complexity": 4,
+          "lineCount": 10
+        },
+        "valueType": null,
+        "doc": {
+          "format": "xml",
+          "summary": "Cuenta lo que cumple.",
+          "description": "",
+          "params": [
+            {
+              "name": "predicate",
+              "text": "La condición."
+            }
+          ],
+          "returns": "El número, o `null` si está vacía.",
+          "throws": [],
+          "examples": [
+            "var total = await shelf.CountAsync(x => true);"
+          ],
+          "tags": [],
+          "deprecated": null,
+          "span": {
+            "startLine": 82,
+            "startColumn": 4,
+            "endLine": 89,
+            "endColumn": 18,
+            "startOffset": 2081,
+            "endOffset": 2380
+          }
+        },
+        "span": {
+          "startLine": 90,
+          "startColumn": 4,
+          "endLine": 99,
+          "endColumn": 5,
+          "startOffset": 2385,
+          "endOffset": 2658
+        },
+        "nameSpan": {
+          "startLine": 90,
+          "startColumn": 28,
+          "endLine": 90,
+          "endColumn": 38,
+          "startOffset": 2409,
+          "endOffset": 2419
+        },
+        "hashText": "public async Task<int?> CountAsync(Func<T, bool> predicate)\n    {\n        await Task.Yield();\n        var total = 0;\n        for (var i = 0; i < Count; i++)\n        {\n            total += predicate(items[i]) ? 1 : 0;\n        }\n        return total > 0 ? total : null;\n    }"
+      },
+      {
+        "id": "s:Catalog.cs#Shelf.Sort~0",
+        "moduleId": "m:Catalog.cs",
+        "parentId": "s:Catalog.cs#Shelf~0",
+        "kind": "method",
+        "name": "Sort",
+        "qualifiedName": "Shelf.Sort",
+        "language": "csharp",
+        "visibility": "protected",
+        "exported": true,
+        "modifiers": [
+          "abstract"
+        ],
+        "decorators": [],
+        "signature": "protected abstract void Sort(ref int from, out int moved, in int to, params int[] rest)",
+        "typeParameters": [],
+        "callable": {
+          "parameters": [
+            {
+              "name": "from",
+              "type": {
+                "text": "ref int"
+              },
+              "optional": false,
+              "rest": false,
+              "defaultValue": null
+            },
+            {
+              "name": "moved",
+              "type": {
+                "text": "out int"
+              },
+              "optional": false,
+              "rest": false,
+              "defaultValue": null
+            },
+            {
+              "name": "to",
+              "type": {
+                "text": "in int"
+              },
+              "optional": false,
+              "rest": false,
+              "defaultValue": null
+            },
+            {
+              "name": "rest",
+              "type": {
+                "text": "int[]"
+              },
+              "optional": false,
+              "rest": true,
+              "defaultValue": null
+            }
+          ],
+          "returnType": {
+            "text": "void"
+          },
+          "throws": [],
+          "complexity": 1,
+          "lineCount": 1
+        },
+        "valueType": null,
+        "doc": null,
+        "span": {
+          "startLine": 101,
+          "startColumn": 4,
+          "endLine": 101,
+          "endColumn": 92,
+          "startOffset": 2664,
+          "endOffset": 2752
+        },
+        "nameSpan": {
+          "startLine": 101,
+          "startColumn": 28,
+          "endLine": 101,
+          "endColumn": 32,
+          "startOffset": 2688,
+          "endOffset": 2692
+        },
+        "hashText": "protected abstract void Sort(ref int from, out int moved, in int to, params int[] rest);"
+      },
+      {
+        "id": "s:Catalog.cs#Shelf.State~0",
+        "moduleId": "m:Catalog.cs",
+        "parentId": "s:Catalog.cs#Shelf~0",
+        "kind": "enum",
+        "name": "State",
+        "qualifiedName": "Shelf.State",
+        "language": "csharp",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "public enum State",
+        "typeParameters": [],
+        "callable": null,
+        "valueType": null,
+        "doc": null,
+        "span": {
+          "startLine": 103,
+          "startColumn": 4,
+          "endLine": 109,
+          "endColumn": 5,
+          "startOffset": 2758,
+          "endOffset": 2878
+        },
+        "nameSpan": {
+          "startLine": 103,
+          "startColumn": 16,
+          "endLine": 103,
+          "endColumn": 21,
+          "startOffset": 2770,
+          "endOffset": 2775
+        },
+        "hashText": "public enum State\n    {\n        \u0001d1571f8e2074bf61\u0001,\n        \u0001a58132eeed1e34b7\u0001,\n        \u00017fa5ff5cd7b649f3\u0001,\n    }"
+      },
+      {
+        "id": "s:Catalog.cs#Shelf.State.Empty~0",
+        "moduleId": "m:Catalog.cs",
+        "parentId": "s:Catalog.cs#Shelf.State~0",
+        "kind": "enum-member",
+        "name": "Empty",
+        "qualifiedName": "Shelf.State.Empty",
+        "language": "csharp",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "Empty",
+        "typeParameters": [],
+        "callable": null,
+        "valueType": null,
+        "doc": {
+          "format": "xml",
+          "summary": "Sin nada.",
+          "description": "",
+          "params": [],
+          "returns": null,
+          "throws": [],
+          "examples": [],
+          "tags": [],
+          "deprecated": null,
+          "span": {
+            "startLine": 105,
+            "startColumn": 8,
+            "endLine": 105,
+            "endColumn": 40,
+            "startOffset": 2790,
+            "endOffset": 2822
+          }
+        },
+        "span": {
+          "startLine": 106,
+          "startColumn": 8,
+          "endLine": 106,
+          "endColumn": 13,
+          "startOffset": 2831,
+          "endOffset": 2836
+        },
+        "nameSpan": {
+          "startLine": 106,
+          "startColumn": 8,
+          "endLine": 106,
+          "endColumn": 13,
+          "startOffset": 2831,
+          "endOffset": 2836
+        },
+        "hashText": "Empty"
+      },
+      {
+        "id": "s:Catalog.cs#Shelf.State.Partial~0",
+        "moduleId": "m:Catalog.cs",
+        "parentId": "s:Catalog.cs#Shelf.State~0",
+        "kind": "enum-member",
+        "name": "Partial",
+        "qualifiedName": "Shelf.State.Partial",
+        "language": "csharp",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "Partial",
+        "typeParameters": [],
+        "callable": null,
+        "valueType": null,
+        "doc": null,
+        "span": {
+          "startLine": 107,
+          "startColumn": 8,
+          "endLine": 107,
+          "endColumn": 19,
+          "startOffset": 2846,
+          "endOffset": 2857
+        },
+        "nameSpan": {
+          "startLine": 107,
+          "startColumn": 8,
+          "endLine": 107,
+          "endColumn": 15,
+          "startOffset": 2846,
+          "endOffset": 2853
+        },
+        "hashText": "Partial = 1"
+      },
+      {
+        "id": "s:Catalog.cs#Shelf.State.Full~0",
+        "moduleId": "m:Catalog.cs",
+        "parentId": "s:Catalog.cs#Shelf.State~0",
+        "kind": "enum-member",
+        "name": "Full",
+        "qualifiedName": "Shelf.State.Full",
+        "language": "csharp",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "Full",
+        "typeParameters": [],
+        "callable": null,
+        "valueType": null,
+        "doc": null,
+        "span": {
+          "startLine": 108,
+          "startColumn": 8,
+          "endLine": 108,
+          "endColumn": 12,
+          "startOffset": 2867,
+          "endOffset": 2871
+        },
+        "nameSpan": {
+          "startLine": 108,
+          "startColumn": 8,
+          "endLine": 108,
+          "endColumn": 12,
+          "startOffset": 2867,
+          "endOffset": 2871
+        },
+        "hashText": "Full"
+      },
+      {
+        "id": "s:Catalog.cs#ShelfFullException~0",
+        "moduleId": "m:Catalog.cs",
+        "parentId": null,
+        "kind": "class",
+        "name": "ShelfFullException",
+        "qualifiedName": "ShelfFullException",
+        "language": "csharp",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [
+          "sealed"
+        ],
+        "decorators": [],
+        "signature": "public sealed class ShelfFullException : Exception",
+        "typeParameters": [],
+        "callable": null,
+        "valueType": null,
+        "doc": null,
+        "span": {
+          "startLine": 112,
+          "startColumn": 0,
+          "endLine": 115,
+          "endColumn": 1,
+          "startOffset": 2882,
+          "endOffset": 3029
+        },
+        "nameSpan": {
+          "startLine": 112,
+          "startColumn": 20,
+          "endLine": 112,
+          "endColumn": 38,
+          "startOffset": 2902,
+          "endOffset": 2920
+        },
+        "hashText": "public sealed class ShelfFullException : Exception\n{\n    \u00016b0f56424caf47fb\u0001\n}"
+      },
+      {
+        "id": "s:Catalog.cs#ShelfFullException.ShelfFullException~0",
+        "moduleId": "m:Catalog.cs",
+        "parentId": "s:Catalog.cs#ShelfFullException~0",
+        "kind": "constructor",
+        "name": "ShelfFullException",
+        "qualifiedName": "ShelfFullException.ShelfFullException",
+        "language": "csharp",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "public ShelfFullException(string shelf)",
+        "typeParameters": [],
+        "callable": {
+          "parameters": [
+            {
+              "name": "shelf",
+              "type": {
+                "text": "string"
+              },
+              "optional": false,
+              "rest": false,
+              "defaultValue": null
+            }
+          ],
+          "returnType": null,
+          "throws": [],
+          "complexity": 1,
+          "lineCount": 1
+        },
+        "valueType": null,
+        "doc": null,
+        "span": {
+          "startLine": 114,
+          "startColumn": 4,
+          "endLine": 114,
+          "endColumn": 92,
+          "startOffset": 2939,
+          "endOffset": 3027
+        },
+        "nameSpan": {
+          "startLine": 114,
+          "startColumn": 11,
+          "endLine": 114,
+          "endColumn": 29,
+          "startOffset": 2946,
+          "endOffset": 2964
+        },
+        "hashText": "public ShelfFullException(string shelf) : base($\"La estantería {shelf} está llena.\") { }"
+      },
+      {
+        "id": "s:Catalog.cs#ShelfChanged~0",
+        "moduleId": "m:Catalog.cs",
+        "parentId": null,
+        "kind": "delegate",
+        "name": "ShelfChanged",
+        "qualifiedName": "ShelfChanged",
+        "language": "csharp",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "public delegate void ShelfChanged<in T>(IShelf<T> shelf) where T : class",
+        "typeParameters": [
+          "in T"
+        ],
+        "callable": null,
+        "valueType": null,
+        "doc": null,
+        "span": {
+          "startLine": 117,
+          "startColumn": 0,
+          "endLine": 117,
+          "endColumn": 73,
+          "startOffset": 3031,
+          "endOffset": 3104
+        },
+        "nameSpan": {
+          "startLine": 117,
+          "startColumn": 21,
+          "endLine": 117,
+          "endColumn": 33,
+          "startOffset": 3052,
+          "endOffset": 3064
+        },
+        "hashText": "public delegate void ShelfChanged<in T>(IShelf<T> shelf) where T : class;"
+      }
+    ],
+    "imports": [],
+    "references": [],
+    "endpoints": [],
+    "mounts": [],
+    "routers": [],
+    "constants": [],
+    "diagnostics": []
+  },
+  "Compat.cs": {
+    "module": {
+      "id": "m:Compat.cs",
+      "path": "Compat.cs",
+      "language": "csharp",
+      "name": "Compat",
+      "namespace": "Glosa.Fixtures.Old",
+      "doc": null,
+      "symbolIds": [
+        "s:Compat.cs#Glosa.Fixtures.Old.Store~0",
+        "s:Compat.cs#Glosa.Fixtures.Compat.Extensions~0",
+        "s:Compat.cs#Glosa.Fixtures.Compat.Person~0",
+        "s:Compat.cs#Glosa.Fixtures.Compat.Pet~0"
+      ],
+      "exports": [
+        {
+          "name": "Store",
+          "symbolId": "s:Compat.cs#Glosa.Fixtures.Old.Store~0",
+          "from": null
+        },
+        {
+          "name": "Person",
+          "symbolId": "s:Compat.cs#Glosa.Fixtures.Compat.Person~0",
+          "from": null
+        }
+      ],
+      "lineCount": 47
+    },
+    "symbols": [
+      {
+        "id": "s:Compat.cs#Glosa.Fixtures.Old.Store~0",
+        "moduleId": "m:Compat.cs",
+        "parentId": null,
+        "kind": "class",
+        "name": "Store",
+        "qualifiedName": "Glosa.Fixtures.Old.Store",
+        "language": "csharp",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [
+          "partial"
+        ],
+        "decorators": [
+          "Serializable",
+          "Obsolete(\"Usa Shelf<T>.\")"
+        ],
+        "signature": "public partial class Store",
+        "typeParameters": [],
+        "callable": null,
+        "valueType": null,
+        "doc": {
+          "format": "xml",
+          "summary": "Lo que queda de la versión anterior.",
+          "description": "",
+          "params": [],
+          "returns": null,
+          "throws": [],
+          "examples": [],
+          "tags": [],
+          "deprecated": "Usa Shelf<T>.",
+          "span": {
+            "startLine": 6,
+            "startColumn": 4,
+            "endLine": 6,
+            "endColumn": 63,
+            "startOffset": 89,
+            "endOffset": 148
+          }
+        },
+        "span": {
+          "startLine": 7,
+          "startColumn": 4,
+          "endLine": 31,
+          "endColumn": 5,
+          "startOffset": 153,
+          "endOffset": 692
+        },
+        "nameSpan": {
+          "startLine": 8,
+          "startColumn": 25,
+          "endLine": 8,
+          "endColumn": 30,
+          "startOffset": 220,
+          "endOffset": 225
+        },
+        "hashText": "[Serializable, Obsolete(\"Usa Shelf<T>.\")]\n    public partial class Store\n    {\n        \u0001ab695b7f6903fc14\u0001\n\n        \u0001bbfe5697dc427cb2\u0001\n\n#if NET8_0_OR_GREATER\n        \u000121d470b4ac3343c9\u0001\n#else\n        \u00010bf545681cb5e837\u0001\n#endif\n\n        #region Palabras reservadas\n        \u0001de4019383886af57\u0001\n        #endregion\n\n        \u0001ca4f86f3a7edc02e\u0001\n\n        \u00016580e8c6b2953cc1\u0001\n\n        \u000144ea8c7306f2bab8\u0001\n    }"
+      },
+      {
+        "id": "s:Compat.cs#Glosa.Fixtures.Old.Store.Size~0",
+        "moduleId": "m:Compat.cs",
+        "parentId": "s:Compat.cs#Glosa.Fixtures.Old.Store~0",
+        "kind": "property",
+        "name": "Size",
+        "qualifiedName": "Glosa.Fixtures.Old.Store.Size",
+        "language": "csharp",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [],
+        "decorators": [
+          "field: NonSerialized"
+        ],
+        "signature": "public int Size { get; set; }",
+        "typeParameters": [],
+        "callable": null,
+        "valueType": {
+          "text": "int"
+        },
+        "doc": null,
+        "span": {
+          "startLine": 10,
+          "startColumn": 8,
+          "endLine": 11,
+          "endColumn": 37,
+          "startOffset": 240,
+          "endOffset": 300
+        },
+        "nameSpan": {
+          "startLine": 11,
+          "startColumn": 19,
+          "endLine": 11,
+          "endColumn": 23,
+          "startOffset": 282,
+          "endOffset": 286
+        },
+        "hashText": "[field: NonSerialized]\n        public int Size { get; set; }"
+      },
+      {
+        "id": "s:Compat.cs#Glosa.Fixtures.Old.Store.Title~0",
+        "moduleId": "m:Compat.cs",
+        "parentId": "s:Compat.cs#Glosa.Fixtures.Old.Store~0",
+        "kind": "method",
+        "name": "Title",
+        "qualifiedName": "Glosa.Fixtures.Old.Store.Title",
+        "language": "csharp",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [],
+        "decorators": [
+          "return: NotNull"
+        ],
+        "signature": "public string Title()",
+        "typeParameters": [],
+        "callable": {
+          "parameters": [],
+          "returnType": {
+            "text": "string"
+          },
+          "throws": [],
+          "complexity": 1,
+          "lineCount": 1
+        },
+        "valueType": null,
+        "doc": null,
+        "span": {
+          "startLine": 13,
+          "startColumn": 8,
+          "endLine": 14,
+          "endColumn": 43,
+          "startOffset": 310,
+          "endOffset": 371
+        },
+        "nameSpan": {
+          "startLine": 14,
+          "startColumn": 22,
+          "endLine": 14,
+          "endColumn": 27,
+          "startOffset": 350,
+          "endOffset": 355
+        },
+        "hashText": "[return: NotNull]\n        public string Title() => \"almacén\";"
+      },
+      {
+        "id": "s:Compat.cs#Glosa.Fixtures.Old.Store.Modern~0",
+        "moduleId": "m:Compat.cs",
+        "parentId": "s:Compat.cs#Glosa.Fixtures.Old.Store~0",
+        "kind": "method",
+        "name": "Modern",
+        "qualifiedName": "Glosa.Fixtures.Old.Store.Modern",
+        "language": "csharp",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "public void Modern()",
+        "typeParameters": [],
+        "callable": {
+          "parameters": [],
+          "returnType": {
+            "text": "void"
+          },
+          "throws": [],
+          "complexity": 1,
+          "lineCount": 1
+        },
+        "valueType": null,
+        "doc": null,
+        "span": {
+          "startLine": 17,
+          "startColumn": 8,
+          "endLine": 17,
+          "endColumn": 32,
+          "startOffset": 403,
+          "endOffset": 427
+        },
+        "nameSpan": {
+          "startLine": 17,
+          "startColumn": 20,
+          "endLine": 17,
+          "endColumn": 26,
+          "startOffset": 415,
+          "endOffset": 421
+        },
+        "hashText": "public void Modern() { }"
+      },
+      {
+        "id": "s:Compat.cs#Glosa.Fixtures.Old.Store.Legacy~0",
+        "moduleId": "m:Compat.cs",
+        "parentId": "s:Compat.cs#Glosa.Fixtures.Old.Store~0",
+        "kind": "method",
+        "name": "Legacy",
+        "qualifiedName": "Glosa.Fixtures.Old.Store.Legacy",
+        "language": "csharp",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "public void Legacy()",
+        "typeParameters": [],
+        "callable": {
+          "parameters": [],
+          "returnType": {
+            "text": "void"
+          },
+          "throws": [],
+          "complexity": 1,
+          "lineCount": 1
+        },
+        "valueType": null,
+        "doc": null,
+        "span": {
+          "startLine": 19,
+          "startColumn": 8,
+          "endLine": 19,
+          "endColumn": 32,
+          "startOffset": 442,
+          "endOffset": 466
+        },
+        "nameSpan": {
+          "startLine": 19,
+          "startColumn": 20,
+          "endLine": 19,
+          "endColumn": 26,
+          "startOffset": 454,
+          "endOffset": 460
+        },
+        "hashText": "public void Legacy() { }"
+      },
+      {
+        "id": "s:Compat.cs#Glosa.Fixtures.Old.Store.lock~0",
+        "moduleId": "m:Compat.cs",
+        "parentId": "s:Compat.cs#Glosa.Fixtures.Old.Store~0",
+        "kind": "method",
+        "name": "lock",
+        "qualifiedName": "Glosa.Fixtures.Old.Store.lock",
+        "language": "csharp",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "public void @lock(int @object)",
+        "typeParameters": [],
+        "callable": {
+          "parameters": [
+            {
+              "name": "object",
+              "type": {
+                "text": "int"
+              },
+              "optional": false,
+              "rest": false,
+              "defaultValue": null
+            }
+          ],
+          "returnType": {
+            "text": "void"
+          },
+          "throws": [],
+          "complexity": 1,
+          "lineCount": 1
+        },
+        "valueType": null,
+        "doc": null,
+        "span": {
+          "startLine": 23,
+          "startColumn": 8,
+          "endLine": 23,
+          "endColumn": 42,
+          "startOffset": 519,
+          "endOffset": 553
+        },
+        "nameSpan": {
+          "startLine": 23,
+          "startColumn": 20,
+          "endLine": 23,
+          "endColumn": 25,
+          "startOffset": 531,
+          "endOffset": 536
+        },
+        "hashText": "public void @lock(int @object) { }"
+      },
+      {
+        "id": "s:Compat.cs#Glosa.Fixtures.Old.Store.OnLoad~0",
+        "moduleId": "m:Compat.cs",
+        "parentId": "s:Compat.cs#Glosa.Fixtures.Old.Store~0",
+        "kind": "method",
+        "name": "OnLoad",
+        "qualifiedName": "Glosa.Fixtures.Old.Store.OnLoad",
+        "language": "csharp",
+        "visibility": "private",
+        "exported": false,
+        "modifiers": [
+          "partial"
+        ],
+        "decorators": [],
+        "signature": "partial void OnLoad()",
+        "typeParameters": [],
+        "callable": {
+          "parameters": [],
+          "returnType": {
+            "text": "void"
+          },
+          "throws": [],
+          "complexity": 1,
+          "lineCount": 1
+        },
+        "valueType": null,
+        "doc": null,
+        "span": {
+          "startLine": 26,
+          "startColumn": 8,
+          "endLine": 26,
+          "endColumn": 30,
+          "startOffset": 582,
+          "endOffset": 604
+        },
+        "nameSpan": {
+          "startLine": 26,
+          "startColumn": 21,
+          "endLine": 26,
+          "endColumn": 27,
+          "startOffset": 595,
+          "endOffset": 601
+        },
+        "hashText": "partial void OnLoad();"
+      },
+      {
+        "id": "s:Compat.cs#Glosa.Fixtures.Old.Store.Reset~0",
+        "moduleId": "m:Compat.cs",
+        "parentId": "s:Compat.cs#Glosa.Fixtures.Old.Store~0",
+        "kind": "method",
+        "name": "Reset",
+        "qualifiedName": "Glosa.Fixtures.Old.Store.Reset",
+        "language": "csharp",
+        "visibility": "private",
+        "exported": false,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "private protected void Reset()",
+        "typeParameters": [],
+        "callable": {
+          "parameters": [],
+          "returnType": {
+            "text": "void"
+          },
+          "throws": [],
+          "complexity": 1,
+          "lineCount": 1
+        },
+        "valueType": null,
+        "doc": null,
+        "span": {
+          "startLine": 28,
+          "startColumn": 8,
+          "endLine": 28,
+          "endColumn": 42,
+          "startOffset": 614,
+          "endOffset": 648
+        },
+        "nameSpan": {
+          "startLine": 28,
+          "startColumn": 31,
+          "endLine": 28,
+          "endColumn": 36,
+          "startOffset": 637,
+          "endOffset": 642
+        },
+        "hashText": "private protected void Reset() { }"
+      },
+      {
+        "id": "s:Compat.cs#Glosa.Fixtures.Old.Store.Helper~0",
+        "moduleId": "m:Compat.cs",
+        "parentId": "s:Compat.cs#Glosa.Fixtures.Old.Store~0",
+        "kind": "class",
+        "name": "Helper",
+        "qualifiedName": "Glosa.Fixtures.Old.Store.Helper",
+        "language": "csharp",
+        "visibility": "private",
+        "exported": false,
+        "modifiers": [
+          "static"
+        ],
+        "decorators": [],
+        "signature": "file static class Helper",
+        "typeParameters": [],
+        "callable": null,
+        "valueType": null,
+        "doc": null,
+        "span": {
+          "startLine": 30,
+          "startColumn": 8,
+          "endLine": 30,
+          "endColumn": 36,
+          "startOffset": 658,
+          "endOffset": 686
+        },
+        "nameSpan": {
+          "startLine": 30,
+          "startColumn": 26,
+          "endLine": 30,
+          "endColumn": 32,
+          "startOffset": 676,
+          "endOffset": 682
+        },
+        "hashText": "file static class Helper { }"
+      },
+      {
+        "id": "s:Compat.cs#Glosa.Fixtures.Compat.Extensions~0",
+        "moduleId": "m:Compat.cs",
+        "parentId": null,
+        "kind": "class",
+        "name": "Extensions",
+        "qualifiedName": "Glosa.Fixtures.Compat.Extensions",
+        "language": "csharp",
+        "visibility": "internal",
+        "exported": false,
+        "modifiers": [
+          "static"
+        ],
+        "decorators": [],
+        "signature": "internal static class Extensions",
+        "typeParameters": [],
+        "callable": null,
+        "valueType": null,
+        "doc": null,
+        "span": {
+          "startLine": 36,
+          "startColumn": 4,
+          "endLine": 39,
+          "endColumn": 5,
+          "startOffset": 734,
+          "endOffset": 862
+        },
+        "nameSpan": {
+          "startLine": 36,
+          "startColumn": 26,
+          "endLine": 36,
+          "endColumn": 36,
+          "startOffset": 756,
+          "endOffset": 766
+        },
+        "hashText": "internal static class Extensions\n    {\n        \u0001d93670bf6159266a\u0001\n    }"
+      },
+      {
+        "id": "s:Compat.cs#Glosa.Fixtures.Compat.Extensions.Shout~0",
+        "moduleId": "m:Compat.cs",
+        "parentId": "s:Compat.cs#Glosa.Fixtures.Compat.Extensions~0",
+        "kind": "method",
+        "name": "Shout",
+        "qualifiedName": "Glosa.Fixtures.Compat.Extensions.Shout",
+        "language": "csharp",
+        "visibility": "public",
+        "exported": false,
+        "modifiers": [
+          "static"
+        ],
+        "decorators": [],
+        "signature": "public static string? Shout(this string? text)",
+        "typeParameters": [],
+        "callable": {
+          "parameters": [
+            {
+              "name": "text",
+              "type": {
+                "text": "this string?"
+              },
+              "optional": false,
+              "rest": false,
+              "defaultValue": null
+            }
+          ],
+          "returnType": {
+            "text": "string?"
+          },
+          "throws": [],
+          "complexity": 1,
+          "lineCount": 1
+        },
+        "valueType": null,
+        "doc": null,
+        "span": {
+          "startLine": 38,
+          "startColumn": 8,
+          "endLine": 38,
+          "endColumn": 83,
+          "startOffset": 781,
+          "endOffset": 856
+        },
+        "nameSpan": {
+          "startLine": 38,
+          "startColumn": 30,
+          "endLine": 38,
+          "endColumn": 35,
+          "startOffset": 803,
+          "endOffset": 808
+        },
+        "hashText": "public static string? Shout(this string? text) => text?.ToUpperInvariant();"
+      },
+      {
+        "id": "s:Compat.cs#Glosa.Fixtures.Compat.Person~0",
+        "moduleId": "m:Compat.cs",
+        "parentId": null,
+        "kind": "record",
+        "name": "Person",
+        "qualifiedName": "Glosa.Fixtures.Compat.Person",
+        "language": "csharp",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "public record Person(string Name)",
+        "typeParameters": [],
+        "callable": null,
+        "valueType": null,
+        "doc": null,
+        "span": {
+          "startLine": 41,
+          "startColumn": 4,
+          "endLine": 44,
+          "endColumn": 5,
+          "startOffset": 868,
+          "endOffset": 970
+        },
+        "nameSpan": {
+          "startLine": 41,
+          "startColumn": 18,
+          "endLine": 41,
+          "endColumn": 24,
+          "startOffset": 882,
+          "endOffset": 888
+        },
+        "hashText": "public record Person(string Name)\n    {\n        \u000107f91caedad4fddd\u0001\n    }"
+      },
+      {
+        "id": "s:Compat.cs#Glosa.Fixtures.Compat.Person.Name~0",
+        "moduleId": "m:Compat.cs",
+        "parentId": "s:Compat.cs#Glosa.Fixtures.Compat.Person~0",
+        "kind": "property",
+        "name": "Name",
+        "qualifiedName": "Glosa.Fixtures.Compat.Person.Name",
+        "language": "csharp",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "public string Name { get; init; }",
+        "typeParameters": [],
+        "callable": null,
+        "valueType": {
+          "text": "string"
+        },
+        "doc": null,
+        "span": {
+          "startLine": 43,
+          "startColumn": 8,
+          "endLine": 43,
+          "endColumn": 56,
+          "startOffset": 916,
+          "endOffset": 964
+        },
+        "nameSpan": {
+          "startLine": 43,
+          "startColumn": 22,
+          "endLine": 43,
+          "endColumn": 26,
+          "startOffset": 930,
+          "endOffset": 934
+        },
+        "hashText": "public string Name { get; init; } = Name.Trim();"
+      },
+      {
+        "id": "s:Compat.cs#Glosa.Fixtures.Compat.Pet~0",
+        "moduleId": "m:Compat.cs",
+        "parentId": null,
+        "kind": "record",
+        "name": "Pet",
+        "qualifiedName": "Glosa.Fixtures.Compat.Pet",
+        "language": "csharp",
+        "visibility": "internal",
+        "exported": false,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "record class Pet(string Name, params string[] Toys)",
+        "typeParameters": [],
+        "callable": null,
+        "valueType": null,
+        "doc": null,
+        "span": {
+          "startLine": 46,
+          "startColumn": 4,
+          "endLine": 46,
+          "endColumn": 56,
+          "startOffset": 976,
+          "endOffset": 1028
+        },
+        "nameSpan": {
+          "startLine": 46,
+          "startColumn": 17,
+          "endLine": 46,
+          "endColumn": 20,
+          "startOffset": 989,
+          "endOffset": 992
+        },
+        "hashText": "record class Pet(\u000119025b8bb00c1a4a\u0001, \u000120e3d669683c10d6\u0001);"
+      },
+      {
+        "id": "s:Compat.cs#Glosa.Fixtures.Compat.Pet.Name~0",
+        "moduleId": "m:Compat.cs",
+        "parentId": "s:Compat.cs#Glosa.Fixtures.Compat.Pet~0",
+        "kind": "property",
+        "name": "Name",
+        "qualifiedName": "Glosa.Fixtures.Compat.Pet.Name",
+        "language": "csharp",
+        "visibility": "public",
+        "exported": false,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "string Name",
+        "typeParameters": [],
+        "callable": null,
+        "valueType": {
+          "text": "string"
+        },
+        "doc": null,
+        "span": {
+          "startLine": 46,
+          "startColumn": 21,
+          "endLine": 46,
+          "endColumn": 32,
+          "startOffset": 993,
+          "endOffset": 1004
+        },
+        "nameSpan": {
+          "startLine": 46,
+          "startColumn": 28,
+          "endLine": 46,
+          "endColumn": 32,
+          "startOffset": 1000,
+          "endOffset": 1004
+        },
+        "hashText": "string Name"
+      },
+      {
+        "id": "s:Compat.cs#Glosa.Fixtures.Compat.Pet.Toys~0",
+        "moduleId": "m:Compat.cs",
+        "parentId": "s:Compat.cs#Glosa.Fixtures.Compat.Pet~0",
+        "kind": "property",
+        "name": "Toys",
+        "qualifiedName": "Glosa.Fixtures.Compat.Pet.Toys",
+        "language": "csharp",
+        "visibility": "public",
+        "exported": false,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "string[] Toys",
+        "typeParameters": [],
+        "callable": null,
+        "valueType": {
+          "text": "string[]"
+        },
+        "doc": null,
+        "span": {
+          "startLine": 46,
+          "startColumn": 34,
+          "endLine": 46,
+          "endColumn": 54,
+          "startOffset": 1006,
+          "endOffset": 1026
+        },
+        "nameSpan": {
+          "startLine": 46,
+          "startColumn": 50,
+          "endLine": 46,
+          "endColumn": 54,
+          "startOffset": 1022,
+          "endOffset": 1026
+        },
+        "hashText": "params string[] Toys"
+      }
+    ],
+    "imports": [],
+    "references": [],
+    "endpoints": [],
+    "mounts": [],
+    "routers": [],
+    "constants": [],
+    "diagnostics": []
+  },
+  "Library.cs": {
+    "module": {
+      "id": "m:Library.cs",
+      "path": "Library.cs",
+      "language": "csharp",
+      "name": "Library",
+      "namespace": "Glosa.Fixtures",
+      "doc": null,
+      "symbolIds": [
+        "s:Library.cs#Book~0",
+        "s:Library.cs#Library~0"
+      ],
+      "exports": [
+        {
+          "name": "Book",
+          "symbolId": "s:Library.cs#Book~0",
+          "from": null
+        },
+        {
+          "name": "Library",
+          "symbolId": "s:Library.cs#Library~0",
+          "from": null
+        }
+      ],
+      "lineCount": 21
+    },
+    "symbols": [
+      {
+        "id": "s:Library.cs#Book~0",
+        "moduleId": "m:Library.cs",
+        "parentId": null,
+        "kind": "record",
+        "name": "Book",
+        "qualifiedName": "Book",
+        "language": "csharp",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "public record Book(string Title, string Author, bool Available = true)",
+        "typeParameters": [],
+        "callable": null,
+        "valueType": null,
+        "doc": null,
+        "span": {
+          "startLine": 6,
+          "startColumn": 0,
+          "endLine": 6,
+          "endColumn": 71,
+          "startOffset": 81,
+          "endOffset": 152
+        },
+        "nameSpan": {
+          "startLine": 6,
+          "startColumn": 14,
+          "endLine": 6,
+          "endColumn": 18,
+          "startOffset": 95,
+          "endOffset": 99
+        },
+        "hashText": "public record Book(\u00017aa3f6ae4b96c1bd\u0001, \u00012271d9fb4e94891c\u0001, \u00011cb0924beeaf5748\u0001);"
+      },
+      {
+        "id": "s:Library.cs#Book.Title~0",
+        "moduleId": "m:Library.cs",
+        "parentId": "s:Library.cs#Book~0",
+        "kind": "property",
+        "name": "Title",
+        "qualifiedName": "Book.Title",
+        "language": "csharp",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "string Title",
+        "typeParameters": [],
+        "callable": null,
+        "valueType": {
+          "text": "string"
+        },
+        "doc": null,
+        "span": {
+          "startLine": 6,
+          "startColumn": 19,
+          "endLine": 6,
+          "endColumn": 31,
+          "startOffset": 100,
+          "endOffset": 112
+        },
+        "nameSpan": {
+          "startLine": 6,
+          "startColumn": 26,
+          "endLine": 6,
+          "endColumn": 31,
+          "startOffset": 107,
+          "endOffset": 112
+        },
+        "hashText": "string Title"
+      },
+      {
+        "id": "s:Library.cs#Book.Author~0",
+        "moduleId": "m:Library.cs",
+        "parentId": "s:Library.cs#Book~0",
+        "kind": "property",
+        "name": "Author",
+        "qualifiedName": "Book.Author",
+        "language": "csharp",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "string Author",
+        "typeParameters": [],
+        "callable": null,
+        "valueType": {
+          "text": "string"
+        },
+        "doc": null,
+        "span": {
+          "startLine": 6,
+          "startColumn": 33,
+          "endLine": 6,
+          "endColumn": 46,
+          "startOffset": 114,
+          "endOffset": 127
+        },
+        "nameSpan": {
+          "startLine": 6,
+          "startColumn": 40,
+          "endLine": 6,
+          "endColumn": 46,
+          "startOffset": 121,
+          "endOffset": 127
+        },
+        "hashText": "string Author"
+      },
+      {
+        "id": "s:Library.cs#Book.Available~0",
+        "moduleId": "m:Library.cs",
+        "parentId": "s:Library.cs#Book~0",
+        "kind": "property",
+        "name": "Available",
+        "qualifiedName": "Book.Available",
+        "language": "csharp",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "bool Available",
+        "typeParameters": [],
+        "callable": null,
+        "valueType": {
+          "text": "bool"
+        },
+        "doc": null,
+        "span": {
+          "startLine": 6,
+          "startColumn": 48,
+          "endLine": 6,
+          "endColumn": 69,
+          "startOffset": 129,
+          "endOffset": 150
+        },
+        "nameSpan": {
+          "startLine": 6,
+          "startColumn": 53,
+          "endLine": 6,
+          "endColumn": 62,
+          "startOffset": 134,
+          "endOffset": 143
+        },
+        "hashText": "bool Available = true"
+      },
+      {
+        "id": "s:Library.cs#Library~0",
+        "moduleId": "m:Library.cs",
+        "parentId": null,
+        "kind": "class",
+        "name": "Library",
+        "qualifiedName": "Library",
+        "language": "csharp",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [
+          "sealed"
+        ],
+        "decorators": [],
+        "signature": "public sealed class Library",
+        "typeParameters": [],
+        "callable": null,
+        "valueType": null,
+        "doc": {
+          "format": "xml",
+          "summary": "Catálogo de una biblioteca.",
+          "description": "",
+          "params": [],
+          "returns": null,
+          "throws": [],
+          "examples": [],
+          "tags": [],
+          "deprecated": null,
+          "span": {
+            "startLine": 8,
+            "startColumn": 0,
+            "endLine": 8,
+            "endColumn": 50,
+            "startOffset": 154,
+            "endOffset": 204
+          }
+        },
+        "span": {
+          "startLine": 9,
+          "startColumn": 0,
+          "endLine": 21,
+          "endColumn": 1,
+          "startOffset": 205,
+          "endOffset": 526
+        },
+        "nameSpan": {
+          "startLine": 9,
+          "startColumn": 20,
+          "endLine": 9,
+          "endColumn": 27,
+          "startOffset": 225,
+          "endOffset": 232
+        },
+        "hashText": "public sealed class Library\n{\n    \u0001558967e3813968c0\u0001\n\n    \u000165e188c885f8fd81\u0001\n\n    \u0001687eb4049a3bba83\u0001\n\n    \u00015fb9ef7875818295\u0001\n}"
+      },
+      {
+        "id": "s:Library.cs#Library._books~0",
+        "moduleId": "m:Library.cs",
+        "parentId": "s:Library.cs#Library~0",
+        "kind": "field",
+        "name": "_books",
+        "qualifiedName": "Library._books",
+        "language": "csharp",
+        "visibility": "private",
+        "exported": false,
+        "modifiers": [
+          "readonly"
+        ],
+        "decorators": [],
+        "signature": "private readonly List<Book> _books",
+        "typeParameters": [],
+        "callable": null,
+        "valueType": {
+          "text": "List<Book>"
+        },
+        "doc": null,
+        "span": {
+          "startLine": 11,
+          "startColumn": 4,
+          "endLine": 11,
+          "endColumn": 47,
+          "startOffset": 239,
+          "endOffset": 282
+        },
+        "nameSpan": {
+          "startLine": 11,
+          "startColumn": 32,
+          "endLine": 11,
+          "endColumn": 38,
+          "startOffset": 267,
+          "endOffset": 273
+        },
+        "hashText": "private readonly List<Book> _books = new();"
+      },
+      {
+        "id": "s:Library.cs#Library.Count~0",
+        "moduleId": "m:Library.cs",
+        "parentId": "s:Library.cs#Library~0",
+        "kind": "property",
+        "name": "Count",
+        "qualifiedName": "Library.Count",
+        "language": "csharp",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [
+          "readonly"
+        ],
+        "decorators": [],
+        "signature": "public int Count { get; }",
+        "typeParameters": [],
+        "callable": null,
+        "valueType": {
+          "text": "int"
+        },
+        "doc": null,
+        "span": {
+          "startLine": 13,
+          "startColumn": 4,
+          "endLine": 13,
+          "endColumn": 37,
+          "startOffset": 288,
+          "endOffset": 321
+        },
+        "nameSpan": {
+          "startLine": 13,
+          "startColumn": 15,
+          "endLine": 13,
+          "endColumn": 20,
+          "startOffset": 299,
+          "endOffset": 304
+        },
+        "hashText": "public int Count => _books.Count;"
+      },
+      {
+        "id": "s:Library.cs#Library.Add~0",
+        "moduleId": "m:Library.cs",
+        "parentId": "s:Library.cs#Library~0",
+        "kind": "method",
+        "name": "Add",
+        "qualifiedName": "Library.Add",
+        "language": "csharp",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "public void Add(Book book)",
+        "typeParameters": [],
+        "callable": {
+          "parameters": [
+            {
+              "name": "book",
+              "type": {
+                "text": "Book"
+              },
+              "optional": false,
+              "rest": false,
+              "defaultValue": null
+            }
+          ],
+          "returnType": {
+            "text": "void"
+          },
+          "throws": [],
+          "complexity": 1,
+          "lineCount": 1
+        },
+        "valueType": null,
+        "doc": null,
+        "span": {
+          "startLine": 15,
+          "startColumn": 4,
+          "endLine": 15,
+          "endColumn": 51,
+          "startOffset": 327,
+          "endOffset": 374
+        },
+        "nameSpan": {
+          "startLine": 15,
+          "startColumn": 16,
+          "endLine": 15,
+          "endColumn": 19,
+          "startOffset": 339,
+          "endOffset": 342
+        },
+        "hashText": "public void Add(Book book) => _books.Add(book);"
+      },
+      {
+        "id": "s:Library.cs#Library.FindByAuthor~0",
+        "moduleId": "m:Library.cs",
+        "parentId": "s:Library.cs#Library~0",
+        "kind": "method",
+        "name": "FindByAuthor",
+        "qualifiedName": "Library.FindByAuthor",
+        "language": "csharp",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "public IReadOnlyList<Book> FindByAuthor(string author)",
+        "typeParameters": [],
+        "callable": {
+          "parameters": [
+            {
+              "name": "author",
+              "type": {
+                "text": "string"
+              },
+              "optional": false,
+              "rest": false,
+              "defaultValue": null
+            }
+          ],
+          "returnType": {
+            "text": "IReadOnlyList<Book>"
+          },
+          "throws": [],
+          "complexity": 2,
+          "lineCount": 4
+        },
+        "valueType": null,
+        "doc": null,
+        "span": {
+          "startLine": 17,
+          "startColumn": 4,
+          "endLine": 20,
+          "endColumn": 5,
+          "startOffset": 380,
+          "endOffset": 524
+        },
+        "nameSpan": {
+          "startLine": 17,
+          "startColumn": 31,
+          "endLine": 17,
+          "endColumn": 43,
+          "startOffset": 407,
+          "endOffset": 419
+        },
+        "hashText": "public IReadOnlyList<Book> FindByAuthor(string author)\n    {\n        return _books.Where(b => b.Author == author && b.Available).ToList();\n    }"
+      }
+    ],
+    "imports": [],
+    "references": [],
+    "endpoints": [],
+    "mounts": [],
+    "routers": [],
+    "constants": [],
+    "diagnostics": []
+  },
+  "Money.cs": {
+    "module": {
+      "id": "m:Money.cs",
+      "path": "Money.cs",
+      "language": "csharp",
+      "name": "Money",
+      "namespace": "Glosa.Fixtures.Catalog",
+      "doc": null,
+      "symbolIds": [
+        "s:Money.cs#Money~0",
+        "s:Money.cs#TaxedPrice~0",
+        "s:Money.cs#Point~0"
+      ],
+      "exports": [
+        {
+          "name": "Money",
+          "symbolId": "s:Money.cs#Money~0",
+          "from": null
+        },
+        {
+          "name": "TaxedPrice",
+          "symbolId": "s:Money.cs#TaxedPrice~0",
+          "from": null
+        },
+        {
+          "name": "Point",
+          "symbolId": "s:Money.cs#Point~0",
+          "from": null
+        }
+      ],
+      "lineCount": 49
+    },
+    "symbols": [
+      {
+        "id": "s:Money.cs#Money~0",
+        "moduleId": "m:Money.cs",
+        "parentId": null,
+        "kind": "record",
+        "name": "Money",
+        "qualifiedName": "Money",
+        "language": "csharp",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [
+          "readonly"
+        ],
+        "decorators": [],
+        "signature": "public readonly record struct Money(decimal Amount, string Currency = \"EUR\")",
+        "typeParameters": [],
+        "callable": null,
+        "valueType": null,
+        "doc": {
+          "format": "xml",
+          "summary": "Un importe en una moneda.",
+          "description": "",
+          "params": [],
+          "returns": null,
+          "throws": [],
+          "examples": [],
+          "tags": [],
+          "deprecated": null,
+          "span": {
+            "startLine": 5,
+            "startColumn": 0,
+            "endLine": 5,
+            "endColumn": 51,
+            "startOffset": 50,
+            "endOffset": 101
+          }
+        },
+        "span": {
+          "startLine": 6,
+          "startColumn": 0,
+          "endLine": 18,
+          "endColumn": 1,
+          "startOffset": 102,
+          "endOffset": 637
+        },
+        "nameSpan": {
+          "startLine": 6,
+          "startColumn": 30,
+          "endLine": 6,
+          "endColumn": 35,
+          "startOffset": 132,
+          "endOffset": 137
+        },
+        "hashText": "public readonly record struct Money(\u0001f78460a8fd8c52f7\u0001, \u0001dea276cc99219d8d\u0001)\n{\n    \u0001f257b703ab557316\u0001\n\n    \u000149ceb8ad8254c86a\u0001\n\n    \u000165684aed1dc0c908\u0001\n\n    \u0001a81f43b7d43e6ab0\u0001\n}"
+      },
+      {
+        "id": "s:Money.cs#Money.Amount~0",
+        "moduleId": "m:Money.cs",
+        "parentId": "s:Money.cs#Money~0",
+        "kind": "property",
+        "name": "Amount",
+        "qualifiedName": "Money.Amount",
+        "language": "csharp",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "decimal Amount",
+        "typeParameters": [],
+        "callable": null,
+        "valueType": {
+          "text": "decimal"
+        },
+        "doc": null,
+        "span": {
+          "startLine": 6,
+          "startColumn": 36,
+          "endLine": 6,
+          "endColumn": 50,
+          "startOffset": 138,
+          "endOffset": 152
+        },
+        "nameSpan": {
+          "startLine": 6,
+          "startColumn": 44,
+          "endLine": 6,
+          "endColumn": 50,
+          "startOffset": 146,
+          "endOffset": 152
+        },
+        "hashText": "decimal Amount"
+      },
+      {
+        "id": "s:Money.cs#Money.Currency~0",
+        "moduleId": "m:Money.cs",
+        "parentId": "s:Money.cs#Money~0",
+        "kind": "property",
+        "name": "Currency",
+        "qualifiedName": "Money.Currency",
+        "language": "csharp",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "string Currency",
+        "typeParameters": [],
+        "callable": null,
+        "valueType": {
+          "text": "string"
+        },
+        "doc": null,
+        "span": {
+          "startLine": 6,
+          "startColumn": 52,
+          "endLine": 6,
+          "endColumn": 75,
+          "startOffset": 154,
+          "endOffset": 177
+        },
+        "nameSpan": {
+          "startLine": 6,
+          "startColumn": 59,
+          "endLine": 6,
+          "endColumn": 67,
+          "startOffset": 161,
+          "endOffset": 169
+        },
+        "hashText": "string Currency = \"EUR\""
+      },
+      {
+        "id": "s:Money.cs#Money.operator +~0",
+        "moduleId": "m:Money.cs",
+        "parentId": "s:Money.cs#Money~0",
+        "kind": "method",
+        "name": "operator +",
+        "qualifiedName": "Money.operator +",
+        "language": "csharp",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [
+          "static"
+        ],
+        "decorators": [],
+        "signature": "public static Money operator +(Money left, Money right)",
+        "typeParameters": [],
+        "callable": {
+          "parameters": [
+            {
+              "name": "left",
+              "type": {
+                "text": "Money"
+              },
+              "optional": false,
+              "rest": false,
+              "defaultValue": null
+            },
+            {
+              "name": "right",
+              "type": {
+                "text": "Money"
+              },
+              "optional": false,
+              "rest": false,
+              "defaultValue": null
+            }
+          ],
+          "returnType": {
+            "text": "Money"
+          },
+          "throws": [
+            {
+              "type": "InvalidOperationException",
+              "span": {
+                "startLine": 11,
+                "startColumn": 14,
+                "endLine": 11,
+                "endColumn": 70,
+                "startOffset": 362,
+                "endOffset": 418
+              }
+            }
+          ],
+          "complexity": 2,
+          "lineCount": 4
+        },
+        "valueType": null,
+        "doc": null,
+        "span": {
+          "startLine": 8,
+          "startColumn": 4,
+          "endLine": 11,
+          "endColumn": 71,
+          "startOffset": 185,
+          "endOffset": 419
+        },
+        "nameSpan": {
+          "startLine": 8,
+          "startColumn": 24,
+          "endLine": 8,
+          "endColumn": 34,
+          "startOffset": 205,
+          "endOffset": 215
+        },
+        "hashText": "public static Money operator +(Money left, Money right) =>\n        left.Currency == right.Currency\n            ? left with { Amount = left.Amount + right.Amount }\n            : throw new InvalidOperationException(\"Monedas distintas\");"
+      },
+      {
+        "id": "s:Money.cs#Money.operator decimal~0",
+        "moduleId": "m:Money.cs",
+        "parentId": "s:Money.cs#Money~0",
+        "kind": "method",
+        "name": "operator decimal",
+        "qualifiedName": "Money.operator decimal",
+        "language": "csharp",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [
+          "static"
+        ],
+        "decorators": [],
+        "signature": "public static implicit operator decimal(Money money)",
+        "typeParameters": [],
+        "callable": {
+          "parameters": [
+            {
+              "name": "money",
+              "type": {
+                "text": "Money"
+              },
+              "optional": false,
+              "rest": false,
+              "defaultValue": null
+            }
+          ],
+          "returnType": {
+            "text": "decimal"
+          },
+          "throws": [],
+          "complexity": 1,
+          "lineCount": 1
+        },
+        "valueType": null,
+        "doc": null,
+        "span": {
+          "startLine": 13,
+          "startColumn": 4,
+          "endLine": 13,
+          "endColumn": 73,
+          "startOffset": 425,
+          "endOffset": 494
+        },
+        "nameSpan": {
+          "startLine": 13,
+          "startColumn": 27,
+          "endLine": 13,
+          "endColumn": 43,
+          "startOffset": 448,
+          "endOffset": 464
+        },
+        "hashText": "public static implicit operator decimal(Money money) => money.Amount;"
+      },
+      {
+        "id": "s:Money.cs#Money.operator Money~0",
+        "moduleId": "m:Money.cs",
+        "parentId": "s:Money.cs#Money~0",
+        "kind": "method",
+        "name": "operator Money",
+        "qualifiedName": "Money.operator Money",
+        "language": "csharp",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [
+          "static"
+        ],
+        "decorators": [],
+        "signature": "public static explicit operator Money(decimal amount)",
+        "typeParameters": [],
+        "callable": {
+          "parameters": [
+            {
+              "name": "amount",
+              "type": {
+                "text": "decimal"
+              },
+              "optional": false,
+              "rest": false,
+              "defaultValue": null
+            }
+          ],
+          "returnType": {
+            "text": "Money"
+          },
+          "throws": [],
+          "complexity": 1,
+          "lineCount": 1
+        },
+        "valueType": null,
+        "doc": null,
+        "span": {
+          "startLine": 15,
+          "startColumn": 4,
+          "endLine": 15,
+          "endColumn": 73,
+          "startOffset": 500,
+          "endOffset": 569
+        },
+        "nameSpan": {
+          "startLine": 15,
+          "startColumn": 27,
+          "endLine": 15,
+          "endColumn": 41,
+          "startOffset": 523,
+          "endOffset": 537
+        },
+        "hashText": "public static explicit operator Money(decimal amount) => new(amount);"
+      },
+      {
+        "id": "s:Money.cs#Money.ToString~0",
+        "moduleId": "m:Money.cs",
+        "parentId": "s:Money.cs#Money~0",
+        "kind": "method",
+        "name": "ToString",
+        "qualifiedName": "Money.ToString",
+        "language": "csharp",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [
+          "override"
+        ],
+        "decorators": [],
+        "signature": "public override string ToString()",
+        "typeParameters": [],
+        "callable": {
+          "parameters": [],
+          "returnType": {
+            "text": "string"
+          },
+          "throws": [],
+          "complexity": 1,
+          "lineCount": 1
+        },
+        "valueType": null,
+        "doc": null,
+        "span": {
+          "startLine": 17,
+          "startColumn": 4,
+          "endLine": 17,
+          "endColumn": 64,
+          "startOffset": 575,
+          "endOffset": 635
+        },
+        "nameSpan": {
+          "startLine": 17,
+          "startColumn": 27,
+          "endLine": 17,
+          "endColumn": 35,
+          "startOffset": 598,
+          "endOffset": 606
+        },
+        "hashText": "public override string ToString() => $\"{Amount} {Currency}\";"
+      },
+      {
+        "id": "s:Money.cs#TaxedPrice~0",
+        "moduleId": "m:Money.cs",
+        "parentId": null,
+        "kind": "class",
+        "name": "TaxedPrice",
+        "qualifiedName": "TaxedPrice",
+        "language": "csharp",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "public class TaxedPrice(decimal rate) : IComparable<TaxedPrice>",
+        "typeParameters": [],
+        "callable": null,
+        "valueType": null,
+        "doc": {
+          "format": "xml",
+          "summary": "Precio con impuestos.",
+          "description": "",
+          "params": [],
+          "returns": null,
+          "throws": [],
+          "examples": [],
+          "tags": [],
+          "deprecated": null,
+          "span": {
+            "startLine": 20,
+            "startColumn": 0,
+            "endLine": 21,
+            "endColumn": 52,
+            "startOffset": 639,
+            "endOffset": 736
+          }
+        },
+        "span": {
+          "startLine": 22,
+          "startColumn": 0,
+          "endLine": 37,
+          "endColumn": 1,
+          "startOffset": 737,
+          "endOffset": 1242
+        },
+        "nameSpan": {
+          "startLine": 22,
+          "startColumn": 13,
+          "endLine": 22,
+          "endColumn": 23,
+          "startOffset": 750,
+          "endOffset": 760
+        },
+        "hashText": "public class \u0001e7d9e1e6272af241\u0001 : IComparable<TaxedPrice>\n{\n    \u0001b43ee08878dd974f\u0001\n\n    \u0001c6a191343c14c6dd\u0001\n\n    \u00011720449ac7df4ab7\u0001\n\n    \u00018f1899e755769852\u0001\n}"
+      },
+      {
+        "id": "s:Money.cs#TaxedPrice.TaxedPrice~0",
+        "moduleId": "m:Money.cs",
+        "parentId": "s:Money.cs#TaxedPrice~0",
+        "kind": "constructor",
+        "name": "TaxedPrice",
+        "qualifiedName": "TaxedPrice.TaxedPrice",
+        "language": "csharp",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "TaxedPrice(decimal rate)",
+        "typeParameters": [],
+        "callable": {
+          "parameters": [
+            {
+              "name": "rate",
+              "type": {
+                "text": "decimal"
+              },
+              "optional": false,
+              "rest": false,
+              "defaultValue": null
+            }
+          ],
+          "returnType": null,
+          "throws": [],
+          "complexity": 1,
+          "lineCount": 1
+        },
+        "valueType": null,
+        "doc": {
+          "format": "xml",
+          "summary": "",
+          "description": "",
+          "params": [
+            {
+              "name": "rate",
+              "text": "El tipo, entre 0 y 1."
+            }
+          ],
+          "returns": null,
+          "throws": [],
+          "examples": [],
+          "tags": [],
+          "deprecated": null,
+          "span": {
+            "startLine": 20,
+            "startColumn": 0,
+            "endLine": 21,
+            "endColumn": 52,
+            "startOffset": 639,
+            "endOffset": 736
+          }
+        },
+        "span": {
+          "startLine": 22,
+          "startColumn": 13,
+          "endLine": 22,
+          "endColumn": 37,
+          "startOffset": 750,
+          "endOffset": 774
+        },
+        "nameSpan": {
+          "startLine": 22,
+          "startColumn": 13,
+          "endLine": 22,
+          "endColumn": 23,
+          "startOffset": 750,
+          "endOffset": 760
+        },
+        "hashText": "TaxedPrice(decimal rate)"
+      },
+      {
+        "id": "s:Money.cs#TaxedPrice.Rate~0",
+        "moduleId": "m:Money.cs",
+        "parentId": "s:Money.cs#TaxedPrice~0",
+        "kind": "property",
+        "name": "Rate",
+        "qualifiedName": "TaxedPrice.Rate",
+        "language": "csharp",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [
+          "readonly"
+        ],
+        "decorators": [],
+        "signature": "public decimal Rate { get; }",
+        "typeParameters": [],
+        "callable": null,
+        "valueType": {
+          "text": "decimal"
+        },
+        "doc": null,
+        "span": {
+          "startLine": 24,
+          "startColumn": 4,
+          "endLine": 24,
+          "endColumn": 40,
+          "startOffset": 807,
+          "endOffset": 843
+        },
+        "nameSpan": {
+          "startLine": 24,
+          "startColumn": 19,
+          "endLine": 24,
+          "endColumn": 23,
+          "startOffset": 822,
+          "endOffset": 826
+        },
+        "hashText": "public decimal Rate { get; } = rate;"
+      },
+      {
+        "id": "s:Money.cs#TaxedPrice.Apply~0",
+        "moduleId": "m:Money.cs",
+        "parentId": "s:Money.cs#TaxedPrice~0",
+        "kind": "method",
+        "name": "Apply",
+        "qualifiedName": "TaxedPrice.Apply",
+        "language": "csharp",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "public Money Apply(Money price)",
+        "typeParameters": [],
+        "callable": {
+          "parameters": [
+            {
+              "name": "price",
+              "type": {
+                "text": "Money"
+              },
+              "optional": false,
+              "rest": false,
+              "defaultValue": null
+            }
+          ],
+          "returnType": {
+            "text": "Money"
+          },
+          "throws": [],
+          "complexity": 1,
+          "lineCount": 1
+        },
+        "valueType": null,
+        "doc": null,
+        "span": {
+          "startLine": 26,
+          "startColumn": 4,
+          "endLine": 26,
+          "endColumn": 89,
+          "startOffset": 849,
+          "endOffset": 934
+        },
+        "nameSpan": {
+          "startLine": 26,
+          "startColumn": 17,
+          "endLine": 26,
+          "endColumn": 22,
+          "startOffset": 862,
+          "endOffset": 867
+        },
+        "hashText": "public Money Apply(Money price) => price with { Amount = price.Amount * (1 + rate) };"
+      },
+      {
+        "id": "s:Money.cs#TaxedPrice.CompareTo~0",
+        "moduleId": "m:Money.cs",
+        "parentId": "s:Money.cs#TaxedPrice~0",
+        "kind": "method",
+        "name": "CompareTo",
+        "qualifiedName": "TaxedPrice.CompareTo",
+        "language": "csharp",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "public int CompareTo(TaxedPrice? other)",
+        "typeParameters": [],
+        "callable": {
+          "parameters": [
+            {
+              "name": "other",
+              "type": {
+                "text": "TaxedPrice?"
+              },
+              "optional": false,
+              "rest": false,
+              "defaultValue": null
+            }
+          ],
+          "returnType": {
+            "text": "int"
+          },
+          "throws": [],
+          "complexity": 2,
+          "lineCount": 1
+        },
+        "valueType": null,
+        "doc": null,
+        "span": {
+          "startLine": 28,
+          "startColumn": 4,
+          "endLine": 28,
+          "endColumn": 80,
+          "startOffset": 940,
+          "endOffset": 1016
+        },
+        "nameSpan": {
+          "startLine": 28,
+          "startColumn": 15,
+          "endLine": 28,
+          "endColumn": 24,
+          "startOffset": 951,
+          "endOffset": 960
+        },
+        "hashText": "public int CompareTo(TaxedPrice? other) => Rate.CompareTo(other?.Rate ?? 0);"
+      },
+      {
+        "id": "s:Money.cs#TaxedPrice.Describe~0",
+        "moduleId": "m:Money.cs",
+        "parentId": "s:Money.cs#TaxedPrice~0",
+        "kind": "method",
+        "name": "Describe",
+        "qualifiedName": "TaxedPrice.Describe",
+        "language": "csharp",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "public string Describe(int tier)",
+        "typeParameters": [],
+        "callable": {
+          "parameters": [
+            {
+              "name": "tier",
+              "type": {
+                "text": "int"
+              },
+              "optional": false,
+              "rest": false,
+              "defaultValue": null
+            }
+          ],
+          "returnType": {
+            "text": "string"
+          },
+          "throws": [
+            {
+              "type": "ArgumentOutOfRangeException",
+              "span": {
+                "startLine": 34,
+                "startColumn": 28,
+                "endLine": 34,
+                "endColumn": 79,
+                "startOffset": 1157,
+                "endOffset": 1208
+              }
+            }
+          ],
+          "complexity": 6,
+          "lineCount": 7
+        },
+        "valueType": null,
+        "doc": null,
+        "span": {
+          "startLine": 30,
+          "startColumn": 4,
+          "endLine": 36,
+          "endColumn": 6,
+          "startOffset": 1022,
+          "endOffset": 1240
+        },
+        "nameSpan": {
+          "startLine": 30,
+          "startColumn": 18,
+          "endLine": 30,
+          "endColumn": 26,
+          "startOffset": 1036,
+          "endOffset": 1044
+        },
+        "hashText": "public string Describe(int tier) => tier switch\n    {\n        0 => \"exento\",\n        1 or 2 => \"reducido\",\n        _ when tier > 10 => throw new ArgumentOutOfRangeException(nameof(tier)),\n        _ => \"general\",\n    };"
+      },
+      {
+        "id": "s:Money.cs#Point~0",
+        "moduleId": "m:Money.cs",
+        "parentId": null,
+        "kind": "struct",
+        "name": "Point",
+        "qualifiedName": "Point",
+        "language": "csharp",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "public struct Point",
+        "typeParameters": [],
+        "callable": null,
+        "valueType": null,
+        "doc": null,
+        "span": {
+          "startLine": 39,
+          "startColumn": 0,
+          "endLine": 49,
+          "endColumn": 1,
+          "startOffset": 1244,
+          "endOffset": 1377
+        },
+        "nameSpan": {
+          "startLine": 39,
+          "startColumn": 14,
+          "endLine": 39,
+          "endColumn": 19,
+          "startOffset": 1258,
+          "endOffset": 1263
+        },
+        "hashText": "public struct Point\n{\n    \u0001b0daff8e503b58cd\u0001\n    \u000138d8040f46c4e3bc\u0001\n\n    \u0001f6906398bfc16627\u0001\n}"
+      },
+      {
+        "id": "s:Money.cs#Point.X~0",
+        "moduleId": "m:Money.cs",
+        "parentId": "s:Money.cs#Point~0",
+        "kind": "field",
+        "name": "X",
+        "qualifiedName": "Point.X",
+        "language": "csharp",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "public int X",
+        "typeParameters": [],
+        "callable": null,
+        "valueType": {
+          "text": "int"
+        },
+        "doc": null,
+        "span": {
+          "startLine": 41,
+          "startColumn": 4,
+          "endLine": 41,
+          "endColumn": 17,
+          "startOffset": 1270,
+          "endOffset": 1283
+        },
+        "nameSpan": {
+          "startLine": 41,
+          "startColumn": 15,
+          "endLine": 41,
+          "endColumn": 16,
+          "startOffset": 1281,
+          "endOffset": 1282
+        },
+        "hashText": "public int X;"
+      },
+      {
+        "id": "s:Money.cs#Point.Y~0",
+        "moduleId": "m:Money.cs",
+        "parentId": "s:Money.cs#Point~0",
+        "kind": "field",
+        "name": "Y",
+        "qualifiedName": "Point.Y",
+        "language": "csharp",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "public int Y",
+        "typeParameters": [],
+        "callable": null,
+        "valueType": {
+          "text": "int"
+        },
+        "doc": null,
+        "span": {
+          "startLine": 42,
+          "startColumn": 4,
+          "endLine": 42,
+          "endColumn": 17,
+          "startOffset": 1288,
+          "endOffset": 1301
+        },
+        "nameSpan": {
+          "startLine": 42,
+          "startColumn": 15,
+          "endLine": 42,
+          "endColumn": 16,
+          "startOffset": 1299,
+          "endOffset": 1300
+        },
+        "hashText": "public int Y;"
+      },
+      {
+        "id": "s:Money.cs#Point.Point~0",
+        "moduleId": "m:Money.cs",
+        "parentId": "s:Money.cs#Point~0",
+        "kind": "constructor",
+        "name": "Point",
+        "qualifiedName": "Point.Point",
+        "language": "csharp",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [],
+        "decorators": [],
+        "signature": "public Point(int x, int y)",
+        "typeParameters": [],
+        "callable": {
+          "parameters": [
+            {
+              "name": "x",
+              "type": {
+                "text": "int"
+              },
+              "optional": false,
+              "rest": false,
+              "defaultValue": null
+            },
+            {
+              "name": "y",
+              "type": {
+                "text": "int"
+              },
+              "optional": false,
+              "rest": false,
+              "defaultValue": null
+            }
+          ],
+          "returnType": null,
+          "throws": [],
+          "complexity": 1,
+          "lineCount": 5
+        },
+        "valueType": null,
+        "doc": null,
+        "span": {
+          "startLine": 44,
+          "startColumn": 4,
+          "endLine": 48,
+          "endColumn": 5,
+          "startOffset": 1307,
+          "endOffset": 1375
+        },
+        "nameSpan": {
+          "startLine": 44,
+          "startColumn": 11,
+          "endLine": 44,
+          "endColumn": 16,
+          "startOffset": 1314,
+          "endOffset": 1319
+        },
+        "hashText": "public Point(int x, int y)\n    {\n        X = x;\n        Y = y;\n    }"
+      }
+    ],
+    "imports": [],
+    "references": [],
+    "endpoints": [],
+    "mounts": [],
+    "routers": [],
+    "constants": [],
+    "diagnostics": []
+  },
+  "Program.cs": {
+    "module": {
+      "id": "m:Program.cs",
+      "path": "Program.cs",
+      "language": "csharp",
+      "name": "Program",
+      "namespace": null,
+      "doc": null,
+      "symbolIds": [
+        "s:Program.cs#Format~0",
+        "s:Program.cs#Wait~0",
+        "s:Program.cs#Program~0"
+      ],
+      "exports": [
+        {
+          "name": "Program",
+          "symbolId": "s:Program.cs#Program~0",
+          "from": null
+        }
+      ],
+      "lineCount": 19
+    },
+    "symbols": [
+      {
+        "id": "s:Program.cs#Format~0",
+        "moduleId": "m:Program.cs",
+        "parentId": null,
+        "kind": "function",
+        "name": "Format",
+        "qualifiedName": "Format",
+        "language": "csharp",
+        "visibility": "private",
+        "exported": false,
+        "modifiers": [
+          "static"
+        ],
+        "decorators": [],
+        "signature": "static string Format(Money money)",
+        "typeParameters": [],
+        "callable": {
+          "parameters": [
+            {
+              "name": "money",
+              "type": {
+                "text": "Money"
+              },
+              "optional": false,
+              "rest": false,
+              "defaultValue": null
+            }
+          ],
+          "returnType": {
+            "text": "string"
+          },
+          "throws": [],
+          "complexity": 1,
+          "lineCount": 5
+        },
+        "valueType": null,
+        "doc": null,
+        "span": {
+          "startLine": 7,
+          "startColumn": 0,
+          "endLine": 11,
+          "endColumn": 1,
+          "startOffset": 136,
+          "endOffset": 286
+        },
+        "nameSpan": {
+          "startLine": 7,
+          "startColumn": 14,
+          "endLine": 7,
+          "endColumn": 20,
+          "startOffset": 150,
+          "endOffset": 156
+        },
+        "hashText": "static string Format(Money money)\n{\n    string Round(decimal value) => value.ToString(\"0.00\");\n    return $\"{Round(money.Amount)} {money.Currency}\";\n}"
+      },
+      {
+        "id": "s:Program.cs#Wait~0",
+        "moduleId": "m:Program.cs",
+        "parentId": null,
+        "kind": "function",
+        "name": "Wait",
+        "qualifiedName": "Wait",
+        "language": "csharp",
+        "visibility": "private",
+        "exported": false,
+        "modifiers": [
+          "async"
+        ],
+        "decorators": [],
+        "signature": "async System.Threading.Tasks.Task<int> Wait(int milliseconds = 100)",
+        "typeParameters": [],
+        "callable": {
+          "parameters": [
+            {
+              "name": "milliseconds",
+              "type": {
+                "text": "int"
+              },
+              "optional": true,
+              "rest": false,
+              "defaultValue": "100"
+            }
+          ],
+          "returnType": {
+            "text": "System.Threading.Tasks.Task<int>"
+          },
+          "throws": [],
+          "complexity": 1,
+          "lineCount": 5
+        },
+        "valueType": null,
+        "doc": null,
+        "span": {
+          "startLine": 13,
+          "startColumn": 0,
+          "endLine": 17,
+          "endColumn": 1,
+          "startOffset": 288,
+          "endOffset": 443
+        },
+        "nameSpan": {
+          "startLine": 13,
+          "startColumn": 39,
+          "endLine": 13,
+          "endColumn": 43,
+          "startOffset": 327,
+          "endOffset": 331
+        },
+        "hashText": "async System.Threading.Tasks.Task<int> Wait(int milliseconds = 100)\n{\n    await System.Threading.Tasks.Task.Delay(milliseconds);\n    return milliseconds;\n}"
+      },
+      {
+        "id": "s:Program.cs#Program~0",
+        "moduleId": "m:Program.cs",
+        "parentId": null,
+        "kind": "class",
+        "name": "Program",
+        "qualifiedName": "Program",
+        "language": "csharp",
+        "visibility": "public",
+        "exported": true,
+        "modifiers": [
+          "partial"
+        ],
+        "decorators": [],
+        "signature": "public partial class Program",
+        "typeParameters": [],
+        "callable": null,
+        "valueType": null,
+        "doc": null,
+        "span": {
+          "startLine": 19,
+          "startColumn": 0,
+          "endLine": 19,
+          "endColumn": 32,
+          "startOffset": 445,
+          "endOffset": 477
+        },
+        "nameSpan": {
+          "startLine": 19,
+          "startColumn": 21,
+          "endLine": 19,
+          "endColumn": 28,
+          "startOffset": 466,
+          "endOffset": 473
+        },
+        "hashText": "public partial class Program { }"
+      }
+    ],
+    "imports": [],
+    "references": [],
+    "endpoints": [],
+    "mounts": [],
+    "routers": [],
+    "constants": [],
+    "diagnostics": []
+  }
+}

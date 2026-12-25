@@ -19,8 +19,7 @@ import {
 import { cited, describeFacts } from "./facts-helpers";
 import { FIXTURES } from "./fixture-files";
 
-/** `cs-basic` no tiene código que hoy se analice. */
-const ANALYZABLE = fixtureProjects().filter((name) => name !== "cs-basic");
+const ANALYZABLE = fixtureProjects();
 
 /** De cada origen, lo que su trozo tiene que contener. */
 function evidence({ model }: StoredProject): [SourceRef, string][] {

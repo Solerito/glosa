@@ -4,6 +4,10 @@ import { withoutHalfPair } from "./source";
 
 export const MAX_SYMBOLS = 10_000;
 export const MAX_DEPTH = 32;
+/** Los errores que se guardan de un método. */
+export const MAX_THROWS = 100;
+/** Cada cuántos nodos de un árbol se mira si se ha cancelado. */
+export const CHECK_EVERY = 4096;
 /** Cada símbolo repite los nombres de quien lo contiene: sin tope, el resultado crece al cuadrado. */
 const MAX_QUALIFIED_NAME = 500;
 /** Lo que queda del nombre cuando no cabe: detrás van `…` y 16 caracteres de resumen (R23). */
@@ -16,6 +20,18 @@ export interface Qualified {
   /** El principio del nombre, si no cabe: el mismo para todo lo que contiene. */
   nameHead: string | null;
   depth: number;
+}
+
+/** `false` si ya no cabe otro símbolo, y apunta por qué: se mira antes de leer nada de él. */
+export function hasRoom(
+  parent: Qualified | null,
+  count: number,
+  limits: { add: (limit: "symbols" | "depth") => unknown },
+): boolean {
+  if (parent && parent.depth >= MAX_DEPTH) limits.add("depth");
+  else if (count >= MAX_SYMBOLS) limits.add("symbols");
+  else return true;
+  return false;
 }
 
 /** El nombre de algo que está dentro de `parent`. */

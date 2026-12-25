@@ -98,6 +98,12 @@ class Redaction {
   readonly byPath = new Map<FilePath, number>();
   /** Nombres y tipos de tablas ya mirados y sin nada que tapar: se repiten miles de veces. */
   private readonly clean = new Set<string>();
+  /** Los archivos cuyo adaptador pide las formas de clave de C#. */
+  readonly extended = new Set<FilePath>();
+
+  private forms(path: FilePath | null) {
+    return { extended: path !== null && this.extended.has(path) };
+  }
 
   add(path: FilePath | null, count: number): void {
     if (path === null || count === 0) return;
@@ -106,7 +112,7 @@ class Redaction {
 
   text(path: FilePath | null, written: string): string {
     const hidden = maskHidden(written);
-    const { text, count } = redactSecrets(hidden.text);
+    const { text, count } = redactSecrets(hidden.text, this.forms(path));
     this.add(path, hidden.count + count);
     return text;
   }
@@ -143,7 +149,7 @@ class Redaction {
   }
 
   symbol(path: FilePath, symbol: SymbolNode): SymbolNode {
-    const { value, count } = redactSymbol(this.unhide(path, symbol));
+    const { value, count } = redactSymbol(this.unhide(path, symbol), this.forms(path));
     this.add(path, count);
     return value;
   }
@@ -178,7 +184,7 @@ class Redaction {
     const { path } = module;
     let { doc } = module;
     if (doc) {
-      const redacted = redactDoc(this.unhide(path, doc));
+      const redacted = redactDoc(this.unhide(path, doc), this.forms(path));
       doc = redacted.value;
       this.add(path, redacted.count);
     }
@@ -218,7 +224,7 @@ function redactLinked(linked: LinkResult, redaction: Redaction): LinkResult {
               packageName:
                 target.packageName === null
                   ? null
-                  : redactSecrets(maskHidden(target.packageName).text).text,
+                  : redactSecrets(maskHidden(target.packageName).text, { extended: false }).text,
             }
           : target,
       ),
@@ -249,7 +255,7 @@ function uniqueDiagnostics(found: readonly Diagnostic[]): Diagnostic[] {
 }
 
 function redactOrigin(origin: ProjectOrigin): ProjectOrigin {
-  const clean = (text: string) => redactSecrets(text).text;
+  const clean = (text: string) => redactSecrets(text, { extended: false }).text;
   if (origin.kind === "zip") return { ...origin, fileName: clean(origin.fileName) };
   if (origin.kind === "folder") return { ...origin, folderName: clean(origin.folderName) };
   return origin;
@@ -456,7 +462,9 @@ class Analysis {
   ): Promise<Stop | null> {
     const { parser, signal, now } = this.request;
     const { path } = record;
-    const code = hideSecrets(source);
+    const extended = adapter.extendedSecrets ?? false;
+    if (extended) this.redaction.extended.add(path);
+    const code = hideSecrets(source, { extended });
     const grammar = adapter.grammarFor(path);
     if (!this.unavailable.has(grammar) && !this.attempted.has(grammar)) {
       const stop = await this.load(grammar);
@@ -474,7 +482,7 @@ class Analysis {
     let extraction: FileExtraction;
     try {
       const result = await parser.parse(
-        { source: code, grammar, timeLimitMs, signal, now },
+        { source: adapter.prepare?.(code) ?? code, grammar, timeLimitMs, signal, now },
         (tree): FileExtraction => {
           const input: ExtractInput & ProjectFiles = { path, source: code, tree, signal, has };
           return adapter.extract(input);
@@ -604,7 +612,7 @@ class Analysis {
 
     const model: ProjectModel = {
       modelVersion: MODEL_VERSION,
-      name: redactSecrets(name).text,
+      name: redactSecrets(name, { extended: false }).text,
       origin: redactOrigin(origin),
       files,
       modules: linked.modules,

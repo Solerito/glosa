@@ -11,8 +11,8 @@ Reservas de salas: web en Node, API en Python y avisos en .NET
 **Lenguajes**
 
 - Python
-- TypeScript `~5.9.0`
 - C#
+- TypeScript `~5.9.0`
 
 **Frameworks**
 

@@ -42,6 +42,19 @@ export interface ProjectFiles {
   has?: (path: FilePath) => boolean;
 }
 
+/**
+ * Lo que va con un adaptador sin cambiar el contrato: cambiar el código antes de analizarlo, para lo
+ * que su gramática no sabe leer. Mide lo mismo y no mueve las líneas; `extract` recibe el original.
+ */
+export interface ExtendedSecrets {
+  /** En sus archivos se buscan además las formas de clave de C# (`security/`). */
+  extendedSecrets?: boolean;
+}
+
+export interface PreparesSource {
+  prepare?: (source: string) => string;
+}
+
 export interface FileExtraction {
   module: ModuleNode;
   symbols: ExtractedSymbol[];

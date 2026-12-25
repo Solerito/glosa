@@ -2,6 +2,7 @@
 // sangrías que no casan, lo que no cuenta para el `hashText` y, de cada función, su complejidad, sus
 // `raise` y si tiene `yield`.
 import type { CancelSignal, SyntaxTree } from "../../parsing/code-parser";
+import { CHECK_EVERY, MAX_THROWS } from "../shared/names";
 import {
   firstChildOf,
   firstIndex,
@@ -34,10 +35,6 @@ export interface Scan {
   /** Dónde está cada `__all__` del código, también los de dentro de una función o un bucle. */
   allUses: readonly number[];
 }
-
-const MAX_THROWS = 100;
-/** Cada cuántos nodos se mira si se ha cancelado. */
-const CHECK_EVERY = 4096;
 
 const DECISIONS: ReadonlySet<string> = new Set([
   "if_statement",

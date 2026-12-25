@@ -1,5 +1,5 @@
 // Lo común al montar el resultado de un archivo: cuánto cabe y sus avisos.
-import type { Diagnostic, ExportEntry, FilePath, SymbolId } from "../../model/project";
+import type { Diagnostic, ExportEntry, FilePath, Span, SymbolId } from "../../model/project";
 import type { ExtractedSymbol, FileExtraction } from "../types";
 import { jsonBytes, whatFits } from "./size";
 import { lineStartsOf } from "./source";
@@ -15,6 +15,14 @@ export const limitWarning = (path: FilePath, limit: string): Diagnostic => ({
   code: "limit-reached",
   params: { limit },
   at: { path, span: null },
+});
+
+/** El aviso de que un archivo tiene errores de sintaxis: cuántos y dónde el primero. */
+export const syntaxWarning = (path: FilePath, count: number, span: Span): Diagnostic => ({
+  severity: "warning",
+  code: "syntax-error",
+  params: { count },
+  at: { path, span },
 });
 
 export function lineCount(source: string): number {

@@ -1,7 +1,7 @@
 // De un árbol a lo que declara el archivo. Las sentencias se miran en orden, desde una pila.
 import { createSymbolIds, moduleId } from "../../model/ids";
 import type { Diagnostic, DocComment, ExportEntry, FilePath, SymbolId } from "../../model/project";
-import { fillSymbols, limitWarning, lineCount } from "../shared/result";
+import { fillSymbols, limitWarning, lineCount, syntaxWarning } from "../shared/result";
 import { whatFits } from "../shared/size";
 import type { ExtractedSymbol, ExtractInput, FileExtraction } from "../types";
 import { type Comment, collectComments } from "./comments";
@@ -193,14 +193,7 @@ function toSymbols(
 function syntaxWarnings(path: FilePath, root: SyntaxNode): Diagnostic[] {
   if (!root.hasError) return [];
   const { count, first } = syntaxErrors(root);
-  return [
-    {
-      severity: "warning",
-      code: "syntax-error",
-      params: { count },
-      at: { path, span: spanOf(first) },
-    },
-  ];
+  return [syntaxWarning(path, count, spanOf(first))];
 }
 
 /**

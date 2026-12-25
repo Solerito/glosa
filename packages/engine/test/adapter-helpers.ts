@@ -30,7 +30,7 @@ export async function extract(
   const adapter = adapterFor(path);
   const result = await parser.parse(
     {
-      source,
+      source: adapter.prepare?.(source) ?? source,
       grammar: adapter.grammarFor(path),
       timeLimitMs: 60_000,
       signal: { aborted: false },

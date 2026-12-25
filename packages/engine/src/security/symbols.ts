@@ -1,18 +1,18 @@
 // El mismo tapado, en todo lo de un símbolo que es texto del código o de su comentario (R24 de la
 // 1.5). No modifica lo que recibe.
 import type { DocComment, Parameter, SymbolNode, TypeText } from "../model/project";
-import { redactSecrets } from "./redact";
+import { redactSecrets, type SecretOptions } from "./redact";
 
 /** Tapa un texto y lleva la cuenta. */
 type Redact = (text: string) => string;
 
-function counting(): { redact: Redact; count: () => number; add: (found: number) => void } {
+function counting(options: SecretOptions) {
   let total = 0;
   const add = (found: number) => {
     total += found;
   };
   const redact: Redact = (written) => {
-    const { text, count } = redactSecrets(written);
+    const { text, count } = redactSecrets(written, options);
     add(count);
     return text;
   };
@@ -33,22 +33,26 @@ function docWith(doc: DocComment, redact: Redact): DocComment {
   };
 }
 
-export function redactDoc(doc: DocComment): { value: DocComment; count: number } {
-  const { redact, count } = counting();
+export function redactDoc(
+  doc: DocComment,
+  options: SecretOptions = {},
+): { value: DocComment; count: number } {
+  const { redact, count } = counting(options);
   const value = docWith(doc, redact);
   return { value, count: count() };
 }
 
 export function redactSymbol<T extends Omit<SymbolNode, "bodyHash">>(
   symbol: T,
+  options: SecretOptions = {},
 ): { value: T; count: number } {
-  const { redact, count, add } = counting();
+  const { redact, count, add } = counting(options);
   const typed = (type: TypeText | null) => (type ? { text: redact(type.text) } : null);
   /** El valor por defecto va sin su nombre, y sin él no se sabe que es una contraseña. */
   const defaultOf = ({ name, defaultValue }: Parameter): string | null => {
     if (defaultValue === null) return null;
     const head = `${name} = `;
-    const found = redactSecrets(head + defaultValue);
+    const found = redactSecrets(head + defaultValue, options);
     if (!found.text.startsWith(head)) return redact(defaultValue);
     add(found.count);
     return found.text.slice(head.length);

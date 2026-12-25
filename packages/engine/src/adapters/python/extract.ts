@@ -1,7 +1,7 @@
 // De un árbol a lo que declara el archivo.
 import { createSymbolIds, moduleId } from "../../model/ids";
 import type { Diagnostic, FilePath, SymbolId } from "../../model/project";
-import { fillSymbols, limitWarning, lineCount } from "../shared/result";
+import { fillSymbols, limitWarning, lineCount, syntaxWarning } from "../shared/result";
 import { whatFits } from "../shared/size";
 import { lineStartsOf, namedChildren, spanOf } from "../shared/source";
 import type { ExtractedSymbol, ExtractInput, FileExtraction, ProjectFiles } from "../types";
@@ -45,14 +45,7 @@ function namespaceOf(folders: readonly string[], has: ProjectFiles["has"]): stri
 function syntaxWarnings(path: FilePath, input: ExtractInput, { errors }: Scan): Diagnostic[] {
   const root = input.tree.rootNode;
   if (errors.count === 0 && !root.hasError) return [];
-  return [
-    {
-      severity: "warning",
-      code: "syntax-error",
-      params: { count: Math.max(errors.count, 1) },
-      at: { path, span: spanOf(errors.first ?? root) },
-    },
-  ];
+  return [syntaxWarning(path, Math.max(errors.count, 1), spanOf(errors.first ?? root))];
 }
 
 function toSymbols(
