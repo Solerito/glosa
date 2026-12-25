@@ -14,19 +14,6 @@ describe("R1: registro", () => {
       expect(adapterFor(path).grammarFor(path)).toBe("python");
     }
   });
-
-  it("no resuelve imports ni saca referencias todavía", async () => {
-    const result = await py("import os\nfrom .x import y\nclass A(B):\n    def m(self): f()\n");
-    expect([result.imports, result.references, result.endpoints]).toEqual([[], [], []]);
-    const index = {
-      has: () => true,
-      isAnalyzed: () => true,
-      configPaths: () => [],
-      readConfig: () => null,
-      modulesIn: () => [],
-    };
-    expect(adapterFor("a.py").resolveImport(".x", "a.py", index)).toEqual({ kind: "unresolved" });
-  });
 });
 
 describe("R2: nombre y paquete del módulo", () => {

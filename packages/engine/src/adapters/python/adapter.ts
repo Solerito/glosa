@@ -1,6 +1,7 @@
-// Python: símbolos (3.1). Los imports, las llamadas y los endpoints llegan en la 3.2.
+// Python: símbolos (3.1), relaciones y endpoints (3.2).
 import type { SymbolAdapter } from "../registry";
 import { extractFile } from "./extract";
+import { resolveImport } from "./resolve-import";
 
 export const python: SymbolAdapter = {
   id: "python",
@@ -8,5 +9,5 @@ export const python: SymbolAdapter = {
   extensions: ["py", "pyi"],
   grammarFor: () => "python",
   extract: extractFile,
-  resolveImport: () => ({ kind: "unresolved" }),
+  resolveImport,
 };

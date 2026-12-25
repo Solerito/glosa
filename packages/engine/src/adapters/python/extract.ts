@@ -2,15 +2,22 @@
 import { createSymbolIds, moduleId } from "../../model/ids";
 import type { Diagnostic, FilePath, SymbolId } from "../../model/project";
 import { fillSymbols, limitWarning, lineCount } from "../shared/result";
+import { whatFits } from "../shared/size";
 import { lineStartsOf, namedChildren, spanOf } from "../shared/source";
 import type { ExtractedSymbol, ExtractInput, FileExtraction, ProjectFiles } from "../types";
 import { Context, type Draft } from "./context";
 import { declare, isDunder } from "./declarations";
 import { parsePlain } from "./doc-format";
 import { docstringOf } from "./docstring";
+import { type Routes, readRoutes } from "./endpoints";
 import { resolveExports } from "./exports";
 import { hashTexts } from "./hash-text";
+import { hideClashes, type Kept, rawImports, rawReferences } from "./references";
 import { type Scan, scanTree } from "./scan";
+import { readUsage, type Usage } from "./usage";
+
+/** Imports y referencias de un archivo, entre todos (R28 de la 1.4). */
+const MAX_REFERENCES = 10_000;
 
 /** Más hondo no se mira: cada nivel cuesta una ruta, y una así no es un paquete de verdad. */
 const MAX_PACKAGE_DEPTH = 100;
@@ -87,6 +94,62 @@ function toSymbols(
   });
 }
 
+/**
+ * Mete en `result`, que ya tiene sus símbolos, los imports y las referencias que caben. Los imports
+ * van antes: sin ellos no se enlaza lo demás.
+ */
+function fillReferences(
+  result: FileExtraction,
+  context: Context,
+  usage: Usage,
+  ids: ReadonlyMap<Draft, SymbolId>,
+  free: number,
+): boolean {
+  const ownIds = new Set(result.symbols.map((symbol) => symbol.id));
+  const kept: Kept = {
+    moduleId: result.module.id,
+    idOf: (draft) => {
+      const id = ids.get(draft);
+      return id !== undefined && ownIds.has(id) ? id : null;
+    },
+  };
+  const { references, complete } = rawReferences(context, usage, kept, MAX_REFERENCES);
+  const imports = rawImports(context, usage);
+  const fitted = whatFits(imports.slice(0, MAX_REFERENCES), free);
+  result.imports = fitted.kept;
+  const room = Math.max(MAX_REFERENCES - fitted.kept.length, 0);
+  result.references = whatFits(references.slice(0, room), free - fitted.bytes).kept;
+  return (
+    complete &&
+    usage.complete &&
+    result.imports.length === imports.length &&
+    result.references.length === references.length
+  );
+}
+
+/** Quien atiende un endpoint o dice sus verbos, si es del archivo y ha salido. */
+function withSymbols(
+  result: FileExtraction,
+  { endpoints, verbs }: Routes,
+  ids: ReadonlyMap<Draft, SymbolId>,
+): void {
+  const kept = new Set<SymbolId>(result.symbols.map(({ id }) => id));
+  const idOf = (draft: Draft | null) => {
+    const id = draft && ids.get(draft);
+    return id && kept.has(id) ? id : null;
+  };
+  result.endpoints = endpoints.map(({ endpoint, draft }) => {
+    const handlerId = idOf(draft);
+    return handlerId ? { ...endpoint, handlerId } : endpoint;
+  });
+  const found = verbs.flatMap(({ draft, ...written }) => {
+    const symbol = idOf(draft);
+    return symbol ? [{ symbol, ...written }] : [];
+  });
+  if (found.length > 0) result.verbs = found;
+  else delete result.verbs;
+}
+
 export function extractFile(input: ExtractInput & ProjectFiles): FileExtraction {
   const { path, source, tree, signal } = input;
   const root = tree.rootNode;
@@ -108,10 +171,16 @@ export function extractFile(input: ExtractInput & ProjectFiles): FileExtraction 
     (a, b) =>
       a.span.startOffset - b.span.startOffset || a.nameSpan.startOffset - b.nameSpan.startOffset,
   );
+  const usage = readUsage(context, root, signal);
   const nextId = createSymbolIds(path);
   const ids = new Map(context.drafts.map((draft) => [draft, nextId(draft.qualifiedName)]));
   const exports = resolveExports(context.drafts, declarations, isPackage, isPrivateModule);
   const exportedNames = new Set(exports.flatMap(({ name, draft }) => (draft ? [name] : [])));
+
+  // Antes de mirar las rutas y de copiar los imports: deja marcados los nombres que se confunden.
+  hideClashes(usage);
+  const routes = readRoutes(context, usage, path, root);
+  if (!routes.complete) context.limits.add("endpoints");
 
   const syntax = syntaxWarnings(path, input, scan);
   const warnings = () => [
@@ -132,14 +201,23 @@ export function extractFile(input: ExtractInput & ProjectFiles): FileExtraction 
       lineCount: lineCount(source),
     },
     symbols: [],
-    // Los imports, las llamadas y las rutas son de la 3.2.
     imports: [],
     references: [],
-    endpoints: [],
-    mounts: [],
-    routers: [],
-    constants: [],
+    // Van ya puestos: cuentan para el tamaño antes que los símbolos.
+    endpoints: routes.endpoints.map(({ endpoint }) => endpoint),
+    mounts: routes.mounts,
+    routers: routes.routers,
+    constants: routes.constants,
+    // Los identificadores aún no se sabe si saldrán: aquí solo ocupan su sitio.
+    ...(routes.verbs.length > 0 && {
+      verbs: routes.verbs.map(({ draft, ...written }) => ({
+        symbol: ids.get(draft) as SymbolId,
+        ...written,
+      })),
+    }),
     diagnostics: warnings(),
+    // Sin un `__all__` que se entienda, `import *` se lleva también lo que él se ha llevado.
+    open: { passesStars: declarations.all === null, seesStatic: true, mayConstruct: true },
   };
   const entries = exports.map(({ name, draft, from }) => ({
     name,
@@ -147,7 +225,11 @@ export function extractFile(input: ExtractInput & ProjectFiles): FileExtraction 
     from,
   }));
   const symbols = toSymbols(context, path, ids, exportedNames);
-  if (!fillSymbols(result, symbols, entries).complete) context.limits.add("symbols");
+  const { complete, free } = fillSymbols(result, symbols, entries);
+  if (!complete) context.limits.add("symbols");
+  const isWhole = fillReferences(result, context, usage, ids, free);
+  if (!isWhole) context.limits.add("references");
   result.diagnostics = warnings();
+  withSymbols(result, routes, ids);
   return result;
 }

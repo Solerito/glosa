@@ -1,0 +1,225 @@
+{
+  "files": {
+    "fast/__init__.py": { "imports": [], "references": [], "functions": [] },
+    "fast/constants.py": { "imports": [], "references": [], "functions": [] },
+    "fast/main.py": {
+      "imports": [
+        "static requests *>requests",
+        "static fastapi APIRouter>APIRouter FastAPI>FastAPI",
+        "static fastapi.staticfiles StaticFiles>StaticFiles",
+        "static .constants VERSION>VERSION",
+        "static .routers users>users"
+      ],
+      "references": [
+        "app calls FastAPI",
+        "admin calls FastAPI",
+        "api calls APIRouter",
+        "- calls (APIRouter).include_router",
+        "- calls (FastAPI).include_router",
+        "- calls (FastAPI).mount",
+        "- calls StaticFiles",
+        "home calls (FastAPI).get",
+        "home calls requests.get",
+        "home calls (dict).get",
+        "set_flag calls (FastAPI).put",
+        "change_settings calls (FastAPI).patch"
+      ],
+      "functions": ["home 1", "set_flag 1", "change_settings 1"]
+    },
+    "fast/routers/__init__.py": { "imports": [], "references": [], "functions": [] },
+    "fast/routers/users.py": {
+      "imports": ["static fastapi APIRouter>APIRouter"],
+      "references": [
+        "router calls APIRouter",
+        "list_users calls (APIRouter).get",
+        "create_user calls (APIRouter).post",
+        "read_user calls (APIRouter).get",
+        "delete_file calls (APIRouter).delete",
+        "search calls (APIRouter).api_route",
+        "feed calls (APIRouter).websocket",
+        "feed calls ?.accept"
+      ],
+      "functions": [
+        "list_users 1",
+        "create_user 1",
+        "read_user 1",
+        "delete_file 1",
+        "search 1",
+        "feed 1"
+      ]
+    },
+    "shop/__init__.py": { "imports": [], "references": [], "functions": [] },
+    "shop/product_urls.py": {
+      "imports": [
+        "static django.urls path>path",
+        "static django.views.decorators.csrf csrf_exempt>csrf_exempt",
+        "static . views>views"
+      ],
+      "references": [
+        "urlpatterns calls path",
+        "urlpatterns calls views.ProductList.as_view",
+        "urlpatterns calls csrf_exempt",
+        "urlpatterns calls views.ProductDetail.as_view"
+      ],
+      "functions": []
+    },
+    "shop/urls.py": {
+      "imports": [
+        "static django.contrib admin>admin",
+        "static django.urls include>include path>path re_path>re_path",
+        "static shop views>views"
+      ],
+      "references": [
+        "urlpatterns calls path",
+        "urlpatterns calls include",
+        "urlpatterns calls re_path"
+      ],
+      "functions": []
+    },
+    "shop/views.py": {
+      "imports": [
+        "static django.views View>View",
+        "static django.views.decorators.http require_GET>require_GET require_http_methods>require_http_methods require_POST>require_POST",
+        "static rest_framework.decorators api_view>api_view"
+      ],
+      "references": [
+        "home calls require_GET",
+        "order calls require_http_methods",
+        "ProductList extends View",
+        "ProductDetail extends View",
+        "buy calls require_POST",
+        "search calls api_view"
+      ],
+      "functions": [
+        "home 1",
+        "order 1",
+        "legacy 1",
+        "ProductList.get 1",
+        "ProductList.post 1",
+        "buy 1",
+        "search 1"
+      ]
+    },
+    "web/__init__.py": { "imports": [], "references": [], "functions": [] },
+    "web/app.py": {
+      "imports": ["static flask Flask>Flask", "static web.blog bp>bp"],
+      "references": [
+        "create_app calls Flask",
+        "create_app calls (Flask).register_blueprint",
+        "create_app calls (Flask).route",
+        "create_app calls (Flask).post",
+        "create_app calls (dict).get"
+      ],
+      "functions": ["create_app 1"]
+    },
+    "web/blog.py": {
+      "imports": ["static flask Blueprint>Blueprint"],
+      "references": [
+        "bp calls Blueprint",
+        "comments calls Blueprint",
+        "index calls (Blueprint).route",
+        "detail calls (Blueprint).route",
+        "detail calls str",
+        "remove calls (Blueprint).delete",
+        "- calls (Blueprint).add_url_rule",
+        "- calls (Blueprint).register_blueprint"
+      ],
+      "functions": ["index 1", "detail 1", "remove 1", "archive 1"]
+    }
+  },
+  "exports": {
+    "fast/__init__.py": [],
+    "fast/constants.py": [
+      "API_PREFIX = fast/constants.py#API_PREFIX",
+      "VERSION = fast/constants.py#VERSION"
+    ],
+    "fast/main.py": [
+      "app = fast/main.py#app",
+      "admin = fast/main.py#admin",
+      "api = fast/main.py#api",
+      "SETTINGS = fast/main.py#SETTINGS",
+      "home = fast/main.py#home",
+      "set_flag = fast/main.py#set_flag",
+      "change_settings = fast/main.py#change_settings"
+    ],
+    "fast/routers/__init__.py": [],
+    "fast/routers/users.py": [
+      "router = fast/routers/users.py#router",
+      "list_users = fast/routers/users.py#list_users",
+      "create_user = fast/routers/users.py#create_user",
+      "read_user = fast/routers/users.py#read_user",
+      "delete_file = fast/routers/users.py#delete_file",
+      "search = fast/routers/users.py#search",
+      "feed = fast/routers/users.py#feed"
+    ],
+    "shop/__init__.py": [],
+    "shop/product_urls.py": ["urlpatterns = shop/product_urls.py#urlpatterns"],
+    "shop/urls.py": ["urlpatterns = shop/urls.py#urlpatterns"],
+    "shop/views.py": [
+      "home = shop/views.py#home",
+      "order = shop/views.py#order",
+      "legacy = shop/views.py#legacy",
+      "ProductList = shop/views.py#ProductList",
+      "ProductDetail = shop/views.py#ProductDetail",
+      "buy = shop/views.py#buy",
+      "search = shop/views.py#search"
+    ],
+    "web/__init__.py": [],
+    "web/app.py": ["create_app = web/app.py#create_app"],
+    "web/blog.py": [
+      "bp = web/blog.py#bp",
+      "comments = web/blog.py#comments",
+      "index = web/blog.py#index",
+      "detail = web/blog.py#detail",
+      "remove = web/blog.py#remove",
+      "archive = web/blog.py#archive"
+    ]
+  },
+  "relations": [
+    "fast/main.py imports <requests requests> (1:0)",
+    "fast/main.py imports <fastapi fastapi> (2:0)",
+    "fast/main.py imports fast/constants.py (5:0)",
+    "fast/main.py imports fast/routers/users.py (6:0)",
+    "fast/routers/users.py imports <fastapi fastapi> (1:0)",
+    "shop/product_urls.py imports <django django> (1:0)",
+    "shop/product_urls.py imports shop/views.py (4:0)",
+    "shop/urls.py imports <django django> (1:0)",
+    "shop/urls.py imports shop/views.py (4:0)",
+    "shop/views.py imports <django django> (1:0)",
+    "shop/views.py imports <rest_framework rest_framework> (3:0)",
+    "web/app.py imports <flask flask> (1:0)",
+    "web/app.py imports web/blog.py (3:0)",
+    "web/blog.py imports <flask flask> (1:0)",
+    "shop/views.py#ProductList extends <View django> (20:18)",
+    "shop/views.py#ProductDetail extends <View django> (28:20)"
+  ],
+  "endpoints": [
+    "GET / fast/main.py#home [fastapi] (fast/main.py:19)",
+    "PUT /{VERSION}/flags/:name fast/main.py#set_flag ? [fastapi] (fast/main.py:25)",
+    "PATCH /admin/settings fast/main.py#change_settings [fastapi] (fast/main.py:30)",
+    "GET /api/v1/users fast/routers/users.py#list_users [fastapi] (fast/routers/users.py:6)",
+    "POST /api/v1/users fast/routers/users.py#create_user [fastapi] (fast/routers/users.py:11)",
+    "GET /api/v1/users/:user_id fast/routers/users.py#read_user [fastapi] (fast/routers/users.py:16)",
+    "DELETE /api/v1/users/:user_id/files/*file_path fast/routers/users.py#delete_file [fastapi] (fast/routers/users.py:21)",
+    "GET /api/v1/users/search fast/routers/users.py#search [fastapi] (fast/routers/users.py:26)",
+    "HEAD /api/v1/users/search fast/routers/users.py#search [fastapi] (fast/routers/users.py:26)",
+    "GET /products shop/views.py#ProductList [django] (shop/product_urls.py:7)",
+    "POST /products shop/views.py#ProductList [django] (shop/product_urls.py:7)",
+    "ANY /products/:pk shop/views.py#ProductDetail [django] (shop/product_urls.py:8)",
+    "POST /products/:slug/buy shop/views.py#buy [django] (shop/product_urls.py:9)",
+    "GET /products/search/*query shop/views.py#search [django] (shop/product_urls.py:10)",
+    "POST /products/search/*query shop/views.py#search [django] (shop/product_urls.py:10)",
+    "GET / shop/views.py#home [django] (shop/urls.py:7)",
+    "GET /orders/:order_id shop/views.py#order [django] (shop/urls.py:10)",
+    "DELETE /orders/:order_id shop/views.py#order [django] (shop/urls.py:10)",
+    "ANY /legacy/(\\w+) shop/views.py#legacy ? [django] (shop/urls.py:11)",
+    "GET /health - [flask] (web/app.py:10)",
+    "POST /login - [flask] (web/app.py:14)",
+    "GET /news web/blog.py#index [flask] (web/blog.py:7)",
+    "GET /news/:post_id web/blog.py#detail [flask] (web/blog.py:12)",
+    "POST /news/:post_id web/blog.py#detail [flask] (web/blog.py:12)",
+    "DELETE /news/comments/:comment_id web/blog.py#remove [flask] (web/blog.py:17)",
+    "GET /news/archive/*slug web/blog.py#archive [flask] (web/blog.py:26)"
+  ],
+  "diagnostics": []
+}

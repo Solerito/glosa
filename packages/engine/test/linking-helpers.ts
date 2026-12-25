@@ -21,7 +21,9 @@ export async function prepare(files: Record<string, string>): Promise<LinkInput>
   for (const [path, source] of Object.entries(files)) {
     if (isCode(path)) extractions.push(await extract(source, path));
   }
-  const configs = Object.entries(files).filter(([path]) => path.endsWith(".json"));
+  const configs = Object.entries(files).filter(
+    ([path]) => path.endsWith(".json") || path.endsWith("pyproject.toml"),
+  );
   return {
     extractions,
     adapters: languageAdapters,

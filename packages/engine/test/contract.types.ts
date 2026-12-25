@@ -160,39 +160,58 @@ export type Contract = [
   typeof symbolId,
 ];
 
-/** Los campos opcionales o que admiten `undefined`, por su nombre. */
-type Gaps<T> = unknown extends T
+/**
+ * Los campos opcionales o que admiten `undefined`, por su nombre. De los de `Allowed` no se avisa,
+ * pero sí se mira lo que llevan dentro.
+ */
+type Gaps<T, Allowed = never> = unknown extends T
   ? never
   : T extends ((...args: never[]) => unknown) | Uint8Array
     ? never
     : T extends readonly unknown[]
-      ? Gaps<T[number]>
+      ? Gaps<T[number], Allowed>
       : T extends object
         ? string extends keyof T
-          ? Gaps<T[keyof T]>
+          ? Gaps<T[keyof T], Allowed>
           : {
               [K in keyof T]-?: Record<never, never> extends Pick<T, K>
-                ? K
+                ? K extends Allowed
+                  ? Gaps<Exclude<T[K], undefined>, Allowed>
+                  : K
                 : unknown extends T[K]
                   ? never
                   : undefined extends T[K]
                     ? K
-                    : Gaps<T[K]>;
+                    : Gaps<T[K], Allowed>;
             }[keyof T]
         : never;
 
 type Expect<T extends never> = T;
+
+/** De la 3.2: solo los pone Python, y así lo que da TypeScript no cambia. */
+type OnlyPython =
+  | "bringsNoVerbs"
+  | "isClass"
+  | "isDoubtful"
+  | "isUnknown"
+  | "methodsFromHandler"
+  | "open"
+  | "own"
+  | "replaces"
+  | "submodule"
+  | "verbs";
 
 export type NoGaps = [
   Expect<Gaps<StoredProject>>,
   Expect<Gaps<EngineRequest>>,
   Expect<Gaps<EngineEvent>>,
   Expect<Gaps<Inventory>>,
-  Expect<Gaps<FileExtraction>>,
+  Expect<Gaps<FileExtraction, OnlyPython>>,
   Expect<Gaps<ExtractedSymbol>>,
   Expect<Gaps<DocDraft>>,
   Expect<Gaps<DocInsertion>>,
-  Expect<Gaps<ImportResolution>>,
+  // `name` es de la 3.2: solo lo pone Python.
+  Expect<Gaps<ImportResolution, "name">>,
   Expect<Gaps<StoredProjectResult>>,
 ];
 

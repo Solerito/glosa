@@ -2,12 +2,12 @@
 
 Glosa será una web que analiza un proyecto de código en el navegador y genera referencia, README, diagramas y explicaciones. El código analizado no saldrá del navegador, salvo el fragmento que se envíe a la IA para explicarlo, siempre con aviso previo.
 
-Estado: en desarrollo. Hoy hay un motor (`@glosa/engine`) que abre un zip o una carpeta, analiza el proyecto y lo exporta como referencia en Markdown, y una web (`@glosa/web`) con una política de seguridad de contenido (CSP) estricta que ya analiza proyectos de TypeScript y JavaScript (y, de Python, de momento solo los símbolos y los docstrings), enseña su referencia, la exporta en Markdown, redacta su README y dibuja sus diagramas. Está desplegada en <https://glosa-liard.vercel.app> (ver `docs/despliegue.md`). Todo lo demás está planeado en `PLAN.md` y su avance en `docs/tareas.md`.
+Estado: en desarrollo. Hoy hay un motor (`@glosa/engine`) que abre un zip o una carpeta, analiza el proyecto y lo exporta como referencia en Markdown, y una web (`@glosa/web`) con una política de seguridad de contenido (CSP) estricta que ya analiza proyectos de TypeScript, JavaScript y Python, enseña su referencia, la exporta en Markdown, redacta su README y dibuja sus diagramas. Está desplegada en <https://glosa-liard.vercel.app> (ver `docs/despliegue.md`). Todo lo demás está planeado en `PLAN.md` y su avance en `docs/tareas.md`.
 
 ## Qué se puede hacer en la web
 1. Soltar un `.zip` o una carpeta, elegirlos con un botón o abrir el ejemplo. También abrir un repositorio público de GitHub pegando su dirección, con la rama, etiqueta o commit si se quiere. Lo descarga el servidor de Glosa, sin guardarlo, y admite hasta 40 MB comprimidos.
 2. Revisar qué se va a leer y qué no, y por qué. Incluir o excluir archivos y carpetas.
-3. Analizar en el navegador, viendo el avance, y cancelar. Lenguajes: TypeScript, JavaScript y Python. De Python salen de momento los símbolos y los docstrings, sin imports, llamadas, herencia ni endpoints.
+3. Analizar en el navegador, viendo el avance, y cancelar. Lenguajes: TypeScript, JavaScript y Python. De Python salen los símbolos, los docstrings, qué importa cada archivo, qué hereda de qué, quién llama a quién y las rutas de FastAPI, Flask y Django. Lo que no se sabe con seguridad no se da por seguro.
 4. Recorrer la referencia: carpetas, módulos y endpoints. De cada módulo, su comentario, imports, símbolos y código.
 5. Abrir la ficha de un símbolo: firma, comentario, parámetros, errores, su código con notas, a quién llama y quién lo llama. Las llamadas seguras van aparte de las posibles. Si viene de GitHub, enlaza a sus líneas.
 6. Ver un resumen: archivos por lenguaje, símbolos, endpoints, relaciones, porcentaje documentado y avisos.

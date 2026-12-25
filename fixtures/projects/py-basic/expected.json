@@ -427,13 +427,92 @@
         "hashText": "async def restock(inventory: Inventory, skus: list[str]) -> None:for sku in skus:\n        inventory.add(Product(sku, stock=10))"
       }
     ],
-    "imports": [],
-    "references": [],
+    "imports": [
+      {
+        "specifier": "dataclasses",
+        "kind": "static",
+        "typeOnly": false,
+        "names": [
+          { "imported": "dataclass", "local": "dataclass", "submodule": "dataclasses.dataclass" }
+        ],
+        "span": {
+          "startLine": 3,
+          "startColumn": 0,
+          "endLine": 3,
+          "endColumn": 33,
+          "startOffset": 40,
+          "endOffset": 73
+        }
+      }
+    ],
+    "references": [
+      {
+        "kind": "calls",
+        "from": "s:inventory.py#Product~0",
+        "name": "dataclass",
+        "span": {
+          "startLine": 6,
+          "startColumn": 1,
+          "endLine": 6,
+          "endColumn": 10,
+          "startOffset": 77,
+          "endOffset": 86
+        },
+        "receiver": { "kind": "none" },
+        "builtinName": false
+      },
+      {
+        "kind": "calls",
+        "from": "s:inventory.py#Inventory.missing~0",
+        "name": "items",
+        "span": {
+          "startLine": 21,
+          "startColumn": 34,
+          "endLine": 21,
+          "endColumn": 56,
+          "startOffset": 450,
+          "endOffset": 472
+        },
+        "receiver": { "kind": "type", "name": "dict" },
+        "builtinName": true
+      },
+      {
+        "kind": "calls",
+        "from": "s:inventory.py#restock~0",
+        "name": "add",
+        "span": {
+          "startLine": 26,
+          "startColumn": 8,
+          "endLine": 26,
+          "endColumn": 45,
+          "startOffset": 592,
+          "endOffset": 629
+        },
+        "receiver": { "kind": "type", "name": "Inventory" },
+        "builtinName": true
+      },
+      {
+        "kind": "calls",
+        "from": "s:inventory.py#restock~0",
+        "name": "Product",
+        "span": {
+          "startLine": 26,
+          "startColumn": 22,
+          "endLine": 26,
+          "endColumn": 44,
+          "startOffset": 606,
+          "endOffset": 628
+        },
+        "receiver": { "kind": "none" },
+        "builtinName": false
+      }
+    ],
     "endpoints": [],
     "mounts": [],
     "routers": [],
     "constants": [],
-    "diagnostics": []
+    "diagnostics": [],
+    "open": { "passesStars": true, "seesStatic": true, "mayConstruct": true }
   },
   "shop/__init__.py": {
     "module": {
@@ -508,13 +587,77 @@
         "hashText": "__version__ = \"1.0.0\""
       }
     ],
-    "imports": [],
+    "imports": [
+      {
+        "specifier": ".catalog",
+        "kind": "static",
+        "typeOnly": false,
+        "names": [
+          { "imported": "Catalog", "local": "Catalog", "submodule": ".catalog.Catalog" },
+          { "imported": "Color", "local": "Color", "submodule": ".catalog.Color" },
+          { "imported": "Product", "local": "Product", "submodule": ".catalog.Product" }
+        ],
+        "span": {
+          "startLine": 6,
+          "startColumn": 0,
+          "endLine": 6,
+          "endColumn": 44,
+          "startOffset": 75,
+          "endOffset": 119
+        }
+      },
+      {
+        "specifier": ".reports",
+        "kind": "static",
+        "typeOnly": false,
+        "names": [
+          { "imported": "summarize", "local": "report", "submodule": ".reports.summarize" }
+        ],
+        "span": {
+          "startLine": 7,
+          "startColumn": 0,
+          "endLine": 7,
+          "endColumn": 40,
+          "startOffset": 120,
+          "endOffset": 160
+        }
+      },
+      {
+        "specifier": "._cache",
+        "kind": "static",
+        "typeOnly": false,
+        "names": [{ "imported": "remember", "local": "remember", "submodule": "._cache.remember" }],
+        "span": {
+          "startLine": 8,
+          "startColumn": 0,
+          "endLine": 8,
+          "endColumn": 28,
+          "startOffset": 161,
+          "endOffset": 189
+        }
+      },
+      {
+        "specifier": "shop.catalog",
+        "kind": "static",
+        "typeOnly": false,
+        "names": [{ "imported": "Money", "local": "Money", "submodule": "shop.catalog.Money" }],
+        "span": {
+          "startLine": 9,
+          "startColumn": 0,
+          "endLine": 9,
+          "endColumn": 30,
+          "startOffset": 190,
+          "endOffset": 220
+        }
+      }
+    ],
     "references": [],
     "endpoints": [],
     "mounts": [],
     "routers": [],
     "constants": [],
-    "diagnostics": []
+    "diagnostics": [],
+    "open": { "passesStars": true, "seesStatic": true, "mayConstruct": true }
   },
   "shop/_cache.py": {
     "module": {
@@ -904,12 +1047,59 @@
       }
     ],
     "imports": [],
-    "references": [],
+    "references": [
+      {
+        "kind": "calls",
+        "from": "s:shop/_cache.py#Entry.__repr__~0",
+        "name": "repr",
+        "span": {
+          "startLine": 12,
+          "startColumn": 15,
+          "endLine": 12,
+          "endColumn": 31,
+          "startOffset": 184,
+          "endOffset": 200
+        },
+        "receiver": { "kind": "none" },
+        "builtinName": true
+      },
+      {
+        "kind": "calls",
+        "from": "s:shop/_cache.py#remember~0",
+        "name": "Entry",
+        "span": {
+          "startLine": 25,
+          "startColumn": 29,
+          "endLine": 25,
+          "endColumn": 41,
+          "startOffset": 430,
+          "endOffset": 442
+        },
+        "receiver": { "kind": "none" },
+        "builtinName": false
+      },
+      {
+        "kind": "calls",
+        "from": "s:shop/_cache.py#_forget~0",
+        "name": "pop",
+        "span": {
+          "startLine": 30,
+          "startColumn": 4,
+          "endLine": 30,
+          "endColumn": 24,
+          "startOffset": 484,
+          "endOffset": 504
+        },
+        "receiver": { "kind": "type", "name": "dict" },
+        "builtinName": true
+      }
+    ],
     "endpoints": [],
     "mounts": [],
     "routers": [],
     "constants": [],
-    "diagnostics": []
+    "diagnostics": [],
+    "open": { "passesStars": true, "seesStatic": true, "mayConstruct": true }
   },
   "shop/catalog.py": {
     "module": {
@@ -2555,13 +2745,402 @@
         "hashText": "def __len__(self) -> int:return len(self.products)"
       }
     ],
-    "imports": [],
-    "references": [],
+    "imports": [
+      {
+        "specifier": "dataclasses",
+        "kind": "static",
+        "typeOnly": false,
+        "names": [
+          { "imported": "dataclass", "local": "dataclass", "submodule": "dataclasses.dataclass" }
+        ],
+        "span": {
+          "startLine": 3,
+          "startColumn": 0,
+          "endLine": 3,
+          "endColumn": 33,
+          "startOffset": 30,
+          "endOffset": 63
+        }
+      },
+      {
+        "specifier": "enum",
+        "kind": "static",
+        "typeOnly": false,
+        "names": [
+          { "imported": "Enum", "local": "Enum", "submodule": "enum.Enum" },
+          { "imported": "auto", "local": "auto", "submodule": "enum.auto" }
+        ],
+        "span": {
+          "startLine": 4,
+          "startColumn": 0,
+          "endLine": 4,
+          "endColumn": 27,
+          "startOffset": 64,
+          "endOffset": 91
+        }
+      },
+      {
+        "specifier": "typing",
+        "kind": "static",
+        "typeOnly": false,
+        "names": [
+          { "imported": "Final", "local": "Final", "submodule": "typing.Final" },
+          { "imported": "NamedTuple", "local": "NamedTuple", "submodule": "typing.NamedTuple" },
+          { "imported": "NewType", "local": "NewType", "submodule": "typing.NewType" },
+          { "imported": "Protocol", "local": "Protocol", "submodule": "typing.Protocol" },
+          { "imported": "TypeAlias", "local": "TypeAlias", "submodule": "typing.TypeAlias" },
+          { "imported": "TypedDict", "local": "TypedDict", "submodule": "typing.TypedDict" },
+          { "imported": "TypeVar", "local": "TypeVar", "submodule": "typing.TypeVar" },
+          { "imported": "overload", "local": "overload", "submodule": "typing.overload" }
+        ],
+        "span": {
+          "startLine": 5,
+          "startColumn": 0,
+          "endLine": 5,
+          "endColumn": 96,
+          "startOffset": 92,
+          "endOffset": 188
+        }
+      }
+    ],
+    "references": [
+      {
+        "kind": "calls",
+        "from": "s:shop/catalog.py#Sku~0",
+        "name": "NewType",
+        "span": {
+          "startLine": 12,
+          "startColumn": 6,
+          "endLine": 12,
+          "endColumn": 25,
+          "startOffset": 309,
+          "endOffset": 328
+        },
+        "receiver": { "kind": "none" },
+        "builtinName": false
+      },
+      {
+        "kind": "calls",
+        "from": "s:shop/catalog.py#T~0",
+        "name": "TypeVar",
+        "span": {
+          "startLine": 14,
+          "startColumn": 4,
+          "endLine": 14,
+          "endColumn": 33,
+          "startOffset": 358,
+          "endOffset": 387
+        },
+        "receiver": { "kind": "none" },
+        "builtinName": false
+      },
+      {
+        "kind": "extends",
+        "from": "s:shop/catalog.py#Color~0",
+        "name": "Enum",
+        "span": {
+          "startLine": 18,
+          "startColumn": 12,
+          "endLine": 18,
+          "endColumn": 16,
+          "startOffset": 437,
+          "endOffset": 441
+        },
+        "receiver": { "kind": "none" },
+        "builtinName": false
+      },
+      {
+        "kind": "calls",
+        "from": "s:shop/catalog.py#Color.RED~0",
+        "name": "auto",
+        "span": {
+          "startLine": 21,
+          "startColumn": 10,
+          "endLine": 21,
+          "endColumn": 16,
+          "startOffset": 488,
+          "endOffset": 494
+        },
+        "receiver": { "kind": "none" },
+        "builtinName": false
+      },
+      {
+        "kind": "extends",
+        "from": "s:shop/catalog.py#Priced~0",
+        "name": "Protocol",
+        "span": {
+          "startLine": 27,
+          "startColumn": 13,
+          "endLine": 27,
+          "endColumn": 21,
+          "startOffset": 576,
+          "endOffset": 584
+        },
+        "receiver": { "kind": "none" },
+        "builtinName": false
+      },
+      {
+        "kind": "extends",
+        "from": "s:shop/catalog.py#Row~0",
+        "name": "TypedDict",
+        "span": {
+          "startLine": 31,
+          "startColumn": 10,
+          "endLine": 31,
+          "endColumn": 19,
+          "startOffset": 633,
+          "endOffset": 642
+        },
+        "receiver": { "kind": "none" },
+        "builtinName": false
+      },
+      {
+        "kind": "extends",
+        "from": "s:shop/catalog.py#Point~0",
+        "name": "NamedTuple",
+        "span": {
+          "startLine": 36,
+          "startColumn": 12,
+          "endLine": 36,
+          "endColumn": 22,
+          "startOffset": 687,
+          "endOffset": 697
+        },
+        "receiver": { "kind": "none" },
+        "builtinName": false
+      },
+      {
+        "kind": "calls",
+        "from": "s:shop/catalog.py#Product~0",
+        "name": "dataclass",
+        "span": {
+          "startLine": 41,
+          "startColumn": 1,
+          "endLine": 41,
+          "endColumn": 23,
+          "startOffset": 729,
+          "endOffset": 751
+        },
+        "receiver": { "kind": "none" },
+        "builtinName": false
+      },
+      {
+        "kind": "calls",
+        "from": "s:shop/catalog.py#Product.label~0",
+        "name": "property",
+        "span": {
+          "startLine": 54,
+          "startColumn": 5,
+          "endLine": 54,
+          "endColumn": 13,
+          "startOffset": 936,
+          "endOffset": 944
+        },
+        "receiver": { "kind": "none" },
+        "builtinName": true
+      },
+      {
+        "kind": "calls",
+        "from": "s:shop/catalog.py#Product.price~0",
+        "name": "property",
+        "span": {
+          "startLine": 59,
+          "startColumn": 5,
+          "endLine": 59,
+          "endColumn": 13,
+          "startOffset": 1050,
+          "endOffset": 1058
+        },
+        "receiver": { "kind": "none" },
+        "builtinName": true
+      },
+      {
+        "kind": "calls",
+        "from": "s:shop/catalog.py#Product.price~0",
+        "name": "setter",
+        "span": {
+          "startLine": 64,
+          "startColumn": 5,
+          "endLine": 64,
+          "endColumn": 17,
+          "startOffset": 1161,
+          "endOffset": 1173
+        },
+        "receiver": { "kind": "expression" },
+        "builtinName": true
+      },
+      {
+        "kind": "calls",
+        "from": "s:shop/catalog.py#Product.price~0",
+        "name": "__setattr__",
+        "span": {
+          "startLine": 66,
+          "startColumn": 8,
+          "endLine": 66,
+          "endColumn": 54,
+          "startOffset": 1210,
+          "endOffset": 1256
+        },
+        "receiver": { "kind": "name", "name": "object" },
+        "builtinName": true
+      },
+      {
+        "kind": "calls",
+        "from": "s:shop/catalog.py#Catalog.__init__~0",
+        "name": "add",
+        "span": {
+          "startLine": 88,
+          "startColumn": 16,
+          "endLine": 88,
+          "endColumn": 33,
+          "startOffset": 1780,
+          "endOffset": 1797
+        },
+        "receiver": { "kind": "self" },
+        "builtinName": true
+      },
+      {
+        "kind": "calls",
+        "from": "s:shop/catalog.py#Catalog.add~0",
+        "name": "ValueError",
+        "span": {
+          "startLine": 94,
+          "startColumn": 18,
+          "endLine": 94,
+          "endColumn": 56,
+          "startOffset": 1981,
+          "endOffset": 2019
+        },
+        "receiver": { "kind": "none" },
+        "builtinName": true
+      },
+      {
+        "kind": "calls",
+        "from": "s:shop/catalog.py#Catalog.find~0",
+        "name": "overload",
+        "span": {
+          "startLine": 97,
+          "startColumn": 5,
+          "endLine": 97,
+          "endColumn": 13,
+          "startOffset": 2071,
+          "endOffset": 2079
+        },
+        "receiver": { "kind": "none" },
+        "builtinName": false
+      },
+      {
+        "kind": "calls",
+        "from": "s:shop/catalog.py#Catalog.find~1",
+        "name": "overload",
+        "span": {
+          "startLine": 99,
+          "startColumn": 5,
+          "endLine": 99,
+          "endColumn": 13,
+          "startOffset": 2137,
+          "endOffset": 2145
+        },
+        "receiver": { "kind": "none" },
+        "builtinName": false
+      },
+      {
+        "kind": "calls",
+        "from": "s:shop/catalog.py#Catalog.find~2",
+        "name": "get",
+        "span": {
+          "startLine": 102,
+          "startColumn": 15,
+          "endLine": 102,
+          "endColumn": 37,
+          "startOffset": 2237,
+          "endOffset": 2259
+        },
+        "receiver": { "kind": "type", "name": "dict" },
+        "builtinName": true
+      },
+      {
+        "kind": "calls",
+        "from": "s:shop/catalog.py#Catalog.empty~0",
+        "name": "staticmethod",
+        "span": {
+          "startLine": 104,
+          "startColumn": 5,
+          "endLine": 104,
+          "endColumn": 17,
+          "startOffset": 2266,
+          "endOffset": 2278
+        },
+        "receiver": { "kind": "none" },
+        "builtinName": true
+      },
+      {
+        "kind": "calls",
+        "from": "s:shop/catalog.py#Catalog.empty~0",
+        "name": "Catalog",
+        "span": {
+          "startLine": 106,
+          "startColumn": 15,
+          "endLine": 106,
+          "endColumn": 24,
+          "startOffset": 2324,
+          "endOffset": 2333
+        },
+        "receiver": { "kind": "none" },
+        "builtinName": false
+      },
+      {
+        "kind": "calls",
+        "from": "s:shop/catalog.py#Catalog.of~0",
+        "name": "classmethod",
+        "span": {
+          "startLine": 108,
+          "startColumn": 5,
+          "endLine": 108,
+          "endColumn": 16,
+          "startOffset": 2340,
+          "endOffset": 2351
+        },
+        "receiver": { "kind": "none" },
+        "builtinName": true
+      },
+      {
+        "kind": "calls",
+        "from": "s:shop/catalog.py#Catalog.of~0",
+        "name": "list",
+        "span": {
+          "startLine": 110,
+          "startColumn": 19,
+          "endLine": 110,
+          "endColumn": 33,
+          "startOffset": 2432,
+          "endOffset": 2446
+        },
+        "receiver": { "kind": "none" },
+        "builtinName": true
+      },
+      {
+        "kind": "calls",
+        "from": "s:shop/catalog.py#Catalog.__len__~0",
+        "name": "len",
+        "span": {
+          "startLine": 113,
+          "startColumn": 15,
+          "endLine": 113,
+          "endColumn": 33,
+          "startOffset": 2505,
+          "endOffset": 2523
+        },
+        "receiver": { "kind": "none" },
+        "builtinName": true
+      }
+    ],
     "endpoints": [],
     "mounts": [],
     "routers": [],
     "constants": [],
-    "diagnostics": []
+    "diagnostics": [],
+    "open": { "passesStars": true, "seesStatic": true, "mayConstruct": true }
   },
   "shop/reports.py": {
     "module": {
@@ -3255,13 +3834,321 @@
         "hashText": "async def deliver(to, report):return False"
       }
     ],
-    "imports": [],
-    "references": [],
+    "imports": [
+      {
+        "specifier": "logging",
+        "kind": "static",
+        "typeOnly": false,
+        "names": [{ "imported": "*", "local": "logging" }],
+        "span": {
+          "startLine": 3,
+          "startColumn": 0,
+          "endLine": 3,
+          "endColumn": 14,
+          "startOffset": 32,
+          "endOffset": 46
+        }
+      },
+      {
+        "specifier": "abc",
+        "kind": "static",
+        "typeOnly": false,
+        "names": [
+          { "imported": "ABC", "local": "ABC", "submodule": "abc.ABC" },
+          {
+            "imported": "abstractmethod",
+            "local": "abstractmethod",
+            "submodule": "abc.abstractmethod"
+          }
+        ],
+        "span": {
+          "startLine": 4,
+          "startColumn": 0,
+          "endLine": 4,
+          "endColumn": 35,
+          "startOffset": 47,
+          "endOffset": 82
+        }
+      },
+      {
+        "specifier": "typing",
+        "kind": "static",
+        "typeOnly": false,
+        "names": [
+          { "imported": "final", "local": "final", "submodule": "typing.final" },
+          { "imported": "override", "local": "override", "submodule": "typing.override" }
+        ],
+        "span": {
+          "startLine": 5,
+          "startColumn": 0,
+          "endLine": 5,
+          "endColumn": 34,
+          "startOffset": 83,
+          "endOffset": 117
+        }
+      },
+      {
+        "specifier": ".catalog",
+        "kind": "static",
+        "typeOnly": false,
+        "names": [{ "imported": "Product", "local": "Product", "submodule": ".catalog.Product" }],
+        "span": {
+          "startLine": 10,
+          "startColumn": 0,
+          "endLine": 10,
+          "endColumn": 28,
+          "startOffset": 180,
+          "endOffset": 208
+        }
+      },
+      {
+        "specifier": ".fast",
+        "kind": "static",
+        "typeOnly": false,
+        "names": [{ "imported": "deliver", "local": "deliver", "submodule": ".fast.deliver" }],
+        "span": {
+          "startLine": 100,
+          "startColumn": 4,
+          "endLine": 100,
+          "endColumn": 29,
+          "startOffset": 1976,
+          "endOffset": 2001
+        }
+      }
+    ],
+    "references": [
+      {
+        "kind": "calls",
+        "from": "m:shop/reports.py",
+        "name": "append",
+        "span": {
+          "startLine": 8,
+          "startColumn": 0,
+          "endLine": 8,
+          "endColumn": 25,
+          "startOffset": 153,
+          "endOffset": 178
+        },
+        "receiver": { "kind": "type", "name": "list" },
+        "builtinName": true
+      },
+      {
+        "kind": "calls",
+        "from": "s:shop/reports.py#logger~0",
+        "name": "getLogger",
+        "span": {
+          "startLine": 12,
+          "startColumn": 9,
+          "endLine": 12,
+          "endColumn": 36,
+          "startOffset": 219,
+          "endOffset": 246
+        },
+        "receiver": { "kind": "name", "name": "logging" },
+        "builtinName": false
+      },
+      {
+        "kind": "extends",
+        "from": "s:shop/reports.py#Report~0",
+        "name": "ABC",
+        "span": {
+          "startLine": 16,
+          "startColumn": 13,
+          "endLine": 16,
+          "endColumn": 16,
+          "startOffset": 301,
+          "endOffset": 304
+        },
+        "receiver": { "kind": "none" },
+        "builtinName": false
+      },
+      {
+        "kind": "calls",
+        "from": "s:shop/reports.py#Report.title~0",
+        "name": "property",
+        "span": {
+          "startLine": 19,
+          "startColumn": 5,
+          "endLine": 19,
+          "endColumn": 13,
+          "startOffset": 345,
+          "endOffset": 353
+        },
+        "receiver": { "kind": "none" },
+        "builtinName": true
+      },
+      {
+        "kind": "calls",
+        "from": "s:shop/reports.py#Report.title~0",
+        "name": "abstractmethod",
+        "span": {
+          "startLine": 20,
+          "startColumn": 5,
+          "endLine": 20,
+          "endColumn": 19,
+          "startOffset": 359,
+          "endOffset": 373
+        },
+        "receiver": { "kind": "none" },
+        "builtinName": false
+      },
+      {
+        "kind": "calls",
+        "from": "s:shop/reports.py#Report.lines~0",
+        "name": "abstractmethod",
+        "span": {
+          "startLine": 23,
+          "startColumn": 5,
+          "endLine": 23,
+          "endColumn": 19,
+          "startOffset": 412,
+          "endOffset": 426
+        },
+        "receiver": { "kind": "none" },
+        "builtinName": false
+      },
+      {
+        "kind": "calls",
+        "from": "s:shop/reports.py#Report.send~0",
+        "name": "range",
+        "span": {
+          "startLine": 53,
+          "startColumn": 17,
+          "endLine": 53,
+          "endColumn": 31,
+          "startOffset": 966,
+          "endOffset": 980
+        },
+        "receiver": { "kind": "none" },
+        "builtinName": true
+      },
+      {
+        "kind": "calls",
+        "from": "s:shop/reports.py#Report.send~0",
+        "name": "deliver",
+        "span": {
+          "startLine": 55,
+          "startColumn": 29,
+          "endLine": 55,
+          "endColumn": 46,
+          "startOffset": 1028,
+          "endOffset": 1045
+        },
+        "receiver": { "kind": "none" },
+        "builtinName": false
+      },
+      {
+        "kind": "calls",
+        "from": "s:shop/reports.py#Report.send~0",
+        "name": "warning",
+        "span": {
+          "startLine": 57,
+          "startColumn": 16,
+          "endLine": 57,
+          "endColumn": 43,
+          "startOffset": 1090,
+          "endOffset": 1117
+        },
+        "receiver": { "kind": "name", "name": "logger" },
+        "builtinName": false
+      },
+      {
+        "kind": "calls",
+        "from": "s:shop/reports.py#Summary~0",
+        "name": "final",
+        "span": {
+          "startLine": 63,
+          "startColumn": 1,
+          "endLine": 63,
+          "endColumn": 6,
+          "startOffset": 1212,
+          "endOffset": 1217
+        },
+        "receiver": { "kind": "none" },
+        "builtinName": false
+      },
+      {
+        "kind": "extends",
+        "from": "s:shop/reports.py#Summary~0",
+        "name": "Report",
+        "span": {
+          "startLine": 64,
+          "startColumn": 14,
+          "endLine": 64,
+          "endColumn": 20,
+          "startOffset": 1232,
+          "endOffset": 1238
+        },
+        "receiver": { "kind": "none" },
+        "builtinName": false
+      },
+      {
+        "kind": "calls",
+        "from": "s:shop/reports.py#Summary.lines~0",
+        "name": "override",
+        "span": {
+          "startLine": 69,
+          "startColumn": 5,
+          "endLine": 69,
+          "endColumn": 13,
+          "startOffset": 1310,
+          "endOffset": 1318
+        },
+        "receiver": { "kind": "none" },
+        "builtinName": false
+      },
+      {
+        "kind": "calls",
+        "from": "s:shop/reports.py#summarize~0",
+        "name": "ValueError",
+        "span": {
+          "startLine": 89,
+          "startColumn": 14,
+          "endLine": 89,
+          "endColumn": 33,
+          "startOffset": 1778,
+          "endOffset": 1797
+        },
+        "receiver": { "kind": "none" },
+        "builtinName": true
+      },
+      {
+        "kind": "calls",
+        "from": "s:shop/reports.py#summarize~0",
+        "name": "KeyError",
+        "span": {
+          "startLine": 93,
+          "startColumn": 18,
+          "endLine": 93,
+          "endColumn": 35,
+          "startOffset": 1864,
+          "endOffset": 1881
+        },
+        "receiver": { "kind": "none" },
+        "builtinName": true
+      },
+      {
+        "kind": "calls",
+        "from": "m:shop/reports.py",
+        "name": "len",
+        "span": {
+          "startLine": 107,
+          "startColumn": 12,
+          "endLine": 107,
+          "endColumn": 32,
+          "startOffset": 2119,
+          "endOffset": 2139
+        },
+        "receiver": { "kind": "none" },
+        "builtinName": true
+      }
+    ],
     "endpoints": [],
     "mounts": [],
     "routers": [],
     "constants": [],
-    "diagnostics": []
+    "diagnostics": [],
+    "open": { "passesStars": false, "seesStatic": true, "mayConstruct": true }
   },
   "shop/stubs.pyi": {
     "module": {
@@ -3530,12 +4417,44 @@
         "hashText": "@property\n    def done(self) -> bool:..."
       }
     ],
-    "imports": [],
-    "references": [],
+    "imports": [
+      {
+        "specifier": "typing",
+        "kind": "static",
+        "typeOnly": false,
+        "names": [{ "imported": "Any", "local": "Any", "submodule": "typing.Any" }],
+        "span": {
+          "startLine": 1,
+          "startColumn": 0,
+          "endLine": 1,
+          "endColumn": 22,
+          "startOffset": 0,
+          "endOffset": 22
+        }
+      }
+    ],
+    "references": [
+      {
+        "kind": "calls",
+        "from": "s:shop/stubs.pyi#Parser.done~0",
+        "name": "property",
+        "span": {
+          "startLine": 10,
+          "startColumn": 5,
+          "endLine": 10,
+          "endColumn": 13,
+          "startOffset": 177,
+          "endOffset": 185
+        },
+        "receiver": { "kind": "none" },
+        "builtinName": true
+      }
+    ],
     "endpoints": [],
     "mounts": [],
     "routers": [],
     "constants": [],
-    "diagnostics": []
+    "diagnostics": [],
+    "open": { "passesStars": true, "seesStatic": true, "mayConstruct": true }
   }
 }

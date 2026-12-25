@@ -96,22 +96,29 @@ interface SpecInventory {
   diagnostics: Diagnostic[];
 }
 // De la 1.5: `passes` y la forma `export` del receptor los añadió el implementador.
-interface SpecRawMount {
+interface SpecRawMount extends SpecRawPrefix {
   router: string | null;
   child:
     | { kind: "name"; name: string }
     | { kind: "module"; specifier: string; member: string | null }
     | { kind: "framework"; framework: string };
+  // De la 3.2: con `own`, `replaces`, `submodule`, `isDoubtful`, `bringsNoVerbs`, `isClass`,
+  // `methodsFromHandler`, `open`, `verbs` y el `name` de lo externo, opcionales para no tocar lo que
+  // da TypeScript.
+  replaces?: boolean;
+  passes: boolean;
+  span: Span;
+}
+interface SpecRawPrefix {
   prefix: string;
   prefixFrom: string | null;
   isExact: boolean;
-  passes: boolean;
-  span: Span;
 }
 interface SpecRawRouter {
   name: string;
   framework: string;
   isRoot: boolean;
+  own?: SpecRawPrefix;
 }
 interface SpecRawConstant {
   name: string;
@@ -121,24 +128,35 @@ interface SpecRawImport {
   specifier: string;
   kind: "static" | "dynamic" | "reexport";
   typeOnly: boolean;
-  names: { imported: string; local: string }[];
+  names: { imported: string; local: string; submodule?: string }[];
   span: Span;
 }
 type SpecExtractedEndpoint = Omit<Endpoint, "framework"> & {
   framework: string | null;
   router: string | null;
-  handler: { name: string; receiver: SpecRawReference["receiver"] | { kind: "export" } } | null;
+  handler: {
+    name: string;
+    receiver: SpecRawReference["receiver"] | { kind: "export" };
+    isClass?: boolean;
+  } | null;
+  methodsFromHandler?: boolean;
 };
 interface SpecRawReference {
   kind: "extends" | "implements" | "calls" | "instantiates";
   from: ModuleId | SymbolId;
   name: string;
   span: Span;
-  receiver: { kind: "none" | "self" | "super" | "expression" } | { kind: "name"; name: string };
+  receiver:
+    | { kind: "none" | "self" | "super" | "expression" }
+    | { kind: "name"; name: string }
+    | { kind: "type"; name: string };
   builtinName: boolean;
+  isDoubtful?: boolean;
+  bringsNoVerbs?: boolean;
 }
 interface SpecProjectIndex {
   has(path: FilePath): boolean;
+  paths(): readonly FilePath[];
   isAnalyzed(path: FilePath): boolean;
   configPaths(): readonly FilePath[];
   readConfig(path: FilePath): string | null;
@@ -146,7 +164,7 @@ interface SpecProjectIndex {
 }
 type SpecImportResolution =
   | { kind: "modules"; ids: ModuleId[] }
-  | { kind: "external"; packageName: string | null }
+  | { kind: "external"; packageName: string | null; name?: string }
   | { kind: "unresolved" }
   | { kind: "exhausted" };
 interface SpecDocDraft {
@@ -267,6 +285,8 @@ interface SpecFileExtraction {
   routers: SpecRawRouter[];
   constants: SpecRawConstant[];
   diagnostics: Diagnostic[];
+  open?: { passesStars: boolean; seesStatic: boolean; mayConstruct: boolean };
+  verbs?: { symbol: SymbolId; methods: Endpoint["method"][]; isUnknown?: boolean }[];
 }
 interface SpecLanguageAdapter {
   id: LanguageId;

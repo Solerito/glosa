@@ -1,0 +1,2 @@
+API_PREFIX = "/api"
+VERSION = API_PREFIX + "/v1"
