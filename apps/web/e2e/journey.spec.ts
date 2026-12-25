@@ -7,7 +7,7 @@ import { brokenLinks, download } from "./zip.ts";
 const SAVED = "Guardado en este navegador.";
 /** Nombres y código del ejemplo, y lo que iría en el fragmento. */
 const PRIVATE =
-  /taller|schedule|findNextSlot|OPENING_HOURS|WorkshopError|appointment|invoice|inventory|vista=|simbolo=|modulo=|proyecto=/i;
+  /taller|schedule|findNextSlot|OPENING_HOURS|WorkshopError|appointment|invoice|inventory|estimate|notice|pricing|catalog|vista=|simbolo=|modulo=|proyecto=/i;
 
 /** Todo lo que se pide, con sus cabeceras y su cuerpo. */
 function recordRequests(page: Page) {

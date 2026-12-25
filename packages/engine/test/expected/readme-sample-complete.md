@@ -6,25 +6,38 @@ API para la agenda, las piezas y las facturas de un taller de bicicletas
 
 **Lenguajes**
 
+- C#
+- Python
 - TypeScript `^5.9.0`
 
 **Frameworks**
 
 - Express `^5.1.0`
+- FastAPI `>=0.115`
 
 **Herramientas**
 
 - Prisma `^6.16.0`
+- Pydantic `>=2.9`
+- Uvicorn `>=0.34`
 
 ## Requisitos
 
 **Versiones**
 
 - Node.js `>=24`
+- Python `>=3.12` (en `services/estimates`)
+- .NET `net10.0` (en `services/notices`)
 
 ## Instalación
 
-> **Pendiente:** No se sabe cómo se instala el proyecto. Se ha mirado en `package.json`.
+### En `services/notices`
+
+```sh
+dotnet restore
+```
+
+> **Pendiente:** No se sabe con qué gestor de paquetes se instala lo de la raíz: hay scripts, pero ningún gestor de Node allí ni por encima. Se ha mirado en `package.json`.
 
 ## Variables de entorno
 
@@ -58,6 +71,11 @@ docker compose up
 
 | Método | Ruta | Archivo |
 | --- | --- | --- |
+| GET | `/jobs` | `services/estimates/app/main.py` |
+| POST | `/estimates` | `services/estimates/app/main.py` |
+| GET | `/notices` | `services/notices/Program.cs` |
+| GET | `/notices/:id` | `services/notices/Program.cs` |
+| POST | `/notices` | `services/notices/Program.cs` |
 | GET | `/health` | `src/app.ts` |
 | GET | `/api/appointments` | `src/routes/appointments.ts` |
 | POST | `/api/appointments` | `src/routes/appointments.ts` |
@@ -73,6 +91,9 @@ docker compose up
 ## Estructura
 
 - `prisma`: 1 archivo
+- `services`: 10 archivos
+- `services/estimates`: 5 archivos
+- `services/notices`: 5 archivos
 - `src`: 15 archivos
 
 ## Licencia

@@ -1,12 +1,23 @@
 ## Dependencias
 
 Grupos
+  g:services
+  g:services/estimates/app
+  g:services/notices
   g:src
   g:src/data
   g:src/domain
   g:src/routes
   g:src/services
 Cajas
+  m:services/estimates/app/__init__.py en g:services/estimates/app
+  m:services/estimates/app/catalog.py en g:services/estimates/app
+  m:services/estimates/app/main.py en g:services/estimates/app
+  m:services/estimates/app/pricing.py en g:services/estimates/app
+  m:services/notices/NoticeBoard.cs en g:services/notices
+  m:services/notices/NoticeEndpoints.cs en g:services/notices
+  m:services/notices/NoticeText.cs en g:services/notices
+  m:services/notices/Program.cs en g:services/notices
   m:src/app.ts en g:src
   m:src/data/repository.ts en g:src/data
   m:src/data/store.ts en g:src/data
@@ -22,8 +33,26 @@ Cajas
   m:src/services/appointments.ts en g:src/services
   m:src/services/inventory.ts en g:src/services
   m:src/services/invoices.ts en g:src/services
+  x:System.Collections.Concurrent
+  x:System.Globalization
+  x:dataclasses
   x:express
+  x:fastapi
+  x:pydantic
 Líneas
+  m:services/estimates/app/catalog.py -> x:dataclasses
+  m:services/estimates/app/main.py -> m:services/estimates/app/catalog.py
+  m:services/estimates/app/main.py -> m:services/estimates/app/pricing.py
+  m:services/estimates/app/main.py -> x:fastapi
+  m:services/estimates/app/main.py -> x:pydantic
+  m:services/estimates/app/pricing.py -> m:services/estimates/app/catalog.py
+  m:services/estimates/app/pricing.py -> x:dataclasses
+  m:services/notices/NoticeBoard.cs -> x:System.Collections.Concurrent
+  m:services/notices/NoticeEndpoints.cs -> m:services/notices/NoticeBoard.cs
+  m:services/notices/NoticeEndpoints.cs -> m:services/notices/NoticeText.cs
+  m:services/notices/NoticeText.cs -> x:System.Globalization
+  m:services/notices/Program.cs -> m:services/notices/NoticeBoard.cs
+  m:services/notices/Program.cs -> m:services/notices/NoticeEndpoints.cs
   m:src/app.ts -> m:src/domain/errors.ts
   m:src/app.ts -> m:src/routes/appointments.ts
   m:src/app.ts -> m:src/routes/bikes.ts
@@ -69,11 +98,23 @@ Ocultas: 0 cajas y 0 líneas
 ## Clases
 
 Grupos
+  g:services
+  g:services/estimates/app
+  g:services/notices
   g:src
   g:src/data
   g:src/domain
   g:src/services
 Cajas
+  s:services/estimates/app/catalog.py#Job~0 en g:services/estimates/app
+  s:services/estimates/app/main.py#EstimateRequest~0 en g:services/estimates/app
+  s:services/estimates/app/pricing.py#EstimateCalculator~0 en g:services/estimates/app
+  s:services/estimates/app/pricing.py#Estimate~0 en g:services/estimates/app
+  s:services/notices/NoticeBoard.cs#NoticeBoard~0 en g:services/notices
+  s:services/notices/NoticeBoard.cs#NoticeRequest~0 en g:services/notices
+  s:services/notices/NoticeBoard.cs#Notice~0 en g:services/notices
+  s:services/notices/NoticeEndpoints.cs#NoticeEndpoints~0 en g:services/notices
+  s:services/notices/NoticeText.cs#NoticeText~0 en g:services/notices
   s:src/data/repository.ts#Repository~0 en g:src/data
   s:src/data/store.ts#BikeRepository~0 en g:src/data
   s:src/data/store.ts#PartRepository~0 en g:src/data
@@ -88,6 +129,15 @@ Cajas
   s:src/domain/types.ts#Invoice~0 en g:src/domain
   s:src/domain/types.ts#Part~0 en g:src/domain
   s:src/services/appointments.ts#BookingRequest~0 en g:src/services
+  s:services/estimates/app/catalog.py#Job~0 = code: str | name: str | minutes: int | materials_cents: int
+  s:services/estimates/app/main.py#EstimateRequest~0 = jobs: list[str]
+  s:services/estimates/app/pricing.py#EstimateCalculator~0 = def __init__(self, hourly_rate_cents: int = HOURLY_RATE_CENTS) -> None | self.hourly_rate_cents | def labor_cents(self, minutes: int) -> int | def estimate(self, jobs: list[Job]) -> Estimate
+  s:services/estimates/app/pricing.py#Estimate~0 = jobs: list[str] | minutes: int | net_cents: int | total_cents: int
+  s:services/notices/NoticeBoard.cs#NoticeBoard~0 = public Notice Add(string customerName, string text) | public IReadOnlyList<Notice> All() | public Notice? Find(int id) | private readonly ConcurrentDictionary<int, Notice> notices | private int lastId
+  s:services/notices/NoticeBoard.cs#NoticeRequest~0 = string CustomerName | string Brand | int TotalCents
+  s:services/notices/NoticeBoard.cs#Notice~0 = int Id | string CustomerName | string Text
+  s:services/notices/NoticeEndpoints.cs#NoticeEndpoints~0 = public static IResult List(NoticeBoard board) | public static IResult Find(int id, NoticeBoard board) | public static IResult Create(NoticeRequest request, NoticeBoard board)
+  s:services/notices/NoticeText.cs#NoticeText~0 = public static string ReadyBike(string customerName, string brand, int totalCent… | private static string Euros(int cents)
   s:src/data/repository.ts#Repository~0 = constructor(label: string) | add(data: Omit<T, "id">): T | get(id: number): T | all(): T[] | private readonly items | private lastId | private readonly label: string
   s:src/data/store.ts#BikeRepository~0 = lookup(id: number): Bike | lookup(serialNumber: string): Bike | lookup(key: number | string): Bike
   s:src/data/store.ts#PartRepository~0 = take(id: number): Part
@@ -149,26 +199,13 @@ Grupos
 Cajas
   d:db en docker
   p:
-  p:src
-  p:src/data
-  p:src/domain
-  p:src/routes
-  p:src/services
-  p: = Tablas: 5
-  p:src = Lenguajes: TypeScript | Módulos: 2 | Endpoints: 1
-  p:src/data = Lenguajes: TypeScript | Módulos: 2
-  p:src/domain = Lenguajes: TypeScript | Módulos: 4
-  p:src/routes = Lenguajes: TypeScript | Módulos: 4 | Endpoints: 10
-  p:src/services = Lenguajes: TypeScript | Módulos: 3
+  p:services/estimates
+  p:services/notices
+  p: = Lenguajes: TypeScript | Módulos: 15 | Endpoints: 11 | Tablas: 5
+  p:services/estimates = Lenguajes: Python | Módulos: 4 | Endpoints: 2
+  p:services/notices = Lenguajes: C# | Módulos: 4 | Endpoints: 3
 Líneas
-  p:src -> p:src/domain
-  p:src -> p:src/routes x4
-  p:src/data -> p:src/domain x3
-  p:src/routes -> p:src/data x3
-  p:src/routes -> p:src/domain x2
-  p:src/routes -> p:src/services x3
-  p:src/services -> p:src/data x3
-  p:src/services -> p:src/domain x7
+(nada)
 Ocultas: 0 cajas y 0 líneas
 
 ## Ciclos

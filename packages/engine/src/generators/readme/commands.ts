@@ -1,5 +1,5 @@
 // Lo que se ejecuta: instalación, scripts y pruebas, cada uno en su carpeta (R7 y R8).
-import { NODE_MANAGERS } from "../../model/conventions";
+import { isInExampleFolder, NODE_MANAGERS } from "../../model/conventions";
 import type { ProjectModel, SourceRef } from "../../model/project";
 import { codeSpan, fenced, flat, inline, table } from "../markdown";
 import { cell, codes, Draft, enumerate, lookedIn, markdownOf, NAMED } from "./draft";
@@ -115,10 +115,31 @@ function runs(draft: Draft, script: string, manager: ReturnType<ManagerOf>): str
   return `${manager.name} run ${script}`;
 }
 
-export function usage({ facts }: ProjectModel, managerOf: ManagerOf): Draft {
+/** Lo que queda fuera del proyecto. Lo que solo es demasiado grande para leerlo, sí está. */
+const LEFT_OUT = new Set(["gitignore", "user-excluded", "unsafe-path", "dependency"]);
+
+/**
+ * Si alguno de esos es un archivo del proyecto. Cuando no hay ningún manifiesto, `lookedIn` solo
+ * trae los nombres que se buscaban, y decir que se ha mirado en ellos no sería cierto.
+ */
+function isThere({ files }: ProjectModel, lookedIn: readonly string[]): boolean {
+  const wanted = new Set(lookedIn);
+  return files.some(({ path, isTest, status }) => {
+    if (isTest || isInExampleFolder(path)) return false;
+    if (status.kind === "skipped" && LEFT_OUT.has(status.reason)) return false;
+    return wanted.has(path) || wanted.has(path.slice(path.lastIndexOf("/") + 1));
+  });
+}
+
+export function usage(model: ProjectModel, managerOf: ManagerOf): Draft {
+  const { facts } = model;
   const draft = new Draft();
   const items = itemsOf(facts.scripts);
-  if (items.length === 0) draft.ask(TEXTS.noScripts, ...lookedIn(lookedInOf(facts.scripts)));
+  if (items.length === 0) {
+    const looked = lookedInOf(facts.scripts);
+    if (isThere(model, looked)) draft.ask(TEXTS.noScripts, ...lookedIn(looked));
+    else draft.ask(TEXTS.noScriptsManifest);
+  }
 
   // Las carpetas con más de un gestor, y dónde se han visto. Que falte lo dice `install`.
   const many: string[] = [];

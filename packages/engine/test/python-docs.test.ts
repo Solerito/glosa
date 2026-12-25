@@ -286,8 +286,9 @@ ${mark}meta private: sí
 
   it("los roles de Sphinx no cortan el campo", async () => {
     const doc = await docOf(":param a: Ver :class:`X`.\n:raises :class:`E`: Mal.");
-    expect(doc?.params).toEqual([{ name: "a", text: "Ver :class:`X`." }]);
-    expect(doc?.throws).toEqual([{ type: ":class:`E`", text: "Mal." }]);
+    // Desde la 3.5 (R9) la marca no se ve: en el texto queda el código y en el tipo, el nombre.
+    expect(doc?.params).toEqual([{ name: "a", text: "Ver `X`." }]);
+    expect(doc?.throws).toEqual([{ type: "E", text: "Mal." }]);
   });
 
   it("un `.. deprecated::` y un decorador en un ejemplo no son campos", async () => {

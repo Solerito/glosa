@@ -60,6 +60,32 @@ describe("comment", () => {
     expect(parseComment(text)).toEqual([{ kind: "paragraph", parts: [{ kind: "text", text }] }]);
   });
 
+  it("reads code between double backticks, as Python writes it", () => {
+    expect(parseInline("``a``, ``b`` y `c`")).toEqual([
+      { kind: "code", text: "a" },
+      { kind: "text", text: ", " },
+      { kind: "code", text: "b" },
+      { kind: "text", text: " y " },
+      { kind: "code", text: "c" },
+    ]);
+    // Dentro puede haber acentos sueltos, también al final.
+    expect(parseInline("``a`b`` ``:ref:`x```")).toEqual([
+      { kind: "code", text: "a`b" },
+      { kind: "text", text: " " },
+      { kind: "code", text: ":ref:`x`" },
+    ]);
+  });
+
+  it("does not hang on backticks that never close", () => {
+    for (const piece of ["`", "``a", "``a`", "``a` ", "```a"]) {
+      const text = piece.repeat(200_000);
+      const start = performance.now();
+      const parts = parseInline(text);
+      expect(performance.now() - start).toBeLessThan(2000);
+      expect(parts.length).toBeGreaterThan(0);
+    }
+  });
+
   it("reads the forms of {@link}", () => {
     expect(parseInline("{@link a} {@link b|la b} {@linkcode c la c}")).toMatchObject([
       { target: "a", label: "a" },

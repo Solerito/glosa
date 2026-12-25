@@ -3,6 +3,9 @@
  * Se importa desde sus pantallas y no se junta con `es` (ver `es.ts`).
  */
 import type { CoverageReason, Diagnostic, FailReason, LanguageId, SkipReason } from "@glosa/engine";
+import { languageNames, listed, supported } from "./es";
+
+export { languageNames };
 
 export const projectTexts = {
   metaTitle: "Proyecto · Glosa",
@@ -49,8 +52,7 @@ export const reviewTexts = {
   stale: "El resumen es de la selección anterior. Analiza otra vez para actualizarlo.",
   tooMany: (count: string, max: string) =>
     `Hay ${count} archivos incluidos y el máximo es ${max}. Excluye carpetas para seguir.`,
-  nothing:
-    "No hay código compatible. Se admiten TypeScript y JavaScript: incluye algún archivo o abre otro proyecto.",
+  nothing: `No hay código compatible. Se admiten ${supported()}: incluye algún archivo o abre otro proyecto.`,
   tree: "Carpetas y archivos",
   toggle: (path: string) => `Leer ${path}`,
   expand: (path: string) => `Carpeta ${path}`,
@@ -130,13 +132,6 @@ export const unitTexts = {
   folder: (count: number, shown: string) => `${shown} ${count === 1 ? "carpeta" : "carpetas"}`,
 } as const;
 
-export const languageNames = {
-  typescript: "TypeScript",
-  javascript: "JavaScript",
-  python: "Python",
-  csharp: "C#",
-} satisfies Record<LanguageId, string>;
-
 export const skipReasonTexts = {
   gitignore: "lo descarta .gitignore",
   dependency: "dependencias",
@@ -157,6 +152,26 @@ export const failReasonTexts = {
   "grammar-unavailable": "no se ha podido cargar el analizador de su lenguaje",
   "adapter-failure": "no se ha podido analizar",
 } satisfies Record<FailReason, string>;
+
+const namesOf = (languages: readonly LanguageId[]) =>
+  listed(
+    languages.map((language) => (languageNames as Record<string, string>)[language] ?? language),
+  );
+
+/** El motivo de un archivo concreto: si falta una gramática, se dice de qué lenguaje. */
+export const failReasonText = (reason: FailReason, language: LanguageId | null) =>
+  reason === "grammar-unavailable" && language
+    ? `no se ha podido cargar el analizador de ${namesOf([language])}`
+    : failReasonTexts[reason];
+
+export const grammarNotice = (languages: readonly LanguageId[]) =>
+  `No se ha podido cargar el analizador de ${namesOf(languages)}. Comprueba la conexión y analiza otra vez.`;
+
+/** Cuando no se ha podido leer el código: sin cifras ni vacíos que parezcan un resultado. */
+export const unreadNotice = (languages: readonly LanguageId[], testsRead = false) =>
+  `No se ha podido analizar ningún archivo de código${testsRead ? ", sin contar las pruebas" : ""}, así que no se sabe qué hay dentro.${
+    languages.length > 0 ? ` ${grammarNotice(languages)}` : ""
+  }`;
 
 export const diagnosticTexts = {
   "syntax-error": "Hay errores de sintaxis. Se ha recogido lo que se ha podido leer.",

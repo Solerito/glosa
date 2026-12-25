@@ -38,7 +38,7 @@ export function exportProject(
   extra.push(["cobertura.md", () => coveragePage(model, targets)]);
   const names = extra.map(([name]) => name);
   const files: [string, () => string][] = [
-    ["indice.md", () => indexPage(model.name, reference, targets, names)],
+    ["indice.md", () => indexPage(model, reference, targets, names)],
     ...extra,
     ...plans.map((plan): [string, () => string] => [
       plan.file,

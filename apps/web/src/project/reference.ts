@@ -4,6 +4,7 @@
  */
 import type {
   FailReason,
+  LanguageId,
   MarkdownSection,
   ProjectModel,
   Reference,
@@ -30,6 +31,8 @@ export interface IndexFile {
   module: ReferenceModule | null;
   symbols: number;
   failure: FailReason | null;
+  /** El del archivo que ha fallado; en los demás, `null`. */
+  language: LanguageId | null;
 }
 
 export interface Folder {
@@ -123,6 +126,7 @@ export function indexReference(
       module,
       symbols: 0,
       failure: null,
+      language: null,
     });
     for (const endpoint of module.endpoints) endpoints.push({ ...endpoint, path });
     const pending: SymbolEntry[] = module.symbols.map((symbol) => ({
@@ -151,11 +155,11 @@ export function indexReference(
   }
 
   const partial = new Set<string>();
-  for (const { path, status } of model.files) {
+  for (const { path, status, language } of model.files) {
     if (status.kind === "partial") partial.add(path);
     if (status.kind !== "failed") continue;
     const file = files.get(path);
-    if (file) file.failure = status.reason;
+    if (file) Object.assign(file, { failure: status.reason, language });
     else {
       files.set(path, {
         path,
@@ -163,6 +167,7 @@ export function indexReference(
         module: null,
         symbols: 0,
         failure: status.reason,
+        language,
       });
     }
   }

@@ -58,7 +58,26 @@ describe("carga de gramáticas", () => {
   });
 
   it.each<[string, Uint8Array]>([
-    ["no son wasm", new Uint8Array([1, 2, 3, 4])],
+    ["una página y no un wasm", new TextEncoder().encode("<p>portal de la red</p>")],
+    ["nada", new Uint8Array()],
+    ["otra cosa", new Uint8Array([1, 2, 3, 4])],
+  ])("si llegan %s, se vuelve a pedir y basta una vez más", async (_case, bytes) => {
+    const host = spiedHost();
+    host.loadGrammar.mockResolvedValueOnce(bytes);
+    const parser = createCodeParser(host);
+
+    const error = await parser.parse(request("python"), ok).catch((reason: unknown) => reason);
+    expect(error).toBeInstanceOf(GrammarLoadError);
+    expect(error).toMatchObject({ grammarId: "python" });
+    for (let i = 0; i < 2; i++) {
+      await expect(parser.parse(request("python"), ok)).resolves.toMatchObject({
+        status: "parsed",
+      });
+    }
+    expect(host.loadGrammar).toHaveBeenCalledTimes(2);
+  });
+
+  it.each<[string, Uint8Array]>([
     ["llegan cortados", grammarBytes("python").slice(0, 1000)],
     ["cortados a la mitad", grammarBytes("python").slice(0, 200_000)],
   ])("guarda el fallo si los bytes %s, sin matar el runtime", async (_case, bytes) => {

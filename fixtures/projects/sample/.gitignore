@@ -3,3 +3,9 @@ node_modules/
 
 # Pruebas sueltas de cada uno.
 scratch/
+
+# Lo que dejan los servicios al ejecutarlos.
+__pycache__/
+.venv/
+bin/
+obj/

@@ -9,7 +9,7 @@ import {
   type ReferenceData,
   readyReference,
 } from "../../project/reference";
-import { failReasonTexts } from "../../texts/es-project";
+import { failReasonText } from "../../texts/es-project";
 import { referenceTexts } from "../../texts/es-reference";
 import { Button } from "../button";
 import { Header, type Section } from "../header";
@@ -63,7 +63,7 @@ function indexItems(
         label: file.name,
         href: routeHref({ module: file.path }),
         ...(file.failure
-          ? { note: texts.failedDetail(failReasonTexts[file.failure]) }
+          ? { note: texts.failedDetail(failReasonText(file.failure, file.language)) }
           : { detail: formatNumber(file.symbols) }),
         depth,
         current: file.path === current,

@@ -216,6 +216,13 @@ export async function buildSearchIndex(documents: readonly Hit[]): Promise<Searc
     found: new Map<string, number[]>(),
   }));
   const exact = new Map<string, Set<number>>();
+  /** Los que se llaman así enteros, no solo por el final. */
+  const full = new Map<string, Set<number>>();
+  const note = (map: Map<string, Set<number>>, key: string, id: number) => {
+    const ids = map.get(key);
+    if (ids) ids.add(id);
+    else map.set(key, new Set([id]));
+  };
   for (let at = 0; at < documents.length; at += CHUNK) {
     for (const { id, name, path, summary } of documents.slice(at, at + CHUNK)) {
       [name, path, summary].forEach((text, field) => {
@@ -229,11 +236,9 @@ export async function buildSearchIndex(documents: readonly Hit[]): Promise<Searc
         }
       });
       // El nombre entero y, en un método, también sin su clase.
+      note(full, fold(name), id);
       for (const whole of [name, name.slice(name.lastIndexOf(".") + 1)]) {
-        const key = fold(whole);
-        const ids = exact.get(key);
-        if (ids) ids.add(id);
-        else exact.set(key, new Set([id]));
+        note(exact, fold(whole), id);
       }
     }
     await pause();
@@ -252,10 +257,13 @@ export async function buildSearchIndex(documents: readonly Hit[]): Promise<Searc
       const terms = queryTerms(query);
       const typed = query.slice(0, MAX_QUERY).trim();
       const named = exact.get(fold(typed));
+      const whole = full.get(fold(typed));
+      /** 2: se llama así; 1: solo acaba así. */
+      const matchOf = (id: number) => (whole?.has(id) ? 2 : Number(named?.has(id) ?? false));
       // `$` y `_` no son palabras: se buscan tal cual en los nombres.
       if (terms.length === 0) {
         if (!/[$_]/.test(typed)) return [];
-        const rank = (hit: Hit) => (named?.has(hit.id) ? 2 : 0) + Number(hit.exported);
+        const rank = (hit: Hit) => matchOf(hit.id) * 2 + Number(hit.exported);
         return documents
           .filter(({ name }) => name.includes(typed))
           .sort((a, b) => rank(b) - rank(a));
@@ -279,8 +287,8 @@ export async function buildSearchIndex(documents: readonly Hit[]): Promise<Searc
       for (let id = 0; id < documents.length; id++) {
         const value = ranks[id] as number;
         if (value === 0) continue;
-        // Primero el nombre exacto, luego lo exportado y por último la puntuación.
-        const tier = (named?.has(id) ? 2 : 0) + Number(documents[id]?.exported);
+        // Primero el nombre exacto (antes entero que final), luego lo exportado y la puntuación.
+        const tier = matchOf(id) * 2 + Number(documents[id]?.exported);
         ranks[id] = tier * TOP_SCORE + value;
         matched.push(id);
       }

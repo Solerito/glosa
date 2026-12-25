@@ -293,6 +293,17 @@ describe("carga y consultas", () => {
     expect(other.status).toBe("done");
   });
 
+  it("una página en vez de la consulta no se guarda: se vuelve a pedir", async () => {
+    const loadHighlights = vi
+      .fn(highlightHost.loadHighlights)
+      .mockResolvedValueOnce("\n<!doctype html><p>portal de la red</p>");
+    const own = createHighlighter({ ...highlightHost, loadHighlights });
+    const request = highlightRequest("python", "a = 1");
+    await expect(own.highlight(request)).rejects.toThrow(HighlightQueryError);
+    expect((await own.highlight(request)).status).toBe("done");
+    expect(loadHighlights).toHaveBeenCalledTimes(2);
+  });
+
   it("si el host no da la consulta, lo dice y se puede reintentar", async () => {
     const cause = new Error("sin red");
     const loadHighlights = vi.fn(highlightHost.loadHighlights).mockRejectedValueOnce(cause);

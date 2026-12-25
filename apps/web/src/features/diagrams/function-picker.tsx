@@ -5,6 +5,7 @@ import { useDeferredValue, useEffect, useId, useState } from "react";
 import { Button } from "../../components/button";
 import { Notice } from "../../components/notice";
 import { formatNumber } from "../../components/screens/format";
+import { unreadText } from "../../project/summary";
 import type { Hit } from "../../search";
 import { diagramTexts as texts } from "../../texts/es-diagrams";
 import { type Functions, loadFunctions } from "./functions";
@@ -78,6 +79,7 @@ export function FunctionPicker({
     };
   }, [project, tests, attempt]);
 
+  const unread = unreadText(project.model);
   const results = functions && sought ? functions.index.search(sought) : [];
   const pick = (symbol: string) => {
     setQuery("");
@@ -124,9 +126,11 @@ export function FunctionPicker({
         {!functions
           ? texts.preparingFunctions
           : functions.count === 0
-            ? unseen
-              ? texts.testFunctions
-              : texts.noFunctions
+            ? unread
+              ? unread
+              : unseen
+                ? texts.testFunctions
+                : texts.noFunctions
             : unseen
               ? texts.noMatchSeen
               : sought

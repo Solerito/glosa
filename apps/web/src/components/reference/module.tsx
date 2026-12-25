@@ -1,6 +1,6 @@
 import type { ReferenceSymbol, StoredProject } from "@glosa/engine";
 import { firstOf, githubUrl, type IndexFile, type ReferenceData } from "../../project/reference";
-import { failReasonTexts, languageNames } from "../../texts/es-project";
+import { failReasonText, languageNames } from "../../texts/es-project";
 import { referenceTexts } from "../../texts/es-reference";
 import { CodeView } from "../code-view";
 import { Comment, InlineText } from "../comment";
@@ -105,7 +105,9 @@ export function ModuleView({
       </header>
 
       {file.failure && (
-        <Notice kind="error">{texts.failedModule(failReasonTexts[file.failure])}</Notice>
+        <Notice kind="error">
+          {texts.failedModule(failReasonText(file.failure, file.language))}
+        </Notice>
       )}
       {data.partial.has(path) && <Notice kind="warning">{texts.syntaxErrors}</Notice>}
 

@@ -1,5 +1,6 @@
 /** Lo que enseña el resumen, a partir del modelo. */
 import type { Diagnostic, LanguageId, ProjectModel } from "@glosa/engine";
+import { unreadNotice } from "../texts/es-project";
 import { percentOf } from "./coverage";
 
 export interface DiagnosticGroup {
@@ -7,6 +8,8 @@ export interface DiagnosticGroup {
   /** `params.limit`, solo en `limit-reached`. */
   limit: string | null;
   items: { path: string | null; detail: string }[];
+  /** En `grammar-unavailable`, los lenguajes de los archivos afectados. */
+  languages?: LanguageId[];
 }
 
 export function groupDiagnostics(diagnostics: readonly Diagnostic[]): DiagnosticGroup[] {
@@ -29,6 +32,50 @@ export function groupDiagnostics(diagnostics: readonly Diagnostic[]): Diagnostic
   return [...groups.values()];
 }
 
+/** Los lenguajes de los archivos que han fallado porque no cargó su gramática. */
+function withoutGrammar(model: ProjectModel): LanguageId[] {
+  const found = new Set<LanguageId>();
+  for (const { status, language } of model.files) {
+    if (status.kind === "failed" && status.reason === "grammar-unavailable" && language) {
+      found.add(language);
+    }
+  }
+  return [...found];
+}
+
+/**
+ * `null`: el código se ha podido leer, al menos en parte, o no había ninguno que fallara. Las
+ * pruebas solo cuentan como leídas si no ha fallado nada que no lo sea. Si no, los lenguajes cuya
+ * gramática no cargó, que pueden ser ninguno.
+ */
+export function unreadCode(model: ProjectModel): LanguageId[] | null {
+  let codeFailed = false;
+  let testFailed = false;
+  let testRead = false;
+  for (const { role, status, isTest } of model.files) {
+    if (role !== "source") continue;
+    if (status.kind === "analyzed" || status.kind === "partial") {
+      if (!isTest) return null;
+      testRead = true;
+    } else if (status.kind === "failed") {
+      if (isTest) testFailed = true;
+      else codeFailed = true;
+    }
+  }
+  return codeFailed || (testFailed && !testRead) ? withoutGrammar(model) : null;
+}
+
+/** El aviso de que el código no se ha leído, o `null`. */
+export function unreadText(model: ProjectModel): string | null {
+  const languages = unreadCode(model);
+  if (!languages) return null;
+  const testsRead = model.files.some(
+    ({ role, isTest, status }) =>
+      role === "source" && isTest && (status.kind === "analyzed" || status.kind === "partial"),
+  );
+  return unreadNotice(languages, testsRead);
+}
+
 export function summarizeModel(model: ProjectModel) {
   const languages = new Map<LanguageId, number>();
   let others = 0;
@@ -39,7 +86,13 @@ export function summarizeModel(model: ProjectModel) {
   }
 
   const { documented, total } = model.coverage;
+  const groups = groupDiagnostics(model.diagnostics);
+  for (const group of groups) {
+    if (group.code === "grammar-unavailable") group.languages = withoutGrammar(model);
+  }
+
   return {
+    unread: unreadText(model),
     languages: [...languages].sort((a, b) => b[1] - a[1]),
     others,
     symbols: model.symbols.length,
@@ -50,6 +103,6 @@ export function summarizeModel(model: ProjectModel) {
     documented,
     public: total,
     truncated: model.diagnostics.some(({ params }) => params.limit === "total-time"),
-    groups: groupDiagnostics(model.diagnostics),
+    groups,
   };
 }

@@ -3,6 +3,7 @@ import { ENV_EXAMPLE_FILES, isExampleEndpoint } from "../../model/conventions";
 import type { Endpoint, ProjectModel, SourceRef } from "../../model/project";
 import { codeSpan, table } from "../markdown";
 import { CERTAINTY } from "../texts";
+import { unreadSources } from "../unread";
 import { cell, Draft, enumerate, lookedIn } from "./draft";
 import {
   folderHeading,
@@ -145,8 +146,13 @@ export function endpoints(model: ProjectModel): Draft {
   // Los que no salen: uno declarado además en otro sitio sí sale.
   const hidden = [...discarded].filter((key) => !groups.has(key)).length;
   if (hidden > 0) draft.notes.push(TEXTS.hiddenEndpoints(hidden));
-  if (groups.size === 0) {
-    draft.ask(hidden > 0 ? TEXTS.onlyHiddenEndpoints : TEXTS.noEndpoints);
+  const { count, isAll } = unreadSources(model);
+  if (isAll) draft.ask(TEXTS.noEndpointsRead);
+  else if (groups.size === 0 && hidden === 0) {
+    draft.ask(count > 0 ? `${TEXTS.noEndpoints} ${TEXTS.unread(count)}` : TEXTS.noEndpoints);
+  } else {
+    if (groups.size === 0) draft.ask(TEXTS.onlyHiddenEndpoints);
+    if (count > 0) draft.notes.push(TEXTS.mayMissEndpoints(count));
   }
   const rows = draft.cap([...groups.values()]).map((group) => {
     const { method, path, confidence } = group[0] as Endpoint;

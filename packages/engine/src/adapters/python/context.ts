@@ -14,6 +14,7 @@ import {
 import { type DocText, parseDocstring } from "./doc-format";
 import type { Docstring } from "./docstring";
 import { cutAfter, type Scan } from "./scan";
+import { readSphinx } from "./sphinx";
 
 export type Fields = Pick<
   SymbolNode,
@@ -122,7 +123,7 @@ export class Context {
   }
 
   comment({ lines, node }: Docstring, parse = parseDocstring): { text: DocText; doc: DocComment } {
-    const text = parse(lines);
+    const text = readSphinx(lines, parse);
     const { summary, description, params, returns, throws, examples, deprecated } = text;
     return {
       text,

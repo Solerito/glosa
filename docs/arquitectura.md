@@ -1,6 +1,6 @@
 # Arquitectura
 
-Describe lo que hay hoy (hasta la tarea 3.4). Lo planeado está en `PLAN.md`. Desplegado en <https://glosa-liard.vercel.app>; ver `docs/despliegue.md`.
+Describe lo que hay hoy (hasta la tarea 3.5). Lo planeado está en `PLAN.md`. Desplegado en <https://glosa-liard.vercel.app>; ver `docs/despliegue.md`.
 
 ## Monorepo
 - Gestor: pnpm 12.30.1. `pnpm-workspace.yaml` declara `packages/*` y `apps/*`; hoy existen `packages/engine` y `apps/web`.
@@ -34,7 +34,7 @@ Carpetas y archivos:
 - `src/analysis`: `coverage.ts` (ver «Cobertura»), `facts/` (ver «Hechos del proyecto») y `schemas/` (ver «Esquemas de base de datos»).
 - `src/security`: tapa claves en textos (ver «Secretos»).
 - `src/analyze.ts`: une las piezas (ver «`analyzeProject`»).
-- `src/generators`: `reference/` (ver «Referencia»), `export/` (ver «Markdown»), `readme/` (ver «Generador de README»), `diagrams/` (ver «Grafos» y «Colocación y formatos»), `markdown.ts` (escape y tablas, común a `export/` y `readme/`) y `texts.ts`, textos en español de los documentos. Los del README están en `readme/texts.ts`.
+- `src/generators`: `reference/` (ver «Referencia»), `export/` (ver «Markdown»), `readme/` (ver «Generador de README»), `diagrams/` (ver «Grafos» y «Colocación y formatos»), `markdown.ts` (escape y tablas, común a `export/` y `readme/`), `unread.ts` (ver «Código sin leer») y `texts.ts`, textos en español de los documentos. Los del README están en `readme/texts.ts`.
 - `src/parsing`: `code-parser.ts`, `highlighter.ts`, `runtime.ts`, `grammar-loader.ts` y `grammar-host.ts`.
 - `src`: código del motor. Su `tsconfig.json` hereda la base y añade `skipLibCheck`.
 - `test`: pruebas con Vitest. Su `tsconfig.json` añade `types: ["node"]` y `skipLibCheck`.
@@ -154,6 +154,16 @@ El escape está en `generators/markdown.ts`: escapa el texto del código y solo 
 - Un parámetro de resto sale con su nombre y «(resto)», sin `...` ni `*`: la página no usa la sintaxis de un lenguaje.
 - La herencia de un comentario se dice como está escrita: `<inheritdoc/>` si el comentario es XML y `@inheritDoc` en los demás.
 
+## Código sin leer
+`unreadSources(model)` (`generators/unread.ts`) cuenta los archivos de código fallidos y dice si no se ha leído ninguno. Con fallos, no encontrar algo no significa que no esté.
+
+| Dónde | Qué dice |
+|---|---|
+| Exportación, índice y cobertura | Sin nada leído, lo dice en vez de la lista o las cifras. Con parte, cuántos faltan. |
+| README, `endpoints` | Pide el dato si no se ha leído nada. Con parte, avisa de cuántos faltan. |
+
+La web lo decide por su cuenta (`unreadCode` y `unreadText`, en `project/summary.ts`). Si ha fallado código que no es de pruebas, leer las pruebas no cuenta. El aviso nombra los lenguajes cuya gramática no cargó y sale en Resumen, Referencia, Cobertura y los diagramas vacíos (salvo el de entidades).
+
 ## Generador de README
 Está en `generators/readme`. No importa `fflate`. Los requisitos y los límites conocidos están en `docs/specs/fase-2/2.2-generador-de-readme.md`. La web lo enseña, y lo compara y une con el README existente (ver «Editor de README»).
 
@@ -188,6 +198,7 @@ Está en `generators/readme`. No importa `fflate`. Los requisitos y los límites
 ### Pendientes y conflictos
 - Lo que falta sale como `> **Pendiente:** …` y también en `pending`.
 - Un conflicto de nombre, descripción o licencia enseña todos los valores, cada uno con su archivo, y pide elegir. En las listas, cada valor lleva su archivo.
+- Sin scripts y sin ningún manifiesto del que se sepan leer, `usage` lo dice así, y no que ha mirado en un archivo que no existe (`commands.ts`).
 - `endpoints` deja fuera los de carpetas de datos de prueba y los de carpetas de ejemplo u ocultas de la raíz (`model/conventions.ts`).
 
 ### Unir con un README existente
@@ -362,7 +373,7 @@ La CSP del worker no permite `eval`, y `zod` lo prueba para compilar sus esquema
   - `ProjectIndex.has` dice si un archivo está en el proyecto, e `isAnalyzed`, si además se analiza. Con eso se prefiere la fuente a lo compilado.
 
 ## Adaptadores
-Sacan de un árbol lo que declara y usa un archivo, y dicen a qué apunta cada import. Los requisitos están en `docs/specs/fase-1/1.3-adaptador-typescript-simbolos.md`, `docs/specs/fase-1/1.4-enlazador-y-relaciones.md`, `docs/specs/fase-3/3.1-python-simbolos.md`, `docs/specs/fase-3/3.2-python-relaciones-y-endpoints.md`, `docs/specs/fase-3/3.3-csharp-simbolos.md` y `docs/specs/fase-3/3.4-csharp-relaciones-y-endpoints.md`.
+Sacan de un árbol lo que declara y usa un archivo, y dicen a qué apunta cada import. Los requisitos están en `docs/specs/fase-1/1.3-adaptador-typescript-simbolos.md`, `docs/specs/fase-1/1.4-enlazador-y-relaciones.md`, `docs/specs/fase-3/3.1-python-simbolos.md`, `docs/specs/fase-3/3.2-python-relaciones-y-endpoints.md`, `docs/specs/fase-3/3.3-csharp-simbolos.md` y `docs/specs/fase-3/3.4-csharp-relaciones-y-endpoints.md`. Las marcas de Sphinx, en `docs/specs/fase-3/3.5-lenguajes-en-la-web.md`.
 
 ### Registro
 - `registry.ts` define `SymbolAdapter`: `LanguageAdapter` sin `renderDoc` (planeado en la 4.4). Tiene `id`, `label`, `extensions`, `grammarFor`, `extract` y `resolveImport`. Admite además dos campos opcionales (`adapters/types.ts`): `prepare` (`PreparesSource`), que cambia el texto antes de analizarlo sin mover posiciones, y `extendedSecrets` (`ExtendedSecrets`), y `unitOf` (`HasUnits`).
@@ -403,6 +414,7 @@ Sacan de un árbol lo que declara y usa un archivo, y dicen a qué apunta cada i
 | `context.ts` | Lo que se junta de un archivo y cómo se aplica un docstring a un símbolo. |
 | `docstring.ts` | Qué cadena es un docstring y su texto, sin comillas ni sangría. |
 | `doc-format.ts` | Los estilos de docstring. |
+| `sphinx.ts` | Las marcas de Sphinx de un docstring. |
 | `exports.ts` | Qué se exporta. |
 | `hash-text.ts` | Calcula `hashText`. |
 
@@ -485,6 +497,9 @@ Solo cuenta lo que se ve que viene del marco. Lo de un objeto importado del proy
 - El tipo del docstring solo se usa si el código no lo lleva. Si el código dice otro, se conserva en el texto.
 - Del docstring de un módulo no se separan secciones: solo resumen y descripción.
 - Cambiar un docstring no cambia `hashText`.
+- Las marcas de Sphinx no se ven en crudo. `` :class:`~a.B` `` sale como `B` en formato de código y `` :ref:`texto <destino>` ``, como «texto». En nombres y tipos se quita la marca sin formato.
+- No se tocan los ejemplos (vallas, `>>>`, bloques tras `::`, secciones `Examples` y directivas de código), un rol desconocido ni una marca vacía o sin cerrar.
+- Un proyecto guardado antes conserva las marcas hasta volver a analizarlo.
 
 #### Espacio de nombres
 Son las carpetas seguidas hacia arriba que tienen `__init__.py`, unidas con puntos (`app.api`). Sin ninguna, `null`. `analyzeProject` lo permite al pasar `has` con las rutas del inventario. No se miran más de 100 niveles. Un `__init__.py` se llama como su carpeta.
@@ -612,7 +627,7 @@ Una constante del proyecto en una ruta se sustituye por su valor. Si no se conoc
 No se analizan `*.g.cs`, `*.designer.cs` ni `*.generated.cs` (`GENERATED_NAMES`, sin distinguir mayúsculas), ni lo de `obj/` (`OUTPUT_FOLDERS`). Las listas están en `input/rules.ts`.
 
 #### Límites
-Con 1 MB, un atributo con medio millón de argumentos o `$"{` repetido tumban la gramática. Hay archivos hechos a propósito que la tumban ya con 128 KB. Ese archivo falla y el resto se analiza (comprobado en el motor, no en el worker de la web). Los 2 s por archivo cubren la gramática, no la extracción. Más límites, al final de la especificación de la 3.4.
+Con 1 MB, un atributo con medio millón de argumentos o `$"{` repetido tumban la gramática. Hay archivos hechos a propósito que la tumban ya con 128 KB. Ese archivo falla y el resto se analiza (comprobado en el motor y, con un E2E, en la web). Con seis a la vez se llega al tope de reinicios y el análisis no termina (ver «Reinicios»). Los 2 s por archivo cubren la gramática, no la extracción. Más límites, al final de la especificación de la 3.4.
 
 ### Archivos de `adapters/typescript`
 | Archivo | Qué hace |
@@ -1000,7 +1015,7 @@ Ocurre en `packages/engine/src/parsing`. Usa `web-tree-sitter` y no ejecuta el c
 - `crashed` con `cause`: este archivo ha roto el runtime. Quien llama debe terminar el worker, crear otro y seguir con el resto sin reintentar ese archivo.
 
 Rechaza con:
-- `GrammarLoadError` (con `grammarId`): no carga la gramática, porque falla el host o tree-sitter rechaza los bytes. Si falló el host se puede reintentar; si fueron los bytes, el fallo queda guardado. Quien llama marca ese lenguaje como no analizable.
+- `GrammarLoadError` (con `grammarId`): no carga la gramática, porque falla el host o tree-sitter rechaza los bytes. Se puede reintentar si falló el host o si lo que llegó no empieza como un `.wasm` (por ejemplo, la página de acceso de una red): no se guarda. Si es un `.wasm` y tree-sitter lo rechaza, el fallo queda guardado. Quien llama marca ese lenguaje como no analizable.
 - `RuntimeLoadError`: no arranca el analizador, sea cual sea la gramática. Se puede reintentar, salvo que otro código haya llamado antes a `Parser.init`. No hay que pasar al archivo siguiente: fallará igual.
 - `RuntimeCrashedError`: el runtime ya había muerto antes de este archivo, que no se ha analizado. Hay que crear otro worker y reintentar el archivo.
 
@@ -1010,7 +1025,7 @@ Rechaza con:
 - Cada token es `{ start, end, name }`: posiciones de la cadena y captura de `highlights.scm` sin la arroba. Van ordenados y sin solaparse. A igual rango gana el patrón posterior. El tono lo decide la web.
 - `isPartial`: se llegó a `maxTokens` o se descartaron coincidencias.
 - Rechaza como `parse`, y con `HighlightQueryError` si no hay consulta o no compila. El parser sigue sirviendo.
-- Cada consulta se compila una vez por resaltador.
+- Cada consulta se compila una vez por resaltador. Si lo que llega como consulta empieza por `<`, es una página: no se guarda y se vuelve a pedir.
 - Topes: 256 coincidencias a medias (`MATCH_LIMIT`) y 2.000 niveles de árbol (`MAX_START_DEPTH`); lo más hondo queda sin tonos.
 - Tiempo: `timeLimitMs` cuenta análisis y consulta, no la carga. Se mira en los avisos de tree-sitter y al acabar la consulta. La garantía final es el vigilante de fuera.
 
@@ -1051,7 +1066,7 @@ Lee todo antes de escribir, para no dejar una copia a medias. Falla con un mensa
 
 `fixtures/broken/` tiene código roto: llave sin cerrar, archivo cortado, conflicto de Git, vacío, codificación mala y Flow. En Python: cortado, conflicto de Git, vacío, codificación mala, sangría mezclada, Python 2 y un docstring y un paréntesis sin cerrar. En C#: llave y cadena sin cerrar, archivo cortado, conflicto de Git, vacío y codificación mala.
 
-`sample` es el ejemplo de la web: una aplicación inventada de TypeScript. `scripts/pack-sample.mjs [destino]` la empaqueta como `taller.zip`, por defecto en `apps/web/public/sample` (fuera de git). Salen siempre los mismos bytes. No entran `node_modules` ni los `.env*`, salvo `.env.example`. `dev` y `build` de la web lo ejecutan. El `.gitignore` del ejemplo descarta `scratch/`, que está en git a propósito: un cambio nuevo ahí necesita `git add -f`.
+`sample` es el ejemplo de la web: un taller inventado. Tiene una aplicación de TypeScript y dos servicios: `services/estimates` (Python con FastAPI) y `services/notices` (C# con Minimal API). El zip lleva 35 archivos (34 analizados y 1 ignorado) y pesa 18,7 kB: 156 símbolos, 16 endpoints y 5 entidades. `scripts/pack-sample.mjs [destino]` la empaqueta como `taller.zip`, por defecto en `apps/web/public/sample` (fuera de git). Salen siempre los mismos bytes. No entran `node_modules`, `__pycache__`, `.venv`, `bin`, `obj` ni los `.env*`, salvo `.env.example`. `dev` y `build` de la web lo ejecutan. El `.gitignore` del ejemplo descarta `scratch/`, que está en git a propósito: un cambio nuevo ahí necesita `git add -f`.
 
 Las pruebas cargan los `.wasm` desde `node_modules` con un host propio en `packages/engine/test/node-host.ts`.
 
@@ -1169,6 +1184,7 @@ Los requisitos están en `docs/specs/fase-1/1.8-subir-revisar-y-analizar.md`.
 - Cada pantalla que se carga tarde importa su archivo, y este no se vuelve a juntar en `es`. Si no, sus textos cuentan en el JavaScript inicial de `/`.
 - Next copia en el trozo de `error` y de `global-error` todo el archivo que importen, y esos trozos viajan con la portada. Por eso sus textos van en `es-shell.ts` y usan `BrandBar` (`components/brand-bar.tsx`) y no `Header`, que arrastraba el panel y el índice (unos 5 kB comprimidos).
 - Una pantalla nueva lleva archivo nuevo y su marca en `e2e/bundle.spec.ts`.
+- Los lenguajes admitidos se escriben una vez, en `languageNames` (`es.ts`); `supported()` los enumera en los textos. `test/languages.test.ts` falla si se registra un lenguaje y los textos no lo nombran.
 
 ### Estado del proyecto
 `project/store.ts` vive fuera de React, porque dura más que una página. `use-project.ts` lo conecta.
@@ -1203,7 +1219,7 @@ Los requisitos están en `docs/specs/fase-1/1.10-referencia-y-ficha.md`.
 | `components/reference/symbol.tsx` | Ficha: firma, comentario, parámetros, retorno, errores, miembros, herencia, código y llamadas (seguras y posibles). |
 | `components/reference/parts.tsx` | Enlaces, «Ver más» (de 100 en 100), margen y enlace a GitHub. |
 | `project/notes.ts` | Notas al margen del código: a qué llama y qué lanza. Hasta 24. |
-| `project/comment.ts` | Parte un comentario en párrafos, listas y código. El HTML queda como texto. `{@link X}` enlaza si `X` es un único símbolo. |
+| `project/comment.ts` | Parte un comentario en párrafos, listas y código, entre acentos simples o dobles. El HTML queda como texto. `{@link X}` enlaza si `X` es un único símbolo. |
 
 - Con sobrecargas, complejidad, modificadores y errores vistos salen de todas las firmas. Las separadas por más de 8 líneas van en bloques de código distintos.
 - Los enlaces a GitHub van a la rama o a `HEAD`, en otra pestaña y sin `Referer`.
@@ -1436,7 +1452,7 @@ Los requisitos de esta sección y las dos siguientes están en `docs/specs/fase-
 - Se abre con el botón de la cabecera, `Ctrl+K`, `⌘K` o `/` (este, fuera de los campos). `components/search.tsx` descarga el diálogo (`search-dialog.tsx`) al abrirlo.
 - `search/index.ts` es un índice invertido propio de símbolos, módulos y endpoints, por nombre, ruta y resumen. Solo en memoria. Sustituye a `minisearch`, que está en `PLAN.md` 3.1: con 20.000 símbolos, buscar dos palabras tardaba 150 ms. Se prepara en la primera apertura, por tandas de 250.
 - Busca por principio de palabra y por trozos de `camelCase`, sin mayúsculas ni tildes, con una errata desde 5 letras.
-- Primero el nombre exacto, luego lo exportado y luego la puntuación: pesa más el nombre que la ruta y la ruta que el resumen. A igualdad, el orden del proyecto. Enseña 20 y «Ver más».
+- Primero el nombre exacto (antes el que se llama así entero que el que solo acaba así: la clase `Signer` antes que el campo `Serializer.signer`), luego lo exportado y luego la puntuación: pesa más el nombre que la ruta y la ruta que el resumen. A igualdad, el orden del proyecto. Enseña 20 y «Ver más».
 - Solo usa los primeros 100 caracteres y 8 términos.
 
 ## Vista de cobertura
@@ -1572,6 +1588,11 @@ El motor no debe importar React, Next ni módulos de Node, ni usar red ni DOM. H
    - directivas `/// <reference ...>`, porque cargan tipos de Node o del DOM y anulan la primera barrera.
 
    No usa la API del compilador de TypeScript. `architecture-limits.test.ts` cubre entradas límite y tiempos.
+
+### Lenguajes y marcos
+`test/architecture-names.test.ts` (con `architecture-names.ts`) mira el código, no los comentarios. Los lenguajes salen del registro.
+- Los generadores no tienen condiciones por lenguaje. Solo se dejan pasar tres cosas para enseñar: en un `texts.ts`, la pareja identificador y nombre y «Node.js»; en `markdown.ts`, la lista `INFO` de etiquetas de bloque.
+- `linking/` no nombra ningún lenguaje, extensión ni marco web.
 
 ### Capas del motor
 `test/architecture-layers.test.ts` usa `findLayerViolations` (en `test/architecture.ts`) para comprobar quién importa a quién (R13). Cada carpeta puede importar lo suyo y además esto:

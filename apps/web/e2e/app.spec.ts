@@ -301,7 +301,9 @@ test("goes on when one grammar is not there and says it", async ({ page }) => {
   await analyze(page);
 
   await expect(
-    page.getByText("No se ha podido cargar el analizador de su lenguaje."),
+    page.getByText(
+      "No se ha podido cargar el analizador de JavaScript. Comprueba la conexión y analiza otra vez.",
+    ),
   ).toBeVisible();
 });
 
@@ -594,6 +596,10 @@ test("can be driven with the keyboard", async ({ page }) => {
 
   const folder = page.getByRole("button", { name: "Carpeta src", exact: true });
   await folder.focus();
+  // Empieza plegada: en el ejemplo, `src` es la cuarta carpeta y solo se abren las tres primeras.
+  await expect(folder).toHaveAttribute("aria-expanded", "false");
+  await folder.press("Enter");
+  await expect(folder).toHaveAttribute("aria-expanded", "true");
   await folder.press("Enter");
   await expect(folder).toHaveAttribute("aria-expanded", "false");
   const box = page.getByRole("checkbox", { name: "Leer src", exact: true });

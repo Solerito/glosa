@@ -9,9 +9,11 @@ import {
   type SortKey,
   sortModules,
 } from "../../project/coverage";
+import { unreadText } from "../../project/summary";
 import { coverageTexts, summaryTexts } from "../../texts/es-project";
 import { referenceTexts } from "../../texts/es-reference";
 import { Button } from "../button";
+import { Notice } from "../notice";
 import { Go, linkClass, MoreList } from "../reference/parts";
 import { formatNumber } from "./format";
 import { ScreenTitle } from "./screen-title";
@@ -87,6 +89,7 @@ export function Coverage({ project }: { project: StoredProject }) {
   const rows = useMemo(() => coverageRows(model), [model]);
   const { documented, total } = model.coverage;
   const percent = percentOf(documented, total);
+  const unread = unreadText(model);
 
   return (
     <div className="space-y-8">
@@ -96,7 +99,9 @@ export function Coverage({ project }: { project: StoredProject }) {
           {model.name}
         </p>
       </header>
-      {percent === null ? (
+      {unread ? (
+        <Notice kind="error">{unread}</Notice>
+      ) : percent === null ? (
         <p>{summaryTexts.nothingPublic}</p>
       ) : (
         <>
