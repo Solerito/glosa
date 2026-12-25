@@ -50,10 +50,11 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
 - **3.5** Lenguajes en la web (W, con una entrega previa de M). Depende de: 3.2 y 3.4. Estado: `hecha`
 - **3.6** Ampliar el tapado de claves, en todos los lenguajes (M). Añadida el 2026-12-25 a petición de Unai. Depende de: 3.5. Estado: `hecha`
 - **3.7** Rutas de FastAPI que faltan: `add_api_route` y `websocket` (M, y W para la prueba E2E). Añadida el 2026-12-25, al revisar Unai la 3.2. Especificación en `docs/specs/fase-3/3.7-rutas-de-fastapi-que-faltan.md`, aprobada por Unai el 2026-12-25; no se empieza hasta cerrar la 3.6. Depende de: 3.6. Estado: `pendiente`
+- **3.8** Claves que siguen a la vista: los límites que dejó la 3.6 (M). Añadida el 2026-12-25 a petición de Unai. Especificación en `docs/specs/fase-3/3.8-claves-que-siguen-a-la-vista.md`, en borrador. Depende de: 3.7. Estado: `pendiente`
 
 ## Fase 4: explicaciones y comentarios
 
-**Bloqueada por Unai (2026-12-25).** No se empieza, ni se hace ninguna prueba con IA, hasta que estén hechas la 3.6 y una revisión de todo lo que podría salir del navegador, y Unai dé el visto bueno.
+**Bloqueada por Unai (2026-12-25).** No se empieza, ni se hace ninguna prueba con IA, hasta que estén hechas la 3.6, la 3.8 y una revisión de todo lo que podría salir del navegador, y Unai dé el visto bueno.
 
 - **4.1** Contexto, prompt y validación (M). Depende de: 1.6. Estado: `pendiente`
 - **4.2** Servidor de IA (W). Depende de: 4.1. Estado: `pendiente`
@@ -72,7 +73,7 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
 
 ## Para Unai
 Solo lo puede hacer él.
-- Decidir, antes de la fase 4, si tras un nombre como `password` se tapan también los valores de solo letras que contienen `secret`, `password` o `token` (`"supersecret"`, `"dev-secret"`). Hoy se quedan a la vista y sin aviso, por la R22 de la 1.5.
+- Revisar y aprobar la especificación de la 3.8, con tres preguntas. Decide, entre otras cosas, si se tapan `"supersecret"` y `"dev-secret"`, que hoy se quedan a la vista y sin aviso.
 - Descargar un SVG y un PNG a mano, también en un iPhone.
 - Pegar en GitHub los cinco diagramas del ejemplo en Mermaid, para ver que los pinta.
 - Probar los diagramas en un móvil de verdad y con VoiceOver.
