@@ -19,14 +19,21 @@ export const rowLink = `inline-flex min-h-11 items-center ${linkClass}`;
 export function Go({
   to,
   className = rowLink,
+  onFollow,
   children,
 }: {
   to: Target;
   className?: string;
+  /** Lo que se hace con un clic normal, en lugar de navegar. */
+  onFollow?: () => void;
   children: ReactNode;
 }) {
   return (
-    <a href={routeHref(to)} onClick={followViewLink} className={className}>
+    <a
+      href={routeHref(to)}
+      onClick={onFollow ? (event) => followViewLink(event, onFollow) : followViewLink}
+      className={className}
+    >
       {children}
     </a>
   );

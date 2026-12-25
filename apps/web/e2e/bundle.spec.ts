@@ -9,7 +9,7 @@ const chunks = fileURLToPath(new URL("../.next/static/chunks/", import.meta.url)
 
 /**
  * Un texto de `fflate`, otro que solo escribe el generador de Markdown, los de las dos librerías de
- * la vista previa (R22 de la 2.3) y el de la comparación (2.4).
+ * la vista previa (R22 de la 2.3) el de la comparación (2.4) y el de dagre (2.8).
  *
  * Los `texts of …` son una frase de cada `src/texts/es-<pantalla>.ts`: si llega a la portada, algo de
  * lo que ella carga importa ese archivo o se ha vuelto a juntar en `es`. Cada archivo nuevo, aquí.
@@ -20,11 +20,13 @@ const NOT_ON_HOME = {
   "markdown-it": "preset, can't be empty",
   dompurify: "SAFE_FOR_TEMPLATES",
   diff: "oneChangePerToken",
+  dagre: "Cannot set parent in a non-compound graph",
   "texts of a project": "Uniendo los archivos",
   "texts of the reference": "Preparando la referencia",
   "texts of the README": "Unir con el tuyo",
   "texts of export": "Lo que lleva el zip",
   "texts of privacy": "Lo que guarda el servidor de Glosa",
+  "texts of diagrams": "Colocando el diagrama",
 };
 
 /** El tope, aparte para poder darle una medida que no lo cumpla. */

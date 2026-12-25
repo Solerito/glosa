@@ -3,6 +3,8 @@
  * React; el worker, el reloj y los temporizadores se inyectan.
  */
 import type {
+  DiagramGraph,
+  DiagramLayout,
   EngineErrorCode,
   EngineEvent,
   EngineRequest,
@@ -43,6 +45,8 @@ export interface Limits {
   stepTimeMs: number;
   /** Los tonos de un archivo, con la carga de su gramática. */
   highlightTimeMs: number;
+  /** Colocar un diagrama. */
+  layoutTimeMs: number;
   maxRestarts: number;
   /** Muertes que no se achacan a un archivo antes de saltarlo. */
   maxRetries: number;
@@ -56,6 +60,7 @@ export const DEFAULT_LIMITS: Limits = {
   loadTimeMs: 30_000,
   stepTimeMs: 60_000,
   highlightTimeMs: 5000,
+  layoutTimeMs: 5000,
   maxRestarts: 5,
   maxRetries: 2,
 };
@@ -99,6 +104,11 @@ export type HighlightOutcome =
   | { status: "failed" }
   /** Ahora no se puede: se puede volver a pedir. */
   | { status: "skipped" };
+
+export type LayoutOutcome =
+  | { status: "done"; layout: DiagramLayout }
+  | { status: "failed"; code: "layout-timeout" | "internal" }
+  | Cancelled;
 
 type ProgressEvent = Extract<EngineEvent, { type: "progress" }>;
 
@@ -147,6 +157,14 @@ export interface Supervisor {
   ): Promise<ExportOutcome>;
   /** Si el worker ya lo está haciendo, se termina y se crea otro. */
   cancelExport(): void;
+  /**
+   * En su propio worker: un diagrama lento no corta un análisis, una exportación ni los tonos.
+   * Pedir otro cancela el anterior.
+   */
+  layout(graph: DiagramGraph): Promise<LayoutOutcome>;
+  cancelLayout(): void;
+  /** Deja su worker arrancado, para que sin red también se pueda colocar. */
+  prepareLayout(): void;
 }
 
 interface Job {
@@ -558,6 +576,126 @@ export function createSupervisor(options: {
     }
   }
 
+  interface Laying {
+    graph: DiagramGraph;
+    id: string;
+    timer: unknown;
+    resolve: (outcome: LayoutOutcome) => void;
+  }
+  /** `stale`: un diagrama que ya no se espera y que el worker sigue colocando. */
+  let drawer: { worker: WorkerLike; ready: boolean; stale?: Laying } | undefined;
+  let laying: Laying | undefined;
+  let layouts = 0;
+
+  function endLayout(outcome: LayoutOutcome) {
+    const current = laying;
+    if (!current) return;
+    laying = undefined;
+    clock.clearTimeout(current.timer);
+    current.resolve(outcome);
+  }
+
+  function dropDrawer() {
+    if (!drawer) return;
+    const { worker, stale } = drawer;
+    clock.clearTimeout(stale?.timer);
+    drawer = undefined;
+    worker.onmessage = null;
+    worker.onerror = null;
+    worker.onmessageerror = null;
+    worker.terminate();
+  }
+
+  function failLayout(code: "layout-timeout" | "internal") {
+    dropDrawer();
+    endLayout({ status: "failed", code });
+  }
+
+  function watchLayout(current: Laying, ms: number, code: "layout-timeout" | "internal") {
+    clock.clearTimeout(current.timer);
+    current.timer = clock.setTimeout(() => {
+      // Si es el que ya no se esperaba, lo pendiente se vuelve a pedir en el worker nuevo.
+      if (drawer?.stale === current) dropDrawer();
+      else if (laying === current) failLayout(code);
+      else return;
+      // Colocando no atiende: otro, ya.
+      if (code === "layout-timeout") spawnDrawer();
+    }, ms);
+  }
+
+  /** Con el worker listo, lo que se espera ya lo tiene: se manda al pedirlo o al estar listo. */
+  function sendLayout() {
+    const current = laying;
+    if (!current || !drawer?.ready) return;
+    // Detrás de uno que ya no se espera, sus 5 s empiezan cuando aquel acabe.
+    if (!drawer.stale) watchLayout(current, limits.layoutTimeMs, "layout-timeout");
+    try {
+      drawer.worker.postMessage({ type: "layout", jobId: current.id, graph: current.graph });
+    } catch {
+      failLayout("internal");
+    }
+  }
+
+  function spawnDrawer() {
+    let worker: WorkerLike;
+    try {
+      worker = createWorker();
+    } catch {
+      return;
+    }
+    const created: NonNullable<typeof drawer> = { worker, ready: false };
+    worker.onmessage = ({ data }) => {
+      if (drawer !== created) return;
+      if (data.type === "ready") {
+        if (created.ready) return;
+        created.ready = true;
+        sendLayout();
+      } else if (data.type === "result" || data.type === "failure") {
+        // Contestan en orden: con cualquier respuesta, el que ya no se esperaba ha terminado.
+        clock.clearTimeout(created.stale?.timer);
+        created.stale = undefined;
+        if (!laying) return;
+        if (data.jobId !== laying.id) {
+          watchLayout(laying, limits.layoutTimeMs, "layout-timeout");
+        } else if (data.type === "failure") {
+          failLayout("internal");
+        } else if (data.payload.kind === "layout") {
+          endLayout({ status: "done", layout: data.payload.layout });
+        }
+      }
+    };
+    const dead = () => {
+      if (drawer === created) failLayout("internal");
+    };
+    worker.onerror = (event) => {
+      event.preventDefault?.();
+      dead();
+    };
+    worker.onmessageerror = dead;
+    drawer = created;
+  }
+
+  /**
+   * Colocar es síncrono y solo se corta terminando el worker, y sin red el siguiente puede no
+   * arrancar. Por eso se le deja acabar con el plazo que ya tenía.
+   */
+  function cancelLayout() {
+    const current = laying;
+    if (!current) return;
+    const busy = drawer?.ready ? drawer : undefined;
+    if (busy && !busy.stale) busy.stale = current;
+    else {
+      clock.clearTimeout(current.timer);
+      // Con dos que nadie quiere por delante, ya no va a acabar pronto.
+      if (busy) {
+        dropDrawer();
+        spawnDrawer();
+      }
+    }
+    laying = undefined;
+    current.resolve({ status: "cancelled" });
+  }
+
   function cancel() {
     if (!job) return;
     drop();
@@ -601,6 +739,23 @@ export function createSupervisor(options: {
     restore: (stored) => run(null, null, stored),
     cancel,
     progress: () => job?.progress ?? last,
+    layout(graph) {
+      cancelLayout();
+      return new Promise((resolve) => {
+        layouts += 1;
+        const id = `layout:${layouts}`;
+        const current: Laying = { graph, id, timer: undefined, resolve };
+        laying = current;
+        watchLayout(current, limits.bootTimeMs, "internal");
+        if (!drawer) spawnDrawer();
+        if (!drawer) failLayout("internal");
+        else sendLayout();
+      });
+    },
+    cancelLayout,
+    prepareLayout() {
+      if (!drawer) spawnDrawer();
+    },
     exportDocs(model, options, onProgress) {
       if (job) return Promise.resolve({ status: "cancelled" });
       stopPacking();

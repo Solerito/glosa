@@ -76,8 +76,26 @@ describe("worker handler", () => {
 
   it("ignores messages of later tasks", async () => {
     const { events, handle } = setup(unused);
-    await handle({ type: "layout", jobId: "1:3", graph: {} as never });
+    await handle({ type: "patch", jobId: "1:3", drafts: [] });
     expect(events).toEqual([]);
+  });
+
+  it("places a diagram, and says only that it failed when it cannot", async () => {
+    const { events, handle } = setup(unused);
+    const graph = {
+      kind: "dependencies" as const,
+      nodes: [],
+      groups: [],
+      edges: [],
+      omitted: { nodes: 0, edges: 0 },
+    };
+    await handle({ type: "layout", jobId: "layout:1", graph });
+    await handle({ type: "layout", jobId: "layout:2", graph: {} as never });
+
+    expect(events).toMatchObject([
+      { type: "result", jobId: "layout:1", payload: { kind: "layout" } },
+      { type: "failure", jobId: "layout:2", code: "internal", params: {} },
+    ]);
   });
 
   const analyze = (jobId: string, from: ProjectInput = input) => ({

@@ -17,6 +17,9 @@ function supervisor(restored: RestoreOutcome = { status: "done", project }): Sup
     cancel: () => {},
     exportDocs: () => new Promise(() => {}),
     cancelExport: () => {},
+    layout: () => new Promise(() => {}),
+    cancelLayout: () => {},
+    prepareLayout: () => {},
     progress: () => ({ avoided: [] }) as never,
     highlight: () => Promise.resolve({ status: "skipped" }),
   };

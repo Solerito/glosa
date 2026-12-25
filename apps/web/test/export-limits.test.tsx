@@ -151,6 +151,9 @@ async function opened() {
     analyze: () => Promise.resolve({ status: "done", project, restarts: 0 }),
     cancel: () => {},
     cancelExport: () => {},
+    layout: () => new Promise(() => {}),
+    cancelLayout: () => {},
+    prepareLayout: () => {},
     exportDocs: (_m: unknown, _o: unknown, progress: (c: unknown) => void) =>
       new Promise((finish) => calls.push({ finish, progress })),
   } as unknown as Supervisor;

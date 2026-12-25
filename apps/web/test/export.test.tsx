@@ -420,6 +420,7 @@ describe("store", () => {
       cancel: () => {},
       exportDocs,
       cancelExport,
+      prepareLayout: () => {},
     } as unknown as Supervisor;
     return { supervisor, exportDocs, cancelExport, finish: (value: unknown) => resolve(value) };
   };

@@ -572,3 +572,134 @@ describe("highlight", () => {
     await expect(waiting).resolves.toEqual({ status: "failed" });
   });
 });
+
+describe("layout", () => {
+  const graph = { kind: "dependencies" } as never;
+  const answer = (at: number, layout: unknown = { width: 1 }) =>
+    worker(at).emit({
+      type: "result",
+      jobId: worker(at).jobId,
+      payload: { kind: "layout", layout: layout as never },
+    });
+
+  it("uses a worker of its own and returns the positions", async () => {
+    const supervisor = setup();
+    const placed = supervisor.layout(graph);
+    expect(worker(0).requests).toEqual([]);
+    worker(0).ready();
+    expect(worker(0).requests).toMatchObject([{ type: "layout" }]);
+    answer(0);
+    await expect(placed).resolves.toEqual({ status: "done", layout: { width: 1 } });
+
+    void supervisor.layout(graph);
+    expect(workers.length).toBe(1);
+  });
+
+  it("R1: terminates a worker that does not answer in 5 s and leaves another one", async () => {
+    const supervisor = setup();
+    const placed = supervisor.layout(graph);
+    worker(0).ready();
+    await vi.advanceTimersByTimeAsync(4999);
+    expect(worker(0).terminated).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+
+    await expect(placed).resolves.toEqual({ status: "failed", code: "layout-timeout" });
+    expect(worker(0).terminated).toBe(true);
+    expect(worker(1).terminated).toBe(false);
+  });
+
+  it("R1: a new diagram cancels the one before, which its worker is left to finish", async () => {
+    const supervisor = setup();
+    const first = supervisor.layout(graph);
+    worker(0).ready();
+    const abandoned = worker(0).jobId;
+    await vi.advanceTimersByTimeAsync(4000);
+    const second = supervisor.layout(graph);
+    await expect(first).resolves.toEqual({ status: "cancelled" });
+    expect(worker(0).terminated).toBe(false);
+    expect(workers.length).toBe(1);
+
+    // Al acabar el que ya no se espera, el siguiente tiene sus 5 s enteros.
+    await vi.advanceTimersByTimeAsync(900);
+    const payload = { kind: "layout" as const, layout: {} as never };
+    worker(0).emit({ type: "result", jobId: abandoned, payload });
+    await vi.advanceTimersByTimeAsync(4999);
+    expect(worker(0).terminated).toBe(false);
+    answer(0);
+    await expect(second).resolves.toEqual({ status: "done", layout: { width: 1 } });
+  });
+
+  it("R1 R16: cancelling does not end a worker that may finish soon", async () => {
+    const supervisor = setup();
+    const placed = supervisor.layout(graph);
+    worker(0).ready();
+    supervisor.cancelLayout();
+    await expect(placed).resolves.toEqual({ status: "cancelled" });
+    expect(worker(0).terminated).toBe(false);
+
+    // Acabado, sigue sirviendo: sin red no habría que descargar otro.
+    answer(0);
+    await vi.advanceTimersByTimeAsync(60_000);
+    void supervisor.layout(graph);
+    expect(workers.length).toBe(1);
+    expect(worker(0).requests.length).toBe(2);
+  });
+
+  it("R1: what nobody waits for has 5 s; then another worker takes what is pending", async () => {
+    const supervisor = setup();
+    void supervisor.layout(graph);
+    worker(0).ready();
+    await vi.advanceTimersByTimeAsync(3000);
+    const second = supervisor.layout(graph);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(worker(0).terminated).toBe(true);
+    worker(1).ready();
+    expect(worker(1).requests).toMatchObject([{ type: "layout" }]);
+    await vi.advanceTimersByTimeAsync(4999);
+    answer(1);
+    await expect(second).resolves.toMatchObject({ status: "done" });
+  });
+
+  it("R1: with two abandoned in a row the worker is not waited for", async () => {
+    const supervisor = setup();
+    void supervisor.layout(graph);
+    worker(0).ready();
+    void supervisor.layout(graph);
+    void supervisor.layout(graph);
+    expect(worker(0).terminated).toBe(true);
+    worker(1).ready();
+    expect(worker(1).requests).toMatchObject([{ type: "layout", jobId: "layout:3" }]);
+    expect(workers.length).toBe(2);
+  });
+
+  it("R1: answers internal on a failure or a worker that dies or never starts", async () => {
+    const supervisor = setup();
+    const failed = supervisor.layout(graph);
+    worker(0).ready();
+    worker(0).emit({ type: "failure", jobId: worker(0).jobId, code: "internal", params: {} });
+    await expect(failed).resolves.toEqual({ status: "failed", code: "internal" });
+
+    const died = supervisor.layout(graph);
+    worker(1).die();
+    await expect(died).resolves.toEqual({ status: "failed", code: "internal" });
+
+    const silent = supervisor.layout(graph);
+    await vi.advanceTimersByTimeAsync(15_000);
+    await expect(silent).resolves.toEqual({ status: "failed", code: "internal" });
+  });
+
+  it("R1: a slow diagram does not touch an analysis, its tones or the project", async () => {
+    const supervisor = setup();
+    supervisor.prepareLayout();
+    const analyzed = supervisor.analyze(input, []);
+    worker(1).ready();
+    const placed = supervisor.layout(graph);
+    worker(0).ready();
+    supervisor.cancelLayout();
+
+    await expect(placed).resolves.toEqual({ status: "cancelled" });
+    expect(worker(1).terminated).toBe(false);
+    worker(1).finish();
+    await expect(analyzed).resolves.toMatchObject({ status: "done" });
+  });
+});

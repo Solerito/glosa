@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 import { useEffect, useLayoutEffect, useMemo } from "react";
+import { loadCanvas } from "../../features/diagrams/canvas/load";
+import { DiagramsScreen } from "../../features/diagrams/diagrams-screen";
 import { loadDiff } from "../../features/readme/diff/load";
 import { ReadmeScreen } from "../../features/readme/readme-screen";
 import { readySession } from "../../features/readme/session";
@@ -92,6 +94,7 @@ export function Project() {
     loadReference(project).catch(() => {});
     loadMarkdown().catch(() => {});
     loadDiff().catch(() => {});
+    loadCanvas().catch(() => {});
   }, [project]);
   // El borrador del README solo se puede escribir con el proyecto ya guardado. Se avisa desde aquí:
   // puede terminar de guardarse con otra vista delante.
@@ -159,7 +162,8 @@ export function Project() {
             savingProject={save === "saving"}
           />
         );
-      } else if (shown === "cobertura") screen = <Coverage project={state.project} />;
+      } else if (shown === "diagramas") screen = <DiagramsScreen project={state.project} />;
+      else if (shown === "cobertura") screen = <Coverage project={state.project} />;
       else if (shown === "exportar") {
         screen = <Export project={state.project} target={draftTarget} />;
       } else if (shown === "resumen") screen = <Summary project={state.project} />;
@@ -172,6 +176,9 @@ export function Project() {
       break;
   }
 
+  // El dibujo usa el ancho de la ventana; lo demás de esa pantalla sigue en la columna.
+  const wide = project !== null && shown === "diagramas";
+
   return (
     <>
       <Header
@@ -180,8 +187,11 @@ export function Project() {
         tools={project && <Search project={project} />}
         privacy
       />
-      <main id="contenido" className="mx-auto max-w-5xl px-4 pt-6 pb-16 min-[900px]:px-8">
-        {notice}
+      <main
+        id="contenido"
+        className={`px-4 pt-6 pb-16 min-[900px]:px-8 ${wide ? "" : "mx-auto max-w-5xl"}`}
+      >
+        <div className={wide ? "diagram-column" : undefined}>{notice}</div>
         {screen}
         <Place key={hash} line={null} />
       </main>

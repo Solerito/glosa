@@ -2,7 +2,7 @@
 
 El detalle de cada tarea (archivos, dependencias, criterios y verificación) está en la sección 10 de `PLAN.md`.
 
-**Siguiente: 2.8.** Primero su especificación, aprobada por Unai.
+**Siguiente: 2.9.** Primero su especificación, aprobada por Unai.
 
 Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `implementador-web`.
 
@@ -38,7 +38,7 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
 - **2.5** Grafos (M). Depende de: 1.6. Estado: `hecha`
 - **2.6** Entidad-relación (M). Depende de: 1.6. Estado: `hecha`
 - **2.7** Colocación y formatos (M). Depende de: 2.5 y 2.6. Estado: `hecha`
-- **2.8** Lienzo (W). Depende de: 2.7. Estado: `pendiente`
+- **2.8** Lienzo (W). Depende de: 2.7. Estado: `hecha`
 - **2.9** Pantalla de diagramas (W). Depende de: 2.8. Estado: `pendiente`
 
 ## Fase 3: Python y C#
@@ -74,7 +74,9 @@ Solo lo puede hacer él.
 - Revisar lo mismo en `docs/specs/fase-2/2.5-grafos.md`.
 - Revisar lo mismo en `docs/specs/fase-2/2.6-entidad-relacion.md`.
 - Revisar lo mismo en `docs/specs/fase-2/2.7-colocacion-y-formatos.md`.
+- Revisar lo mismo en `docs/specs/fase-2/2.8-lienzo.md`.
 - Pegar en GitHub los cinco diagramas del ejemplo en Mermaid, para ver que los pinta.
+- Probar los diagramas en un móvil de verdad y con VoiceOver.
 
 ## Registro de tareas cerradas
 
@@ -605,7 +607,30 @@ Solo lo puede hacer él.
 - Límites conocidos: los del final de la especificación. No cumple R6 en una forma rebuscada: una cadena de 150 cajas con 850 saltos largos tardó de 7 a 21 s según la medición, y con 250, de 1,4 a 4,6 s.
 - Sin comprobar: cómo pinta GitHub el Mermaid (no se sabe qué versión usa), el SVG en Brave y las letras de Linux y macOS.
 - Pendiente:
-  - 2.8: contestar `layout-timeout` desde el worker (R6 y R7).
-  - 2.8: recortar cada caja como el SVG.
-  - 2.8: vigilar que dagre no entre en el JavaScript inicial de `/`.
+  - Resuelto en la 2.8: contestar `layout-timeout` desde el worker (R6 y R7).
+  - Resuelto en la 2.8: recortar cada caja como el SVG.
+  - Resuelto en la 2.8: vigilar que dagre no entre en el JavaScript inicial de `/`.
   - 2.9: un diagrama puede medir 29.000 px de ancho; tenerlo en cuenta en el PNG.
+
+### 2.8 Lienzo (2026-12-25)
+- Rama: `tarea/2.8-lienzo`.
+- Especificación: `docs/specs/fase-2/2.8-lienzo.md`, pendiente de que Unai la revise. Autorizó programar sin aprobarla. Sus cambios, al final, también.
+- Hecho: lienzo y tabla del diagrama de dependencias en `#vista=diagramas` (`apps/web/src/features/diagrams`), colocación en un worker propio y capturas en `docs/capturas/2.8/`. Arreglado en `navigation/fragment.ts` el número de cada entrada del historial tras recargar. El motor no cambia. Detalle en `docs/arquitectura.md`.
+- Comprobado: `pnpm check`, `typecheck`, `test` (3515 pruebas en el motor y 599 en la web), `build` y `e2e` (881 pasan y 220 se saltan) en Windows, con Playwright a 2 workers. Portada: 162,3 kB de JavaScript (tope, 200). La CI, en el pull request.
+- Medidas: mover y ampliar con 150 cajas y 400 líneas, 25,8 ms el peor paso (tope, 50). Preparar el grafo de dependencias de 5.000 módulos, 50 ms en Node. JavaScript inicial de `/`, 162,3 kB. Contraste de lo atenuado, 6,48 como poco.
+- A mano, en Brave (sesión principal): con el ejemplo y con este repositorio (285 módulos: 140 cajas y 145 ocultas), destacar, ampliar, arrastrar, teclado, abrir una caja y volver. Sin errores en la consola. La rueda se comprobó con Chromium, porque la extensión no la simula.
+- Hallazgos corregidos, en una ronda:
+  - Medio (`probador`): tras recargar, «Atrás» perdía sitio, tamaño y caja, también en otras pantallas.
+  - Medio (`probador`): la caja con foco podía quedar bajo el borde de la ventana.
+  - Medio (`probador`): sin red no se podía volver a dibujar tras cancelar, aunque resultó cosa de la prueba, que apaga la caché.
+  - Medio (`guardian`): la tabla no decía la carpeta.
+  - Medio (`guardian`): el lienzo no aguantaba un cambio de grafo.
+  - Medio (sesión principal, en Brave): texto ilegible al 47 %, móvil medio vacío y ayuda que hablaba de teclas en el móvil.
+  - Leves: foco en el segundo «Atrás», leyenda filtrada por un texto del motor, botones donde tocaba enlaces y oyentes que frenaban el desplazamiento.
+- Tras la ronda no hubo otra pasada de `probador` ni de `guardian`. En las pruebas de `probador` y `guardian` solo cambió `button` por `link`, por pasar la tabla a enlaces.
+- Límites conocidos: hasta la 2.9 solo sale el diagrama de dependencias, y abrir o cerrar un grupo avisa de que no está disponible.
+- Sin comprobar: un móvil real, el pellizco en Safari, un lector de pantalla y el alto contraste de Windows reales, y un proyecto guardado con una versión anterior.
+- Pendiente:
+  - 2.9: abrir y cerrar grupos.
+  - 2.9: recordar un diagrama por petición y no uno por proyecto.
+  - 1.4 (motor): un `import` con comillas escapadas en la ruta no da línea.

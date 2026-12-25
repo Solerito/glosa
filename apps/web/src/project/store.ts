@@ -2,7 +2,7 @@
  * El proyecto abierto. Vive fuera de React porque dura más que una página: se abre en `/` y se ve en
  * `/proyecto`.
  */
-import type { Inventory, ProjectInput, StoredProject } from "@glosa/engine";
+import type { DiagramGraph, Inventory, ProjectInput, StoredProject } from "@glosa/engine";
 import { InputError, type InputErrorCode } from "../input/sources";
 import { setProjectId } from "../navigation/fragment";
 import type { ProjectStorage, SaveFailure } from "../storage/projects";
@@ -13,6 +13,7 @@ import {
   type HighlightJob,
   type HighlightOutcome,
   type JobError,
+  type LayoutOutcome,
   type Progress,
   type Supervisor,
 } from "../worker/supervisor";
@@ -251,6 +252,7 @@ export function createProjectStore(
         if (!grammars.has(key)) grammars.set(key, job);
       }
       for (const job of grammars.values()) void supervisor?.highlight(job);
+      supervisor?.prepareLayout();
     },
 
     /** Abre uno guardado. `true`: está abierto. */
@@ -392,6 +394,14 @@ export function createProjectStore(
       set({ status: "done", ...project, project: result, restarts, analyzed, id });
       if (id !== null) void persist(id, result);
       return true;
+    },
+
+    layout(graph: DiagramGraph): Promise<LayoutOutcome> {
+      supervisor ??= createSupervisor();
+      return supervisor.layout(graph);
+    },
+    cancelLayout() {
+      supervisor?.cancelLayout();
     },
 
     cancel() {
