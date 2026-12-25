@@ -138,8 +138,10 @@ function fillUsage(result: FileExtraction, usage: Usage, free: number): boolean 
     opens: keep(scoped.opens),
     types: keep(scoped.types.map(owned)),
     members: keep(has(scoped.members)),
+    captured: keep(has(scoped.captured)),
     extensions: keep(scoped.extensions.filter((symbol) => kept.has(symbol))),
     routes: {
+      framework: routes.framework,
       constants: keep(has(routes.constants)),
       controllers: keep(has(routes.controllers)),
       actions: keep(has(routes.actions)),

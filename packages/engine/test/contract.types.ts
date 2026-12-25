@@ -202,7 +202,8 @@ type OnlyPython =
   | "verbs";
 
 /** De la 3.4: solo los pone C#. */
-type OnlyCsharp = "args" | "arity" | "isAttribute" | "isChain" | "scoped" | "through";
+type OnlyCsharp =
+  "args" | "arity" | "isAttribute" | "isChain" | "receiverArity" | "scoped" | "through";
 
 export type NoGaps = [
   Expect<Gaps<StoredProject>>,

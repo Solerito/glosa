@@ -1,5 +1,6 @@
 // Las rutas de ASP.NET (R13 a R18 de la 3.4).
 import { describe, expect, it } from "vitest";
+import { analyze } from "./analyze-helpers";
 import { link } from "./linking-helpers";
 
 const run = async (files: Record<string, string>) => {
@@ -99,7 +100,7 @@ public class AController : ControllerBase {
 }`;
     expect(await lines(source)).toEqual([
       "GET /api/v1/{Unknown.Path} inferred AController.A",
-      "GET /api/v1/{nameof(B)} inferred AController.B",
+      "GET /api/v1/B exact AController.B",
       "GET /api/v1/x/v1 exact AController.C",
       "ANY /api/v1 inferred AController.D",
     ]);
@@ -225,5 +226,53 @@ g = app.MapGroup("b"); g.MapGet("/x", () => 1); g.MapGroup("c").MapGet("/z", () 
 
   it("app.Map reparte la aplicación en ramas: no es una ruta", async () => {
     expect(await lines(`${app}app.Map("/admin", branch => branch.UseAuth());`)).toEqual([]);
+  });
+});
+
+describe("lo que encontró la revisión", () => {
+  it("las rutas de un proyecto de pruebas no son del proyecto", async () => {
+    const found = await analyze({
+      "Api/A.cs": `var app = WebApplication.Create(); var g = app.MapGroup("/real"); Ext.Map(g);`,
+      "Api/E.cs": `static class Ext { public static void Map(RouteGroupBuilder g) { g.MapGet("/x", () => 1); } }`,
+      "Api.Tests/T.cs": `var app = WebApplication.Create(); app.MapGet("/fake", () => 1);
+Ext.Map(app.MapGroup("/test"));`,
+      "Api.IntegrationTests/U.cs": `var app = WebApplication.Create(); app.MapGet("/other", () => 1);`,
+    });
+    expect(found.model.endpoints.map(({ path }) => path)).toEqual(["/real/x"]);
+  });
+
+  it("una clase del dominio que se llama Route no anula el atributo", async () => {
+    const source = `${mvc}public class Route { } public class Area { }
+[Route("api/orders")] public class OrdersController : ControllerBase { [HttpGet("{id}")] public void Get() {} }`;
+    expect((await run({ "a.cs": source })).lines).toEqual([
+      "GET /api/orders/:id exact OrdersController.Get",
+    ]);
+  });
+});
+
+describe("prefijos que llegan solo por el nombre del método", () => {
+  it("no son seguros", async () => {
+    const source = `class S { public void Setup(RouteGroupBuilder g) { g.MapGet("/x", () => 1); } }
+var app = WebApplication.Create();
+Find().Setup(app.MapGroup("/a"));`;
+    expect((await run({ "a.cs": source })).lines).toEqual(["GET /a/x inferred -"]);
+  });
+});
+
+describe("métodos del marco que se sustituyen", () => {
+  it("los filtros de Controller no son acciones", async () => {
+    const source = `${mvc}[Route("[controller]/[action]")] public class AController : Controller {
+  public override void OnActionExecuting(ActionExecutingContext c) {}
+  public override Task OnActionExecutionAsync(ActionExecutingContext c, ActionExecutionDelegate n) => null;
+  public void Index() {} }`;
+    expect((await run({ "a.cs": source })).lines).toEqual(["ANY /A/Index exact AController.Index"]);
+  });
+});
+
+describe("nameof en una plantilla", () => {
+  it("su valor es el nombre: se conoce", async () => {
+    const source = `${mvc}[Route("r")] public class AController : ControllerBase {
+  [HttpGet(nameof(Get))] public void Get() {} }`;
+    expect((await run({ "a.cs": source })).lines).toEqual(["GET /r/Get exact AController.Get"]);
   });
 });

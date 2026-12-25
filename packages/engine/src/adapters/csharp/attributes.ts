@@ -1,7 +1,7 @@
 // Los atributos de una clase o de un método que dicen algo de sus rutas (R13 a R15).
 import type { Endpoint } from "../../model/project";
 import type { SyntaxNode } from "../shared/source";
-import type { RouteTemplate, ScopedAction } from "../types";
+import type { RouteTemplate, ScopedAction, ScopedFramework } from "../types";
 import { childrenOf, nameOf, textOf, typeRefOf, unwrap } from "./nodes";
 import { isText, templateOf } from "./strings";
 
@@ -63,25 +63,49 @@ const isFramework = ({ qualifier }: Attribute) => qualifier === "" || qualifier 
 
 export const isQualified = (attribute: Attribute) => attribute.qualifier === MVC;
 
+/** `~/x` es desde la raíz, como `/x`: el enlazador solo sabe lo segundo. */
+function routeOf(source: string, node: SyntaxNode): RouteTemplate {
+  const template = templateOf(source, node);
+  const [first] = template.pieces;
+  if (first && "text" in first && first.text.startsWith("~/")) first.text = first.text.slice(1);
+  return template;
+}
+
 export function routesOf(source: string, attributes: readonly Attribute[]): RouteTemplate[] {
   return attributes
     .filter((attribute) => attribute.name === "Route" && isFramework(attribute))
     .flatMap(({ positional, named }) => {
       const value = positional[0] ?? named.get("template");
-      return value ? [templateOf(source, value)] : [];
+      return value ? [routeOf(source, value)] : [];
     });
 }
+
+export const FRAMEWORK: ScopedFramework = {
+  name: "aspnet",
+  space: MVC,
+  attributeSuffix: "Attribute",
+  slots: { controller: "[controller]", action: "[action]", area: "[area]" },
+};
 
 export function controllerOf(source: string, attributes: readonly Attribute[]) {
   const ours = attributes.filter(isFramework);
   const area = ours.find((attribute) => attribute.name === "Area")?.positional[0];
   const written = area && isText(area) ? templateOf(source, area).raw : null;
-  const relevant = ours.filter(({ name }) => ["ApiController", "Route", "Area"].includes(name));
+  const present = (name: string) => (ours.some((it) => it.name === name) ? [name] : []);
+  const relevant = ours.filter(({ name }) =>
+    ["ApiController", "Route", "Area", "NonController"].includes(name),
+  );
   return {
     isMarked: ours.some((attribute) => attribute.name === "ApiController"),
+    isExcluded: ours.some((attribute) => attribute.name === "NonController"),
     routes: routesOf(source, ours),
     area: written,
-    guards: relevant.map(({ name }) => name),
+    guards: {
+      marker: present("ApiController"),
+      base: [] as string[],
+      routes: present("Route"),
+      area: present("Area"),
+    },
     isQualified: relevant.some(isQualified),
   };
 }
@@ -121,6 +145,16 @@ export function verbOf(source: string, node: SyntaxNode): Endpoint["method"] | n
 }
 
 /** Los verbos, rutas y exclusiones de un método; los dos primeros vacíos si no dice nada. */
+/** Los de `object` y los filtros de `Controller`: se sustituyen, y no son acciones. */
+const NOT_ACTIONS: ReadonlySet<string> = new Set([
+  "ToString",
+  "GetHashCode",
+  "Equals",
+  "OnActionExecuting",
+  "OnActionExecuted",
+  "OnActionExecutionAsync",
+]);
+
 export function actionOf(
   source: string,
   name: string,
@@ -129,7 +163,8 @@ export function actionOf(
   const ours = attributes.filter(isFramework);
   const verbs: ScopedAction["verbs"] = [];
   const routes = routesOf(source, ours);
-  let action = name;
+  // ASP.NET quita el `Async` del final.
+  let action = name.replace(/(?<=.)Async$/, "");
   let isExcluded = false;
   const guards: string[] = [];
   let qualified = false;
@@ -138,11 +173,11 @@ export function actionOf(
     const method = VERBS.get(attribute.name);
     if (method) {
       const value = positional[0] ?? named.get("template");
-      const template = value ? templateOf(source, value) : null;
+      const template = value ? routeOf(source, value) : null;
       verbs.push({ method, template, isUnknown: false });
     } else if (attribute.name === "AcceptVerbs") {
       const route = named.get("Route");
-      const template = route ? templateOf(source, route) : null;
+      const template = route ? routeOf(source, route) : null;
       for (const value of positional.slice(0, 16)) {
         const found = verbOf(source, value);
         verbs.push({ method: found ?? "ANY", template, isUnknown: found === null });
@@ -156,5 +191,7 @@ export function actionOf(
     guards.push(attribute.name);
     qualified ||= isQualified(attribute);
   }
+  // Los que solo se sustituyen no son acciones.
+  isExcluded ||= NOT_ACTIONS.has(name);
   return { name: action, verbs, routes, isExcluded, guards, isQualified: qualified };
 }

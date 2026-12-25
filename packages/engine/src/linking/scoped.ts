@@ -26,6 +26,12 @@ const MAX_PART_FILES = 16;
 const ANY_ARITY = -1;
 
 /** Desde dónde se busca un nombre. */
+interface Captured {
+  type: TypeRef | null;
+  /** El tipo que lo declara: desde él se lee el nombre del suyo. */
+  its: ExtractedSymbol;
+}
+
 export interface Place {
   table: ModuleTable;
   /** El símbolo más interno, del que se sube hacia fuera. */
@@ -58,6 +64,8 @@ interface Opened {
   /** Tipos cuyos miembros estáticos se ven. */
   statics: Set<string>;
   aliases: Map<string, string>;
+  /** Los espacios abiertos dentro de un `namespace`, por cuál: ganan a los que lo contienen. */
+  inner: Map<string, Set<string>>;
 }
 
 interface Methods {
@@ -84,7 +92,12 @@ function chainOf(space: string): string[] {
   return chain;
 }
 
-const newOpened = (): Opened => ({ spaces: new Set(), statics: new Set(), aliases: new Map() });
+const newOpened = (): Opened => ({
+  spaces: new Set(),
+  statics: new Set(),
+  aliases: new Map(),
+  inner: new Map(),
+});
 
 const isTypeGroup = (group: Group): boolean => group.symbols.some(isType);
 // Las partes de un tipo son de la misma clase: con miles, mirarlas todas sería cuadrático.
@@ -128,6 +141,8 @@ export class Scoped {
   /** Con la herencia ya puesta: lo que se resuelve se puede recordar. */
   isReady = false;
 
+  private readonly captured = new Map<Group, Map<string, Captured>>();
+
   constructor(tables: Tables, names: Names, references: References, steps: Steps) {
     this.tables = tables;
     this.names = names;
@@ -137,6 +152,14 @@ export class Scoped {
       const { scoped } = table.extraction;
       if (!scoped) continue;
       for (const { symbol, type } of scoped.members) this.memberTypes.set(symbol, type);
+      for (const { symbol, name, type } of scoped.captured) {
+        const group = tables.groupOf(symbol);
+        const its = tables.symbol(symbol);
+        if (!group || !its) continue;
+        const same = this.captured.get(group) ?? new Map();
+        same.set(name, { type, its });
+        this.captured.set(group, same);
+      }
       for (const id of scoped.extensions) {
         const symbol = tables.symbol(id);
         if (!symbol) continue;
@@ -179,7 +202,13 @@ export class Scoped {
     }
     if (alias !== null) into.aliases.set(alias, full);
     else if (isStatic) into.statics.add(full);
-    else into.spaces.add(full);
+    else {
+      into.spaces.add(full);
+      if (within === "") return;
+      const same = into.inner.get(within);
+      if (same) same.add(full);
+      else into.inner.set(within, new Set([full]));
+    }
   }
 
   /** Lo que abre un archivo y lo que abren para todo su proyecto. */
@@ -293,14 +322,20 @@ export class Scoped {
     }
     const types = this.typesBySpace(name);
     const { unit } = place.table;
+    const [own, shared] = this.openedBy(place.table);
     for (const space of chainOf(place.space)) {
       this.steps.spend();
       const found = this.own(types.get(space) ?? [], unit, arity);
       if (found.length > 0) return this.typed(found, arity);
       const inner = join(space, name);
       if (this.tables.spaces.has(inner)) return { kind: "space", name: inner };
+      const opened: SpacedType[] = [];
+      for (const other of own.inner.get(space) ?? []) {
+        if (!this.steps.spend()) return null;
+        for (const type of this.own(types.get(other) ?? [], unit, arity)) opened.push(type);
+      }
+      if (opened.length > 0) return this.typed(opened, arity);
     }
-    const [own, shared] = this.openedBy(place.table);
     const alias = own.aliases.get(name) ?? shared.aliases.get(name);
     if (alias !== undefined && alias !== name) return this.absolute(alias, arity, place);
     const found: SpacedType[] = [];
@@ -440,7 +475,9 @@ export class Scoped {
   /** El miembro más cercano de un tipo, propio o heredado. */
   private member(group: Group, name: string): Group | null {
     const [found] = this.names.classMember(group, name, "all", false).found;
-    return found?.kind === "group" ? found.group : null;
+    // El constructor está entre los miembros con el nombre de su clase, y no es uno de ellos.
+    if (found?.kind !== "group" || found.group.symbols[0]?.kind === "constructor") return null;
+    return found.group;
   }
 
   private memberValue(member: Group, name: string): Value {
@@ -456,6 +493,14 @@ export class Scoped {
     }
     if (!isTypeGroup(member)) return { kind: "none" };
     return { kind: "value", types: [member], side: "static", doubtful: false };
+  }
+
+  /** Un parámetro del constructor principal, visto desde otra parte del tipo. */
+  private capturedValue({ type, its }: Captured): Value {
+    const at = type && this.placeAt(its);
+    const found = at && this.typeOf(at, type.name, type.arity);
+    if (!found) return { kind: "none" };
+    return { kind: "value", types: found.groups, side: "instance", doubtful: found.doubtful };
   }
 
   private through(from: Value, names: readonly string[]): Value {
@@ -475,20 +520,24 @@ export class Scoped {
   }
 
   /** `a.b.c`: un miembro de lo que lo rodea, un tipo o un espacio de nombres. */
-  private valueOf(place: Place, parts: readonly string[]): Value {
+  private valueOf(place: Place, parts: readonly string[], arity = 0): Value {
     const [root = ""] = parts;
     let doubtful = false;
     for (let group = place.group; group; group = group.parent) {
       if (!isTypeGroup(group)) continue;
       const member = this.member(group, root);
       if (member) return this.through(this.memberValue(member, root), parts.slice(1));
+      const held = this.captured.get(group)?.get(root);
+      if (held) return this.through(this.capturedValue(held), parts.slice(1));
       // De una base de fuera puede venir un miembro con ese nombre.
       doubtful ||= this.hasUnknownBase(group);
     }
     const global = root.startsWith("global::");
     let found: Entity | null = global
       ? this.absolute(root.slice(8), ANY_ARITY, place)
-      : this.first(place, root, ANY_ARITY);
+      : // Sin argumentos escritos es el no genérico, si lo hay.
+        (this.first(place, root, parts.length === 1 ? arity : 0) ??
+        this.first(place, root, ANY_ARITY));
     let used = 1;
     for (; found?.kind === "space" && used < parts.length; used += 1) {
       found = this.step(found, parts[used] as string, ANY_ARITY, place.table.unit);
@@ -585,6 +634,12 @@ export class Scoped {
   }
 
   /** Un método de extensión del proyecto, por su nombre y si su espacio está abierto (R12). */
+  /** ¿Es la llamada a un método de extensión cuyo espacio está abierto? */
+  isExtensionCall(table: ModuleTable, reference: RawReference, id: SymbolId): boolean {
+    const found = this.extension(this.placeOf(table, reference.from), reference, []);
+    return found?.targets.some((target) => target.kind === "symbol" && target.id === id) ?? false;
+  }
+
   private extension(
     place: Place,
     { name, args, builtinName }: RawReference,
@@ -745,11 +800,13 @@ export class Scoped {
       case "name": {
         const parts = receiver.name.split(".", MAX_PARTS + 1);
         if (parts.length > MAX_PARTS) return null;
-        const value = this.through(this.valueOf(place, parts), through);
+        const value = this.through(this.valueOf(place, parts, reference.receiverArity), through);
         return this.invoke(place, reference, value);
       }
       case "type": {
-        const found = this.typeOf(place, receiver.name, ANY_ARITY);
+        const found =
+          this.typeOf(place, receiver.name, reference.receiverArity ?? 0) ??
+          this.typeOf(place, receiver.name, ANY_ARITY);
         const value: Value = found && {
           kind: "value",
           types: found.groups,

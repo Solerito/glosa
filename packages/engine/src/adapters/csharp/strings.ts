@@ -4,7 +4,7 @@
 import { codeOf, MAX_PATH } from "../shared/route-path";
 import type { SyntaxNode } from "../shared/source";
 import type { PathPiece, RouteTemplate } from "../types";
-import { childrenOf, textOf, unwrap } from "./nodes";
+import { argumentsOf, childrenOf, textOf, unwrap, valueNodeOf } from "./nodes";
 
 /** Trozos que se miran de una ruta. */
 const MAX_PIECES = 100;
@@ -63,6 +63,18 @@ const LITERALS: ReadonlySet<string> = new Set([
 export const isText = (node: SyntaxNode): boolean =>
   LITERALS.has(node.type) || node.type === "interpolated_string_expression";
 
+/** `nameof(A.B)` vale `B`; `null`: no es un `nameof` que se pueda leer. */
+function nameofOf(source: string, node: SyntaxNode): string | null {
+  if (node.type !== "invocation_expression") return null;
+  const called = node.childForFieldName("function");
+  if (called?.type !== "identifier" || textOf(source, called) !== "nameof") return null;
+  const [argument] = argumentsOf(node.childForFieldName("arguments"));
+  const value = argument && valueNodeOf(argument);
+  if (!value || value.endIndex - value.startIndex > MAX_PATH) return null;
+  const text = textOf(source, value).replaceAll("@", "");
+  return isName(text) ? text.slice(text.lastIndexOf(".") + 1) : null;
+}
+
 function partsOf(source: string, node: SyntaxNode): Part[] {
   const parts: Part[] = [];
   const named = (at: SyntaxNode): Part => {
@@ -78,7 +90,9 @@ function partsOf(source: string, node: SyntaxNode): Part[] {
     }
     const inner = unwrap(at);
     if (!inner) continue;
-    if (LITERALS.has(inner.type)) parts.push({ text: literal(source, inner) });
+    const word = nameofOf(source, inner);
+    if (word !== null) parts.push({ text: word });
+    else if (LITERALS.has(inner.type)) parts.push({ text: literal(source, inner) });
     else if (inner.type === "interpolated_string_expression") {
       for (const child of childrenOf(inner)) {
         if (child.type === "string_content") {
@@ -86,7 +100,9 @@ function partsOf(source: string, node: SyntaxNode): Part[] {
           parts.push({ text: written.replaceAll("{{", "{").replaceAll("}}", "}") });
         } else if (child.type === "interpolation") {
           const value = childrenOf(child).find((one) => one.type !== "interpolation_brace");
-          if (value) parts.push(named(value));
+          if (!value) continue;
+          const word = nameofOf(source, value);
+          parts.push(word === null ? named(value) : { text: word });
         }
         if (parts.length >= MAX_PIECES) break;
       }
@@ -101,7 +117,12 @@ function partsOf(source: string, node: SyntaxNode): Part[] {
   return parts;
 }
 
-export function templateOf(source: string, node: SyntaxNode): RouteTemplate {
+/** `isHidden`: el nombre lo tapa algo local, y lo que valga la constante no se sabe. */
+export function templateOf(
+  source: string,
+  node: SyntaxNode,
+  isHidden: (name: string) => boolean = () => false,
+): RouteTemplate {
   const pieces: PathPiece[] = [];
   let raw = "";
   let text = "";
@@ -116,7 +137,8 @@ export function templateOf(source: string, node: SyntaxNode): RouteTemplate {
     } else {
       flush();
       // Sin nombre que buscar: un trozo que no se conoce.
-      pieces.push({ ref: "ref" in part ? part.ref : "", code: part.code });
+      const ref = "ref" in part ? part.ref : "";
+      pieces.push({ ref: isHidden(ref.split(".", 1)[0] as string) ? "" : ref, code: part.code });
       raw += `{${part.code}}`;
     }
     if (raw.length > MAX_PATH) {

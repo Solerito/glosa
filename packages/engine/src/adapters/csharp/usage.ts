@@ -14,7 +14,7 @@ import type {
   TypeRef,
   TypeUse,
 } from "../types";
-import { actionOf, attributesOf, controllerOf, MVC } from "./attributes";
+import { actionOf, attributesOf, controllerOf, FRAMEWORK, MVC } from "./attributes";
 import { isBuiltinMethod } from "./builtins";
 import { childOf } from "./callable";
 import type { Context, Draft } from "./context";
@@ -73,6 +73,7 @@ interface Receiver {
   through: string[];
   /** De una variable `var`: si se le asigna otra cosa, no es seguro. */
   local?: Local;
+  receiverArity?: number;
 }
 
 interface Found {
@@ -157,6 +158,7 @@ class Walk {
   private readonly spaces: ScopedModule["spaces"] = [];
   private readonly opens: ScopedOpen[] = [];
   private readonly members: ScopedModule["members"] = [];
+  private readonly captured: ScopedModule["captured"] = [];
   private readonly extensions: SymbolId[] = [];
   private readonly constants: ScopedModule["routes"]["constants"] = [];
   private readonly controllers: ScopedController[] = [];
@@ -215,8 +217,10 @@ class Walk {
         opens: this.opens,
         types: this.types,
         members: this.members,
+        captured: this.captured,
         extensions: this.extensions,
         routes: {
+          framework: FRAMEWORK,
           constants: this.constants,
           controllers: this.controllers,
           actions: this.actions,
@@ -383,10 +387,18 @@ class Walk {
         this.useType(frame, node.childForFieldName("type"));
         break;
       case "as_expression":
+      case "is_expression":
         this.useType(frame, node.childForFieldName("right"));
         break;
       case "type_argument_list":
         for (const child of childrenOf(node)) this.useType(frame, child);
+        break;
+      case "explicit_interface_specifier":
+        this.useType(frame, childrenOf(node)[0] ?? null);
+        break;
+      // `case Repo:`, `is Repo or string`: la gramática no sabe si es un tipo o una constante.
+      case "constant_pattern":
+        this.mayBeType(frame, childrenOf(node)[0]);
         break;
       case "type_parameter_constraint":
         this.useType(frame, node.childForFieldName("type"));
@@ -431,7 +443,15 @@ class Walk {
     const written = parts.at(-1);
     const alias = words.has("=") && parts.length > 1 ? parts[0] : undefined;
     const ref = written ? typeRefOf(this.source, written) : null;
-    if (!ref) return;
+    if (!ref) {
+      // `using Id = int;`: el alias tapa a lo que se llame igual, aunque no sea de nadie.
+      const other = alias && nameOf(this.source, alias);
+      if (other) {
+        const flags = { isGlobal: words.has("global"), within: frame.space };
+        this.opens.push({ name: "?", alias: other, isStatic: false, ...flags });
+      }
+      return;
+    }
     const name = ref.name.replace(/^global::/, "");
     const isStatic = words.has("static");
     const aliasName = alias ? nameOf(this.source, alias) : null;
@@ -492,15 +512,48 @@ class Walk {
     if (!ref) return null;
     this.addType({ ...frame, node }, ref, {});
     // Los argumentos genéricos, que pueden ir en cualquier tramo del nombre.
-    const lists = node.descendantsOfType("type_argument_list");
-    for (const list of lists.slice(0, 32)) {
-      for (const child of childrenOf(list as SyntaxNode).slice(0, 16)) {
-        const inner = typeRefOf(this.source, child);
-        if (inner) this.addType({ ...frame, node: child }, inner, {});
-      }
-    }
+    this.useTypeArguments(frame, node);
     const root = ref.name.split(".", 1)[0] as string;
     return isTypeParameter(frame.scope, root) ? null : ref;
+  }
+
+  /**
+   * Los argumentos genéricos, que pueden ir en cualquier tramo del nombre. Con tope y por los tramos
+   * del propio nombre: recorrer el subárbol en cada nivel de `A<A<A<…>>>` es cuadrático.
+   */
+  private useTypeArguments(frame: Frame, written: SyntaxNode): void {
+    const pending = [written];
+    let lists = 0;
+    for (let next = 0; next < pending.length && lists < 32; next += 1) {
+      let node: SyntaxNode | null = pending[next] as SyntaxNode;
+      for (let step = 0; node && step < 32 && lists < 32; step += 1) {
+        const part: SyntaxNode | null =
+          node.type === "qualified_name" ? node.childForFieldName("name") : node;
+        const list = part?.type === "generic_name" ? childOf(part, "type_argument_list") : null;
+        if (list) {
+          lists += 1;
+          for (const child of childrenOf(list).slice(0, 16)) {
+            const inner = typeRefOf(this.source, child);
+            if (inner) this.addType({ ...frame, node: child }, inner, {});
+            if (child.type !== "tuple_type") pending.push(child);
+            else {
+              for (const element of childrenOf(child).slice(0, 16)) {
+                const type = element.childForFieldName("type");
+                const ref = type && typeRefOf(this.source, type);
+                if (type && ref) this.addType({ ...frame, node: type }, ref, {});
+                if (type) pending.push(type);
+              }
+            }
+          }
+        }
+        node =
+          node.type === "qualified_name"
+            ? node.childForFieldName("qualifier")
+            : node.type === "nullable_type" || node.type === "array_type"
+              ? node.childForFieldName("type")
+              : null;
+      }
+    }
   }
 
   private add(
@@ -513,7 +566,10 @@ class Walk {
     const { kind, name, receiver, args, arity, through } = reference;
     const owned = receiver.kind === "name" || receiver.kind === "type" ? receiver.name : "";
     const path = through?.join(".") ?? "";
-    const key = [from, kind, receiver.kind, owned, path, name, args, arity].join(" ");
+    const { receiverArity } = reference;
+    const key = [from, kind, receiver.kind, owned, path, name, args, arity, receiverArity].join(
+      " ",
+    );
     if (this.seen.has(key)) return;
     if (this.found.length + this.imports.length >= MAX_REFERENCES) {
       this.complete = false;
@@ -559,7 +615,13 @@ class Walk {
     const typed = (ref: TypeRef | null, local?: Local): Receiver => {
       if (!ref) return EXPRESSION;
       const receiver = { kind: "type", name: ref.name } as const;
-      return { receiver, through, ...(local && { local }) };
+      const receiverArity = through.length === 0 && ref.arity > 0 ? ref.arity : undefined;
+      return {
+        receiver,
+        through,
+        ...(local && { local }),
+        ...(receiverArity && { receiverArity }),
+      };
     };
     switch (node.type) {
       case "identifier":
@@ -572,7 +634,9 @@ class Walk {
         if (local) return typed(local.type, local);
         if (frame.scope.isBlind) return null;
         const full = [name, ...through].join(".");
-        return { receiver: { kind: "name", name: full }, through: [] };
+        const receiver = { kind: "name", name: full } as const;
+        const receiverArity = through.length === 0 ? simple.arity : 0;
+        return { receiver, through: [], ...(receiverArity > 0 && { receiverArity }) };
       }
       case "alias_qualified_name": {
         const ref = typeRefOf(this.source, node);
@@ -621,8 +685,9 @@ class Walk {
   private referenceTo(frame: Frame, called: SyntaxNode, node: SyntaxNode): RawReference | null {
     const callee = this.callee(frame, called);
     if (!callee) return null;
-    const { name, receiver, through } = callee;
+    const { name, receiver, through, receiverArity } = callee;
     return {
+      ...(receiverArity && { receiverArity }),
       kind: "calls",
       from: this.idOf(frame.owner),
       name,
@@ -633,24 +698,39 @@ class Walk {
     };
   }
 
+  /** Un nombre que puede ser el de un tipo: solo une archivos si lo es. */
+  private mayBeType(frame: Frame, node: SyntaxNode | undefined): void {
+    if (!node || node.endIndex - node.startIndex > 500) return;
+    if (node.type === "identifier" || node.type === "generic_name") {
+      const ref = typeRefOf(this.source, node);
+      if (ref && !findLocal(frame.scope, ref.name)) this.addType({ ...frame, node }, ref, {});
+    } else if (node.type === "member_access_expression" || node.type === "qualified_name") {
+      const name = textOf(this.source, node).replace(/\s+/g, "");
+      this.addType({ ...frame, node }, { name, arity: 0 }, { isChain: true });
+    }
+  }
+
   private invocation(frame: Frame): void {
     const { node, scope } = frame;
     const called = node.childForFieldName("function");
     if (!called) return;
     const callee = this.callee(frame, called);
     const args = argumentNodes(node);
+    if (called.type === "identifier" && textOf(this.source, called) === "nameof") {
+      this.mayBeType(frame, args[0]);
+    }
     const call = this.minimal.callOf(node);
     const router = call ? this.minimal.routerOf(call.target, scope) : undefined;
     if (call && router !== undefined) {
       const handler = (value: SyntaxNode) => this.referenceTo(frame, value, value);
-      if (this.minimal.route(call, router, handler, spanOf(node))) return;
+      if (this.minimal.route(call, router, scope, handler, spanOf(node))) return;
       // Lo que recibe la lambda de `UseEndpoints` es la propia aplicación.
       if (router === null && call.name === "UseEndpoints") {
         for (const value of args.slice(0, 16)) this.endpointLambdas.add(value.id);
       }
     }
     if (!callee) return;
-    const { name, arity, receiver, through, local } = callee;
+    const { name, arity, receiver, through, local, receiverArity } = callee;
     const reference = {
       kind: "calls",
       name,
@@ -658,6 +738,7 @@ class Walk {
       args: args.length,
       ...(arity > 0 && { arity }),
       ...(through.length > 0 && { through }),
+      ...(receiverArity && { receiverArity }),
     } as const;
     this.add(frame, reference, spanOf(node), local);
     if (receiver.kind === "name") {
@@ -989,8 +1070,20 @@ class Walk {
         if (symbol && ref) this.members.push({ symbol, type: ref });
       } else if (!declared.has(textOf(this.source, name))) {
         declareLocal(frame.scope, nameOf(this.source, name), createLocal(ref));
+        const written = nameOf(this.source, name);
+        if (written !== null && this.isPartial(frame.node)) {
+          this.captured.push({
+            symbol: this.idOf(frame.type) as SymbolId,
+            name: written,
+            type: ref,
+          });
+        }
       }
     }
+  }
+
+  private isPartial(node: SyntaxNode): boolean {
+    return node.children.some((child) => child.type === "modifier" && child.text === "partial");
   }
 
   private heritage(frame: Frame, list: SyntaxNode, caller: Draft): void {
@@ -1031,10 +1124,11 @@ class Walk {
       const qualifier = match[1]?.replace(/^global::/, "");
       if (qualifier !== undefined && qualifier !== MVC) continue;
       hasFrameworkBase = true;
-      found.guards.push(match[2] as string);
+      found.guards.base.push(match[2] as string);
       found.isQualified ||= qualifier === MVC;
     }
-    this.controllers.push({ symbol, hasFrameworkBase, ...found });
+    const name = draft.name.replace(/(?<=.)Controller$/, "");
+    this.controllers.push({ symbol, name, hasFrameworkBase, ...found });
   }
 }
 

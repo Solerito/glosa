@@ -128,7 +128,7 @@ export class Minimal {
         this.add(this.mounts, {
           router: found,
           child: { kind: "router", name },
-          template: first ? templateOf(this.source, first) : { pieces: [], raw: "" },
+          template: first ? this.templateIn(first, scope) : { pieces: [], raw: "" },
           from: this.from,
         });
         found = name;
@@ -136,6 +136,10 @@ export class Minimal {
       this.known.set(call.node.id, found);
     }
     return found;
+  }
+
+  private templateIn(node: SyntaxNode, scope: Scope): RouteTemplate {
+    return templateOf(this.source, node, (name) => findLocal(scope, name) !== null);
   }
 
   /** `new[] { "GET" }`, `["PUT"]`: los verbos escritos; `null` si no se lee la lista. */
@@ -166,6 +170,7 @@ export class Minimal {
   route(
     call: Call,
     router: string | null,
+    scope: Scope,
     handlerOf: (node: SyntaxNode) => RawReference | null,
     span: ScopedRoute["span"],
   ): boolean {
@@ -184,7 +189,7 @@ export class Minimal {
     const pattern = named("pattern") ?? values[0];
     const handler = named("handler") ?? (values.length > 1 ? values.at(-1) : undefined);
     if (!pattern || !handler) return true;
-    const template: RouteTemplate = templateOf(this.source, pattern);
+    const template: RouteTemplate = this.templateIn(pattern, scope);
     let verbs: (Endpoint["method"] | null)[] = verb ? [verb] : [];
     if (isList) verbs = (values[1] && this.verbsOf(values[1])) || [null];
     const reference = handlerOf(handler);

@@ -206,7 +206,19 @@ const IDS: ReadonlySet<string> = new Set(["id", "moduleId", "parentId"]);
 
 /** Lo que el enlazador no debe ver de una prueba: sus rutas no son del proyecto. */
 function withoutRoutes(extraction: FileExtraction): FileExtraction {
-  return { ...extraction, endpoints: [], mounts: [], routers: [], constants: [] };
+  const empty = { constants: [], controllers: [], actions: [], routes: [], mounts: [] };
+  const scoped = extraction.scoped && {
+    ...extraction.scoped,
+    routes: { ...extraction.scoped.routes, ...empty },
+  };
+  return {
+    ...extraction,
+    endpoints: [],
+    mounts: [],
+    routers: [],
+    constants: [],
+    ...(scoped && { scoped }),
+  };
 }
 
 function redactLinked(linked: LinkResult, redaction: Redaction): LinkResult {

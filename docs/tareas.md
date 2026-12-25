@@ -2,7 +2,7 @@
 
 El detalle de cada tarea (archivos, dependencias, criterios y verificación) está en la sección 10 de `PLAN.md`.
 
-**Siguiente: 3.4, a medias.** Construida y revisada; faltan las correcciones. Ver «A medias».
+**Siguiente: 3.4, a medias.** Corregida; falta documentarla, mirarla en el navegador y abrir el pull request. Ver «A medias».
 
 Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `implementador-web`.
 
@@ -68,43 +68,17 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
 
 ## A medias
 ### 3.4 C#: relaciones y endpoints
-Rama `tarea/3.4-csharp-relaciones`, con un commit «wip:» y sin pull request. `probador` y `guardian` la revisaron una vez. **No está para fusionar: hay rutas falsas que salen como seguras.** Falta la ronda 1 de correcciones, `pnpm verify`, documentarla y mirarla en el navegador.
-
-**`guardian`** (rutas desde `packages/engine/src/`)
-Graves:
-G1. `analyze.ts:208` (`withoutRoutes`): no vacía `scoped.routes`: las rutas de los archivos de prueba en C# se publican `exact`, y un `MapGroup` de una prueba pone prefijo a rutas de producción. `TEST_FOLDERS` no reconoce carpetas `X.Tests/`, lo habitual en .NET.
-G2. `linking/scoped.ts:483-484` y `459`: `Clase.F()` desde dentro de una clase con constructor se pierde: el constructor está en `members` con el nombre de la clase. Caso: `class Money { public Money(int v){} public static Money Zero()=>null; public void M(){ Money.Zero(); } }`.
-G3. `linking/scoped-routes.ts:82-87`, `98`, `110`, `123`: un tipo del dominio llamado `Route` anula `[Route]` y salen rutas falsas `exact` (`/:id` en vez de `/api/Orders/:id`). La guarda solo vale si el tipo es `XAttribute` o hereda de `Attribute`.
-G4. `adapters/csharp/usage.ts:495` (`useType`): cuadrático con genéricos anidados en una llamada: `F<A<A<…>>>()`, 12 KB, 5,4 s. Recorrer solo los tramos del propio nombre. No se ha visto un tope de tiempo sobre `extract`.
-Medios:
-M1. `linking/scoped-routes.ts:143-162` (`mount`): no mira `found.confidence`: un prefijo que llega por el nombre del método sale `exact`.
-M2. `linking/scoped-routes.ts:19-21`, `107-109`, `284`, `332`: el enlazador nombra ASP.NET (`"aspnet"`, `ControllerBase`, `[controller]`…). Lo tiene que aportar el adaptador.
-M3. Faltan pruebas de G1 a G4.
-Leves:
-L1. `scoped.ts:461-475` (`through`): dos tipos `Config` abiertos y `Config.Current.Load()` sale `exact`.
-L2. `csharp/strings.ts:68-71` y `scoped-routes.ts:177-183`: un parámetro que tapa a una constante de clase usa la constante; se ignora `doubtful`.
-L3. `scoped-routes.ts:307-312`: con `[Route("[controller]/[action]")]` salen `OnActionExecuting` y `ToString` como rutas.
-L4. `csharp/usage.ts:212`: `scoped.space` es siempre `""`: sobra.
-L5. `linking/link.ts:134-145`: la herencia depende del orden de las rutas (`class Child : Holder.Inner`, con `Inner` heredado).
-L6. `csharp/projects.ts:183`: imports por paquetes no gasta `Steps`.
-
-**`probador`**: 19 pruebas en rojo en `test/csharp-relations-break.test.ts`; tienen que pasar sin cambiarlas.
-Graves:
-P1. Una constante local o un parámetro que tapa a la constante de la clase en `MapGet` da la ruta de la clase, segura (amplía L2).
-P2. `[action]` sobre `ListAsync` da `/ListAsync`; ASP.NET quita `Async`.
-P3. Publican rutas que no existen: clase con `[NonController]`, controlador anidado en otra clase, `override ToString()` y `GetHashCode()`, y `[NonAction]` en la base con `override`.
-Medios:
-P4. R3: `nameof(T)`, `is T`, `case T:`, `is A or B`, `void IRepo.L()` y el tipo de una tupla dentro de un genérico no unen los archivos.
-P5. Es G4: con 8.000 niveles, 19,3 s.
-P6. R10: el parámetro `Repo` del constructor principal de una parte `partial` no tapa al tipo `Repo` en otra parte.
-P7. R9: `Result` y `Result<T> : Result`, los dos con `Ok`: `Result.Ok(1)` sale `ambiguous`.
-Leves:
-P8. `using Id = int;` y `Id.New()` enlaza con una clase `Id`. P9. La base de `Repo<T>` se toma como base de `Repo`. P10. Un `override` con `[HttpPost("p")]` pierde el `[HttpGet("q")]` heredado.
-
-**Dudas de `probador`, resueltas**
-- Un `using` dentro del namespace gana a los namespaces que lo contienen, como en C#.
-- `[HttpGet(nameof(Get))]`: el valor se conoce, así que es `exact`.
-- Una lambda con un parámetro `RouteGroupBuilder` no publica sus rutas: límite conocido.
+Rama `tarea/3.4-csharp-relaciones`, en commits «wip:» y sin pull request.
+- Hecho: construida, revisada por `probador` y `guardian`, y una ronda de correcciones con todo lo grave y lo medio (rutas falsas o de archivos de prueba, llamadas perdidas y un coste cuadrático). `check`, `typecheck` y `test` en verde (4773 pruebas en el motor y 684 en la web).
+- Con dos proyectos reales, solo leyendo: las 67 rutas del primero coinciden con su código; el segundo no tiene. 514 y 312 llamadas y herencias seguras; 40 miradas a mano, sin ninguna mal.
+- Falta: `docs/arquitectura.md` y `README.md`, mirarla en el navegador, el pull request y pasarla a `hecha`. No hubo otra pasada de `probador` ni de `guardian`.
+- Leves sin corregir (rutas desde `packages/engine/src/`):
+  - `linking/scoped.ts` (`through`): con dos tipos `Config` abiertos, `Config.Current.Load()` sale `exact` hacia uno.
+  - `linking/scoped-routes.ts`: al resolver constantes se ignora `doubtful`.
+  - `adapters/csharp/usage.ts`: `scoped.space` es siempre `""` y sobra.
+  - `linking/link.ts`: la herencia depende del orden de las rutas en `class Child : Holder.Inner`, con `Inner` heredado.
+  - `adapters/csharp/projects.ts`: imports por paquetes no gasta `Steps`.
+- Por mirar: si `extract` tiene un tope de tiempo propio.
 
 ## Para Unai
 Solo lo puede hacer él.
@@ -119,6 +93,8 @@ Solo lo puede hacer él.
 - Revisar lo mismo en `docs/specs/fase-3/3.1-python-simbolos.md`.
 - Revisar lo mismo en `docs/specs/fase-3/3.2-python-relaciones-y-endpoints.md`. Ojo: el enlazador cambia, en contra de `PLAN.md` 10.
 - Revisar lo mismo en `docs/specs/fase-3/3.3-csharp-simbolos.md`.
+- Revisar lo mismo en `docs/specs/fase-3/3.4-csharp-relaciones-y-endpoints.md`. Ojo: el enlazador vuelve a cambiar, en contra de `PLAN.md` 10.
+- Desplegar juntas la 3.1 con la 3.2, y la 3.3 con la 3.4: por separado, la web dice «No importa nada» en esos lenguajes.
 - Descargar un SVG y un PNG a mano, también en un iPhone.
 - Pegar en GitHub los cinco diagramas del ejemplo en Mermaid, para ver que los pinta.
 - Probar los diagramas en un móvil de verdad y con VoiceOver.

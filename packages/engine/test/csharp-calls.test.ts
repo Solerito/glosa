@@ -309,3 +309,28 @@ describe("sentencias de primer nivel", () => {
     ]);
   });
 });
+
+describe("Clase.F() desde una clase con constructor", () => {
+  it("el constructor no es un miembro con el nombre de la clase", async () => {
+    const source = `class Money { public Money(int v) {} public static Money Zero() => null;
+public void M() { Money.Zero(); } }`;
+    expect((await one(source)).filter((line) => line.includes("calls"))).toEqual([
+      "Money.M calls Money.Zero",
+    ]);
+  });
+});
+
+describe("using dentro del namespace", () => {
+  it("gana a los namespaces que lo contienen, y no al propio", async () => {
+    const found = await relations({
+      "r.cs": "namespace A { public static class Repo { public static void Load() {} } }",
+      "l.cs": "namespace Lib { public static class Repo { public static void Load() {} } }",
+      "a.cs": "namespace A.B { using Lib; class X { void F() { Repo.Load(); } } }",
+    });
+    expect(
+      found.filter(
+        (line) => line.startsWith("a.cs#A.B.X.F calls") || line.startsWith("a.cs#X.F calls"),
+      ),
+    ).toEqual([expect.stringContaining("calls l.cs#Repo.Load")]);
+  });
+});

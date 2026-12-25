@@ -1906,26 +1906,37 @@
         { "symbol": "s:Catalog.cs#Shelf.IsFull~0", "type": { "name": "?", "arity": 0 } },
         { "symbol": "s:Catalog.cs#Shelf.IShelf<T>.Count~0", "type": { "name": "?", "arity": 0 } }
       ],
+      "captured": [],
       "extensions": [],
       "routes": {
+        "framework": {
+          "name": "aspnet",
+          "space": "Microsoft.AspNetCore.Mvc",
+          "attributeSuffix": "Attribute",
+          "slots": { "controller": "[controller]", "action": "[action]", "area": "[area]" }
+        },
         "constants": [],
         "controllers": [
           {
             "symbol": "s:Catalog.cs#Shelf~0",
+            "name": "Shelf",
             "hasFrameworkBase": false,
             "isMarked": false,
+            "isExcluded": false,
             "routes": [],
             "area": null,
-            "guards": [],
+            "guards": { "marker": [], "base": [], "routes": [], "area": [] },
             "isQualified": false
           },
           {
             "symbol": "s:Catalog.cs#ShelfFullException~0",
+            "name": "ShelfFullException",
             "hasFrameworkBase": false,
             "isMarked": false,
+            "isExcluded": false,
             "routes": [],
             "area": null,
-            "guards": [],
+            "guards": { "marker": [], "base": [], "routes": [], "area": [] },
             "isQualified": false
           }
         ],
@@ -1974,7 +1985,7 @@
               "startOffset": 2385,
               "endOffset": 2658
             },
-            "name": "CountAsync",
+            "name": "Count",
             "verbs": [],
             "routes": [],
             "isExcluded": false,
@@ -2829,17 +2840,26 @@
           "type": { "name": "?", "arity": 0 }
         }
       ],
+      "captured": [],
       "extensions": ["s:Compat.cs#Glosa.Fixtures.Compat.Extensions.Shout~0"],
       "routes": {
+        "framework": {
+          "name": "aspnet",
+          "space": "Microsoft.AspNetCore.Mvc",
+          "attributeSuffix": "Attribute",
+          "slots": { "controller": "[controller]", "action": "[action]", "area": "[area]" }
+        },
         "constants": [],
         "controllers": [
           {
             "symbol": "s:Compat.cs#Glosa.Fixtures.Old.Store~0",
+            "name": "Store",
             "hasFrameworkBase": false,
             "isMarked": false,
+            "isExcluded": false,
             "routes": [],
             "area": null,
-            "guards": [],
+            "guards": { "marker": [], "base": [], "routes": [], "area": [] },
             "isQualified": false
           }
         ],
@@ -3483,8 +3503,21 @@
         { "symbol": "s:Library.cs#Library._books~0", "type": { "name": "List", "arity": 1 } },
         { "symbol": "s:Library.cs#Library.Count~0", "type": { "name": "?", "arity": 0 } }
       ],
+      "captured": [],
       "extensions": [],
-      "routes": { "constants": [], "controllers": [], "actions": [], "routes": [], "mounts": [] }
+      "routes": {
+        "framework": {
+          "name": "aspnet",
+          "space": "Microsoft.AspNetCore.Mvc",
+          "attributeSuffix": "Attribute",
+          "slots": { "controller": "[controller]", "action": "[action]", "area": "[area]" }
+        },
+        "constants": [],
+        "controllers": [],
+        "actions": [],
+        "routes": [],
+        "mounts": []
+      }
     }
   },
   "Money.cs": {
@@ -4526,17 +4559,26 @@
         { "symbol": "s:Money.cs#Money.Currency~0", "type": { "name": "?", "arity": 0 } },
         { "symbol": "s:Money.cs#TaxedPrice.Rate~0", "type": { "name": "?", "arity": 0 } }
       ],
+      "captured": [],
       "extensions": [],
       "routes": {
+        "framework": {
+          "name": "aspnet",
+          "space": "Microsoft.AspNetCore.Mvc",
+          "attributeSuffix": "Attribute",
+          "slots": { "controller": "[controller]", "action": "[action]", "area": "[area]" }
+        },
         "constants": [],
         "controllers": [
           {
             "symbol": "s:Money.cs#TaxedPrice~0",
+            "name": "TaxedPrice",
             "hasFrameworkBase": false,
             "isMarked": false,
+            "isExcluded": false,
             "routes": [],
             "area": null,
-            "guards": [],
+            "guards": { "marker": [], "base": [], "routes": [], "area": [] },
             "isQualified": false
           }
         ],
@@ -5007,17 +5049,26 @@
         }
       ],
       "members": [],
+      "captured": [],
       "extensions": [],
       "routes": {
+        "framework": {
+          "name": "aspnet",
+          "space": "Microsoft.AspNetCore.Mvc",
+          "attributeSuffix": "Attribute",
+          "slots": { "controller": "[controller]", "action": "[action]", "area": "[area]" }
+        },
         "constants": [],
         "controllers": [
           {
             "symbol": "s:Program.cs#Program~0",
+            "name": "Program",
             "hasFrameworkBase": false,
             "isMarked": false,
+            "isExcluded": false,
             "routes": [],
             "area": null,
-            "guards": [],
+            "guards": { "marker": [], "base": [], "routes": [], "area": [] },
             "isQualified": false
           }
         ],

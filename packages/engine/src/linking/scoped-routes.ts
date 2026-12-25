@@ -16,9 +16,6 @@ import type { Place, Scoped } from "./scoped";
 import type { Steps } from "./steps";
 import type { Group, ModuleTable, Tables } from "./tables";
 
-const FRAMEWORK = "aspnet";
-/** El espacio de nombres sin el que un atributo o una clase base no se sabe que sean del marco. */
-const MVC = "Microsoft.AspNetCore.Mvc";
 const MAX_PATH = 1_000;
 /** Constantes unas dentro de otras, y clases unas encima de otras. */
 const MAX_DEPTH = 8;
@@ -35,7 +32,10 @@ interface Template extends Resolved {
 }
 
 interface Info {
+  /** El nombre con el que sale en la ruta; `null`: ninguna parte es del marco. */
+  name: string | null;
   isMarked: boolean;
+  isExcluded: boolean;
   hasBase: boolean;
   routes: Template[];
   area: string | null;
@@ -60,6 +60,8 @@ export class ScopedRoutes {
   private readonly infos = new Map<Group, Info>();
   private readonly actions = new Map<Group, Action[]>();
   private readonly seen = new Set<string>();
+  /** Los que heredan de una clase de atributo. */
+  private readonly attributes = new Set<SymbolId>();
   /** Falta alguna ruta: rutas convencionales o un tope. */
   missing = false;
 
@@ -74,53 +76,75 @@ export class ScopedRoutes {
         this.constants.set(symbol, pieces);
       }
     }
+    for (const table of tables.modules) {
+      for (const { kind, from, name } of table.extraction.references) {
+        const suffix = table.extraction.scoped?.routes.framework.attributeSuffix;
+        if (suffix && kind === "extends" && name.endsWith(suffix)) {
+          this.attributes.add(from as SymbolId);
+        }
+      }
+    }
     for (const table of tables.modules) this.readClasses(table);
     for (const table of tables.modules) this.mount(table);
   }
 
-  /** ¿Es del proyecto algo que se daba por hecho que era del marco? */
-  private isOwn(place: Place, name: string): boolean {
-    return (
-      this.scoped.typeOf(place, name, 0) !== null ||
-      this.scoped.typeOf(place, `${name}Attribute`, 0) !== null
+  /**
+   * ¿Es del proyecto un atributo que se daba por hecho que era del marco? Una clase que se llama
+   * igual solo cuenta si es un atributo: `Route` puede ser algo del dominio.
+   */
+  private isOwn(place: Place, name: string, suffix: string): boolean {
+    if (this.scoped.typeOf(place, `${name}${suffix}`, 0) !== null) return true;
+    const groups = this.scoped.typeOf(place, name, 0)?.groups ?? [];
+    return groups.some((group) =>
+      this.levels(group).some((level) => level.symbols.some(({ id }) => this.attributes.has(id))),
     );
   }
 
   private readClasses(table: ModuleTable): void {
     const found = table.extraction.scoped?.routes;
     if (!found) return;
-    const isImported = found.controllers.length > 0 && this.scoped.opens(table, MVC);
+    const { space, attributeSuffix } = found.framework;
+    const isImported = found.controllers.length > 0 && this.scoped.opens(table, space);
     for (const written of found.controllers) {
       const group = this.tables.groupOf(written.symbol);
       if (!group || !this.steps.spend()) continue;
       const place = this.scoped.placeOf(table, written.symbol);
       const isFramework = isImported || written.isQualified;
-      const projects = new Set(written.guards.filter((name) => this.isOwn(place, name)));
+      const { guards } = written;
+      const isShadowed = (names: readonly string[]) =>
+        names.some((name) => this.isOwn(place, name, attributeSuffix));
       const info = this.infos.get(group) ?? {
+        name: null,
         isMarked: false,
+        isExcluded: false,
         hasBase: false,
         routes: [],
         area: null,
       };
       this.infos.set(group, info);
+      // El nombre es el suyo, abra o no el archivo el espacio de nombres del marco.
+      info.name = written.name;
       if (!isFramework) continue;
-      info.isMarked ||= written.isMarked && !projects.has("ApiController");
+      info.isMarked ||= written.isMarked && !isShadowed(guards.marker);
+      info.isExcluded ||= written.isExcluded;
       info.hasBase ||=
-        written.hasFrameworkBase && !projects.has("ControllerBase") && !projects.has("Controller");
-      if (!projects.has("Route")) {
+        written.hasFrameworkBase &&
+        !guards.base.some((name) => this.scoped.typeOf(place, name, 0) !== null);
+      if (!isShadowed(guards.routes)) {
         for (const route of written.routes) info.routes.push(this.template(place, route));
       }
-      if (!projects.has("Area")) info.area ??= written.area;
+      if (!isShadowed(guards.area)) info.area ??= written.area;
     }
     if (found.actions.length === 0) return;
-    const isUsed = this.scoped.opens(table, MVC);
+    const isUsed = this.scoped.opens(table, space);
     for (const written of found.actions) {
       const symbol = this.tables.symbol(written.symbol);
       const group = symbol && this.tables.groupOf(symbol.parentId ?? table.id);
       if (!symbol || !group || !this.steps.spend()) continue;
       const place = this.scoped.placeOf(table, symbol.id);
       const isFramework =
-        (isUsed || written.isQualified) && !written.guards.some((name) => this.isOwn(place, name));
+        (isUsed || written.isQualified) &&
+        !written.guards.some((name) => this.isOwn(place, name, attributeSuffix));
       const action: Action = {
         written,
         symbol,
@@ -139,6 +163,7 @@ export class ScopedRoutes {
       if (!this.steps.spend()) return;
       let child = written.child.kind === "router" ? written.child.name : null;
       let owner = table;
+      let isSure = !written.isDoubtful;
       if (written.child.kind === "call") {
         const found = this.scoped.call(table, written.child.reference);
         const [target] = found?.targets ?? [];
@@ -148,6 +173,10 @@ export class ScopedRoutes {
         if (!its) continue;
         owner = its;
         child = `/f${target.id}`;
+        // Solo por el nombre del método no se sabe que sea ese.
+        isSure &&=
+          found.confidence === "exact" ||
+          this.scoped.isExtensionCall(table, written.child.reference, target.id);
       }
       if (child === null) continue;
       const place = this.scoped.placeOf(table, written.from);
@@ -158,7 +187,7 @@ export class ScopedRoutes {
         this.routes.local(owner, child),
         written.router === null ? null : this.routes.local(table, written.router),
         pathOf(prefix.text),
-        prefix.isExact && !written.isDoubtful,
+        prefix.isExact && isSure,
       );
     }
   }
@@ -243,22 +272,24 @@ export class ScopedRoutes {
   /** Las acciones propias y heredadas. Una que sustituye a otra se queda con sus atributos. */
   private actionsOf(levels: readonly Group[]): Action[] {
     const found = new Map<string, Action>();
-    const waiting = new Set<string>();
+    /** Las que sustituyen a una de la base: heredan sus atributos. */
+    const overriding = new Set<string>();
     for (const level of levels) {
       for (const action of this.actions.get(level) ?? []) {
         if (!this.steps.spend()) return [...found.values()];
         const types = action.symbol.callable?.parameters.map(({ type }) => type?.text) ?? [];
         const key = `${action.symbol.name}(${types.join(",")})`.slice(0, MAX_PATH);
-        const isBare = action.verbs.length === 0 && action.routes.length === 0;
-        const isOverride = action.symbol.modifiers.includes("override");
         const derived = found.get(key);
-        if (!derived) {
+        if (derived && overriding.has(key)) {
+          const verbs = [...derived.verbs, ...action.verbs].slice(0, MAX_LEVELS);
+          const routes = [...derived.routes, ...action.routes].slice(0, MAX_LEVELS);
+          const isExcluded = derived.written.isExcluded || action.written.isExcluded;
+          const written = { ...derived.written, isExcluded };
+          found.set(key, { ...derived, written, verbs, routes });
+          if (!action.symbol.modifiers.includes("override")) overriding.delete(key);
+        } else if (!derived) {
           found.set(key, action);
-          if (isBare && isOverride) waiting.add(key);
-        } else if (waiting.has(key) && !(isBare && isOverride)) {
-          waiting.delete(key);
-          const { verbs, routes } = action;
-          found.set(key, { ...derived, verbs, routes });
+          if (action.symbol.modifiers.includes("override")) overriding.add(key);
         }
       }
     }
@@ -276,12 +307,16 @@ export class ScopedRoutes {
       const isPublic = group.symbols.some((it) => it.visibility === "public");
       const isAbstract = group.symbols.some((it) => it.modifiers.includes("abstract"));
       if (!isPublic || isAbstract || symbol.typeParameters.length > 0) continue;
+      // ASP.NET no descubre las anidadas en otra clase.
+      const parent = symbol.parentId && this.tables.symbol(symbol.parentId);
+      if (parent && parent.kind !== "namespace") continue;
       const levels = this.levels(group);
       const infos = levels.flatMap((level) => this.infos.get(level) ?? []);
       if (!infos.some(({ isMarked, hasBase }) => isMarked || hasBase)) continue;
+      if (infos.some(({ isExcluded }) => isExcluded)) continue;
       const routes = infos.find((info) => info.routes.length > 0)?.routes ?? [];
       const area = infos.find((info) => info.area !== null)?.area ?? null;
-      const name = symbol.name.replace(/Controller$/, "") || symbol.name;
+      const name = this.infos.get(group)?.name ?? symbol.name;
       for (const action of this.actionsOf(levels)) {
         if (!this.steps.spend()) return;
         if (action.written.isExcluded) continue;
@@ -312,10 +347,12 @@ export class ScopedRoutes {
     }
     const table = this.tables.module(symbol.moduleId);
     const place = table && this.scoped.placeOf(table, symbol.id);
-    if (!table || !place) return true;
+    const framework = table?.extraction.scoped?.routes.framework;
+    if (!table || !place || !framework) return true;
+    const { slots } = framework;
     for (const { method, template, isUnknown } of entries) {
       const own = template && this.template(place, template);
-      const isAbsolute = !!own && (own.text.startsWith("/") || own.text.startsWith("~/"));
+      const isAbsolute = !!own && own.text.startsWith("/");
       let bases: readonly (Template | null)[] = isAbsolute ? [null] : controller.routes;
       if (bases.length === 0) {
         // Rutas convencionales: no se adivinan.
@@ -329,20 +366,21 @@ export class ScopedRoutes {
         if (!this.steps.spend()) return false;
         let isExact = !isUnknown && (base?.isExact ?? true) && (own?.isExact ?? true);
         const fill = (text: string) =>
-          text.replace(/\[(controller|action|area)\]/gi, (token, word: string) => {
-            const key = word.toLowerCase();
-            if (key === "controller") return controller.name;
-            if (key === "action") return written.name;
+          text.replace(/\[[^[\]]{1,40}\]/g, (token) => {
+            const key = token.toLowerCase();
+            if (key === slots.controller) return controller.name;
+            if (key === slots.action) return written.name;
+            if (key !== slots.area) return token;
             if (controller.area === null) isExact = false;
             return controller.area ?? token;
           });
-        const tail = own ? own.text.replace(/^~/, "") : "";
+        const tail = own?.text ?? "";
         const path = pathOf(fill(`${base?.text ?? ""}/${tail}`));
         const raw = [base?.raw, own?.raw].filter((part) => part !== undefined).join("/");
         const confidence = isExact ? "exact" : "inferred";
         const at = { path: table.path, span: written.span };
         const endpoint = { method, path, rawPath: raw.slice(0, MAX_PATH), at };
-        if (!add({ ...endpoint, framework: FRAMEWORK, handlerId: symbol.id, confidence })) {
+        if (!add({ ...endpoint, framework: framework.name, handlerId: symbol.id, confidence })) {
           return false;
         }
       }
@@ -367,7 +405,7 @@ export class ScopedRoutes {
       method: written.method,
       path: pathOf(text),
       rawPath: written.template.raw,
-      framework: FRAMEWORK,
+      framework: table.extraction.scoped?.routes.framework.name ?? "",
       handlerId,
       isExact: isExact && written.isExact,
       at: { path: table.path, span: written.span },

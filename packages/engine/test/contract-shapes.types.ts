@@ -158,6 +158,7 @@ interface SpecRawReference {
   arity?: number;
   args?: number;
   through?: string[];
+  receiverArity?: number;
 }
 interface SpecProjectIndex {
   has(path: FilePath): boolean;

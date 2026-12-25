@@ -113,6 +113,8 @@ export interface ScopedModule {
   types: TypeUse[];
   /** El tipo escrito de cada campo y propiedad. */
   members: { symbol: SymbolId; type: TypeRef }[];
+  /** Los parámetros del constructor principal de un `partial`, que se ven desde sus otras partes. */
+  captured: { symbol: SymbolId; name: string; type: TypeRef | null }[];
   /** Los métodos que se llaman como si fueran de su primer parámetro. */
   extensions: SymbolId[];
   routes: ScopedRoutes;
@@ -133,10 +135,17 @@ export interface ScopedController {
   isMarked: boolean;
   /** Hereda, por su nombre, de la clase controlador del marco. */
   hasFrameworkBase: boolean;
+  /** Un atributo dice que no lo es, también para las que hereden. */
+  isExcluded: boolean;
   routes: RouteTemplate[];
   area: string | null;
-  /** Lo que da por hecho que es del marco: si algo del proyecto se llama así, no vale. */
-  guards: string[];
+  /** Lo que sustituye al marcador del controlador en sus rutas. */
+  name: string;
+  /**
+   * Lo que da por hecho que es del marco: si algo del proyecto se llama así, no vale. Atributos,
+   * salvo `base`, que son clases.
+   */
+  guards: { marker: string[]; base: string[]; routes: string[]; area: string[] };
   /** Algo del marco se ha escrito con su espacio de nombres entero. */
   isQualified: boolean;
 }
@@ -179,7 +188,19 @@ export interface ScopedMount {
   isDoubtful?: boolean;
 }
 
+/** Lo que el enlazador tiene que saber del marco web, y no lo nombra él. */
+export interface ScopedFramework {
+  name: string;
+  /** El espacio de nombres sin el que sus atributos y clases base no se sabe que lo sean. */
+  space: string;
+  /** Con lo que acaba el nombre de una clase de atributo. */
+  attributeSuffix: string;
+  /** Los marcadores de una plantilla, en minúsculas. */
+  slots: { controller: string; action: string; area: string };
+}
+
 export interface ScopedRoutes {
+  framework: ScopedFramework;
   /** Las constantes de texto, que pueden ser una ruta. */
   constants: { symbol: SymbolId; pieces: PathPiece[] }[];
   controllers: ScopedController[];
@@ -346,6 +367,8 @@ export interface RawReference {
   args?: number;
   /** Los miembros por los que se pasa desde el receptor hasta lo que se llama. */
   through?: string[];
+  /** Los argumentos genéricos del tipo del receptor, si tiene. */
+  receiverArity?: number;
 }
 
 export interface ProjectIndex {
