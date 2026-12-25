@@ -22,7 +22,8 @@
         "home calls requests.get",
         "home calls (dict).get",
         "set_flag calls (FastAPI).put",
-        "change_settings calls (FastAPI).patch"
+        "change_settings calls (FastAPI).patch",
+        "- calls (FastAPI).add_api_route"
       ],
       "functions": ["home 1", "set_flag 1", "change_settings 1"]
     },
@@ -197,12 +198,15 @@
     "GET / fast/main.py#home [fastapi] (fast/main.py:19)",
     "PUT /{VERSION}/flags/:name fast/main.py#set_flag ? [fastapi] (fast/main.py:25)",
     "PATCH /admin/settings fast/main.py#change_settings [fastapi] (fast/main.py:30)",
+    "GET /start fast/main.py#home [fastapi] (fast/main.py:35)",
+    "POST /start fast/main.py#home [fastapi] (fast/main.py:35)",
     "GET /api/v1/users fast/routers/users.py#list_users [fastapi] (fast/routers/users.py:6)",
     "POST /api/v1/users fast/routers/users.py#create_user [fastapi] (fast/routers/users.py:11)",
     "GET /api/v1/users/:user_id fast/routers/users.py#read_user [fastapi] (fast/routers/users.py:16)",
     "DELETE /api/v1/users/:user_id/files/*file_path fast/routers/users.py#delete_file [fastapi] (fast/routers/users.py:21)",
     "GET /api/v1/users/search fast/routers/users.py#search [fastapi] (fast/routers/users.py:26)",
     "HEAD /api/v1/users/search fast/routers/users.py#search [fastapi] (fast/routers/users.py:26)",
+    "WEBSOCKET /api/v1/users/feed fast/routers/users.py#feed [fastapi] (fast/routers/users.py:31)",
     "GET /products shop/views.py#ProductList [django] (shop/product_urls.py:7)",
     "POST /products shop/views.py#ProductList [django] (shop/product_urls.py:7)",
     "ANY /products/:pk shop/views.py#ProductDetail [django] (shop/product_urls.py:8)",

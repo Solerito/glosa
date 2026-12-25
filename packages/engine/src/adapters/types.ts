@@ -310,6 +310,8 @@ export type ExtractedEndpoint = Omit<Endpoint, "framework"> & {
    * escrito. Sin saber quién es, el endpoint es `inferred`.
    */
   methodsFromHandler?: boolean;
+  /** Solo es una ruta si el enrutador resulta ser de este marco: en los demás, eso no la declara. */
+  requiredFramework?: string;
 };
 
 /** `export`: lo que el propio módulo exporta con ese nombre, como `export { GET } from "./x"`. */

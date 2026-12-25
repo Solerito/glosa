@@ -15,7 +15,16 @@ import type {
 import { chainOf } from "./annotations";
 import type { Context, Draft } from "./context";
 import { literalValue } from "./docstring";
-import { find, fullName, MAX_WRITTEN, meaningOf, moduleOf, type Scope, typeOfName } from "./scopes";
+import {
+  type ClassInfo,
+  find,
+  fullName,
+  MAX_WRITTEN,
+  meaningOf,
+  moduleOf,
+  type Scope,
+  typeOfName,
+} from "./scopes";
 import type { CallSite, Made, Usage } from "./usage";
 
 /** Por archivo, de cada cosa (R25 de la 1.5). */
@@ -41,6 +50,11 @@ const METHODS: readonly Method[] = ["GET", "POST", "PUT", "PATCH", "DELETE", "HE
 const VERBS: ReadonlyMap<string, Method> = new Map(
   METHODS.map((method) => [method.toLowerCase(), method]),
 );
+
+/** Las llamadas de FastAPI a las que se les da la función como argumento. */
+const ADDING: ReadonlySet<string> = new Set(["add_api_route", "add_api_websocket_route"]);
+/** Las que declaran una ruta de `websocket`. No es un verbo: no vale en una lista de `methods`. */
+const WEBSOCKET: ReadonlySet<string> = new Set(["websocket", "add_api_websocket_route"]);
 
 /** Qué crea cada nombre completo de los marcos. `isRoot`: es la aplicación. */
 const ROUTERS: ReadonlyMap<string, RouterKind> = new Map(
@@ -94,6 +108,15 @@ const normalize = (literal: string) =>
     );
 
 const fullPath = (chunks: readonly Chunk[]) => pathOf(chunks, normalize);
+
+/** El último; si según lo que corra es uno u otro, no se sabe. */
+function samePrefix(prefixes: readonly (RawPrefix | undefined)[]): RawPrefix | undefined {
+  const own = prefixes.at(-1);
+  const written = (prefix: RawPrefix | undefined) => JSON.stringify(prefix ?? null);
+  const last = written(own);
+  if (prefixes.every((prefix) => written(prefix) === last)) return own;
+  return { prefix: "/", prefixFrom: null, ...own, isExact: false };
+}
 
 /** El paréntesis que cierra el de `open`; -1 si no lo hay. */
 function closingOf(text: string, open: number): number {
@@ -201,6 +224,8 @@ class Builder {
   };
   /** Los enrutadores de cada ámbito, por el nombre de su variable. */
   private readonly declared = new Map<Scope, Map<string, Declared>>();
+  /** Los que cada clase guarda en `self`, por el nombre del atributo. */
+  private readonly saved = new Map<ClassInfo, Map<string, Referred>>();
   /** Cuántos llevan ya cada nombre: dos de sitios distintos no pueden compartirlo. */
   private readonly taken = new Map<string, number>();
   private readonly routers = new Map<string, RawRouter>();
@@ -449,6 +474,7 @@ class Builder {
     }
     this.declareParameters();
     this.settle();
+    this.declareSaved();
   }
 
   /** Lo que crea algo de los marcos, por el nombre al que se asigna y en orden. */
@@ -492,11 +518,7 @@ class Builder {
     const last = list.at(-1) as Made & { kind: RouterKind };
     const isOne = list.some(({ isConditional }) => isConditional);
     const prefixes = list.map(({ call, kind }) => this.ownPrefix(call, kind, scope));
-    let own = prefixes.at(-1);
-    const written = (prefix: RawPrefix | undefined) => JSON.stringify(prefix ?? null);
-    if (isOne && prefixes.some((prefix) => written(prefix) !== written(own))) {
-      own = { prefix: "/", prefixFrom: null, ...own, isExact: false };
-    }
+    const own = isOne ? samePrefix(prefixes) : prefixes.at(-1);
     const unique = this.unique(plain);
     let target: Target = { ...last.kind, router: unique };
     for (const [index, { at, kind }] of list.entries()) {
@@ -534,6 +556,68 @@ class Builder {
         this.addRouterFor(target);
       }
     }
+  }
+
+  /**
+   * `self.router = APIRouter()` (R10 de la 3.7): uno por clase y atributo, se cree donde se cree.
+   * Solo de FastAPI.
+   */
+  private declareSaved(): void {
+    const subclasses = this.subclasses();
+    type Creation = Usage["saved"][number] & { kind: RouterKind };
+    const found = new Map<ClassInfo, Map<string, Creation[]>>();
+    for (const made of this.usage.saved) {
+      const { cls, name, scope, call } = made;
+      const kind = this.creates(scope, call.childForFieldName("function"), subclasses);
+      if (kind?.framework !== "fastapi") continue;
+      let names = found.get(cls);
+      if (!names) {
+        names = new Map();
+        found.set(cls, names);
+      }
+      const list = names.get(name);
+      if (list) list.push({ ...made, kind });
+      else names.set(name, [{ ...made, kind }]);
+    }
+    for (const [cls, names] of found) {
+      const routers = new Map<string, Referred>();
+      this.saved.set(cls, routers);
+      for (const [name, list] of names) {
+        const bound = cls.attributes.get(name);
+        const positions = new Set(list.map(({ at }) => at));
+        // Además se le da otra cosa: como con un nombre del módulo, sus rutas no son seguras.
+        const isDoubtful =
+          !!bound &&
+          (bound.aliases.length > 0 ||
+            bound.writes > MAX_WRITTEN ||
+            bound.written.some((at) => !positions.has(at)));
+        const target: Target = {
+          framework: "fastapi",
+          // Con una `/` no se busca desde otro archivo, y los paréntesis no son de ningún nombre.
+          router: this.unique("(self)/"),
+          isRoot: list.every(({ kind }) => kind.isRoot),
+        };
+        const prefixes = list.map(({ call, kind, scope }) => this.ownPrefix(call, kind, scope));
+        this.addRouterFor(target, samePrefix(prefixes));
+        routers.set(name, { ...target, isDoubtful });
+      }
+    }
+  }
+
+  /** La clase, si `self.x` es de verdad del objeto del método en el que está. */
+  private classOf(scope: Scope, chain: readonly string[]): ClassInfo | null {
+    const [root = ""] = chain;
+    if (chain.length !== 2) return null;
+    const found = find(scope, root);
+    const isSelf = found?.self === root && (found.names.get(root)?.writes ?? 0) === 0;
+    return isSelf ? found.cls : null;
+  }
+
+  /** El enrutador que hay en `self.x`, si la clase lo crea. */
+  private savedTarget(scope: Scope, node: SyntaxNode | null): Referred | null {
+    const chain = node && chainOf(this.context.source, node);
+    const cls = chain && this.classOf(scope, chain);
+    return cls ? (this.saved.get(cls)?.get(chain[1] as string) ?? null) : null;
   }
 
   /** En orden, y marcados los nombres a los que además se les da otra cosa. */
@@ -682,17 +766,20 @@ class Builder {
     return [...found];
   }
 
-  /** La función o la clase que atiende, escrita como argumento. */
-  private handler(written: SyntaxNode, scope: Scope): Handler {
+  /**
+   * La función o la clase que atiende, escrita como argumento. `onSelf`: la ruta es de un enrutador
+   * de `self`, y `self.x` es el método de la clase.
+   */
+  private handler(written: SyntaxNode, scope: Scope, onSelf = false): Handler {
     let node: SyntaxNode | null = written;
     for (let wrapper = 0; node && wrapper <= MAX_WRAPPERS; wrapper += 1) {
-      if (node.type !== "call") return this.named(node, scope, false);
+      if (node.type !== "call") return this.named(node, scope, false, onSelf);
       const callee: SyntaxNode | null = node.childForFieldName("function");
       if (callee?.type === "attribute") {
         const attribute = callee.childForFieldName("attribute");
         const object = callee.childForFieldName("object");
         if (attribute && this.text(attribute) === "as_view" && object) {
-          return this.named(object, scope, true);
+          return this.named(object, scope, true, onSelf);
         }
       }
       // Con más de un argumento no se sabe cuál es la vista: no es un envoltorio.
@@ -702,9 +789,16 @@ class Builder {
     return null;
   }
 
-  private named(node: SyntaxNode, scope: Scope, isClass: boolean): Handler {
+  private named(node: SyntaxNode, scope: Scope, isClass: boolean, onSelf: boolean): Handler {
     const chain = chainOf(this.context.source, node);
     if (!chain) return null;
+    const cls = onSelf ? this.classOf(scope, chain) : null;
+    if (cls) {
+      const name = chain[1] as string;
+      // `self.leer = otro`: puede que no atienda lo que se ha declarado.
+      if (cls.attributes.has(name) || name.length > MAX_NAME) return null;
+      return { name, receiver: { kind: "self" } };
+    }
     const { kind } = meaningOf(scope, chain[0] as string);
     // Lo local de una función no se busca fuera, ni un import que arriba es otra cosa.
     if (kind === "local" || kind === "unsafe") return null;
@@ -716,33 +810,48 @@ class Builder {
     return { name, receiver, ...(isClass && { isClass }) };
   }
 
-  /** `@app.get("/x")`, `@app.route(…)` y `app.add_url_rule(…)`. */
-  private route(site: CallSite, verb: string, name: SyntaxNode, target: Referred): void {
+  /** `@app.get("/x")`, `@app.route(…)`, `app.add_url_rule(…)` y `app.add_api_route(…)`. */
+  private route(
+    site: CallSite,
+    verb: string,
+    name: SyntaxNode,
+    target: Referred,
+    onSelf: boolean,
+  ): void {
     const { node, scope, decorates, applied } = site;
     const { positional, named, hasSplat } = this.argumentsOf(node);
     const isRule = verb === "add_url_rule";
     const written = positional[0] ?? named.get("path") ?? named.get("rule");
     if (!written) return;
+    const isAdded = ADDING.has(verb);
+    const added = isAdded ? (positional[1] ?? named.get("endpoint")) : undefined;
+    // Sin la función, el código está a medias: no hay ruta.
+    if (isAdded && !added) return;
     const chunks = this.chunks(written, scope);
     const [first] = chunks;
     // Sin saber de qué es, hace falta que parezca una ruta: `@patch.object("x")` no lo es.
     if (target.framework === null && first && !(first.fixed && first.text.startsWith("/"))) return;
     const { path, rawPath, isExact } = fullPath(chunks);
     let methods: (Method | "ANY")[] | null;
-    const single = VERBS.get(verb);
+    const single = WEBSOCKET.has(verb) ? "WEBSOCKET" : VERBS.get(verb);
     if (single) methods = [single];
     else {
       const list = named.get("methods");
-      methods = list ? this.methods(list) : ["GET"];
+      // En `add_api_route`, `None` es no decirlos.
+      const isUnsaid = !list || (isAdded && list.type === "none");
+      methods = isUnsaid ? ["GET"] : this.methods(list);
     }
-    const view = applied ?? (isRule ? (named.get("view_func") ?? positional[2]) : undefined);
-    const handler = view ? this.handler(view, scope) : null;
+    const argument = isRule ? (named.get("view_func") ?? positional[2]) : added;
+    const view = applied ?? argument;
+    const handler = view ? this.handler(view, scope, onSelf) : null;
     // `**opciones` puede traer los métodos que no se han escrito.
     const isOpen = hasSplat && !single && !named.has("methods");
     // Una clase dada sin `methods` atiende los verbos que tenga.
     const byClass = isRule && handler?.isClass === true && !named.has("methods");
     if (byClass) methods = ["ANY"];
     const isSure = isExact && methods !== null && !isOpen && !target.isDoubtful;
+    // De un objeto de otro archivo se sabrá al enlazar: esto solo lo declara FastAPI.
+    const isFastapi = isAdded || WEBSOCKET.has(verb);
     for (const method of methods ?? ["ANY" as const]) {
       const endpoint = {
         method,
@@ -753,8 +862,9 @@ class Builder {
         router: target.router,
         handler,
         ...(byClass && { methodsFromHandler: true }),
+        ...(isFastapi && target.framework === null && { requiredFramework: "fastapi" }),
       };
-      const draft = isRule || applied ? null : (decorates?.draft ?? null);
+      const draft = isRule || isAdded || applied ? null : (decorates?.draft ?? null);
       if (!this.addEndpoint(endpoint, this.rangeOf(node, name), draft)) return;
     }
   }
@@ -824,21 +934,31 @@ class Builder {
       if (decorates) this.decorator(site, callee);
       if (callee?.type !== "attribute") continue;
       const attribute = callee.childForFieldName("attribute");
-      const target = attribute && this.target(scope, callee.childForFieldName("object"));
-      if (!attribute || !target) continue;
+      if (!attribute) continue;
+      const object = callee.childForFieldName("object");
+      // El de `self` solo declara rutas: dónde se monta el de cada objeto no se sigue.
+      const saved = this.savedTarget(scope, object);
+      const target = saved ?? this.target(scope, object);
+      if (!target) continue;
       const method = this.text(attribute);
       const { framework } = target;
       const isRoute =
         (decorates !== null || site.applied !== undefined) &&
         (VERBS.has(method) ||
+          (method === "websocket" && framework !== "flask") ||
           (method === "route" && framework !== "fastapi") ||
           (method === "api_route" && framework !== "flask"));
-      if (isRoute || (method === "add_url_rule" && framework !== "fastapi")) {
-        this.route(site, method, attribute, target);
+      if (
+        isRoute ||
+        (method === "add_url_rule" && framework !== "fastapi") ||
+        (ADDING.has(method) && framework !== "flask")
+      ) {
+        this.route(site, method, attribute, target, saved !== null);
       } else if (
-        method === "mount" ||
-        (method === "include_router" && framework !== "flask") ||
-        (method === "register_blueprint" && framework !== "fastapi")
+        !saved &&
+        (method === "mount" ||
+          (method === "include_router" && framework !== "flask") ||
+          (method === "register_blueprint" && framework !== "fastapi"))
       ) {
         this.mount(site, method, target);
       }

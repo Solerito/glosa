@@ -27,6 +27,7 @@ import type { CancelSignal, CodeParser } from "./parsing/code-parser";
 import { GrammarLoadError } from "./parsing/grammar-loader";
 import { RuntimeCrashedError, RuntimeLoadError } from "./parsing/runtime";
 import type { EngineErrorCode, EngineEvent } from "./protocol";
+import { DEFAULT_MARKS, marksFor } from "./security/finding";
 import { hideSecrets, maskHidden, redactSecrets } from "./security/redact";
 import { redactDoc, redactSymbol } from "./security/symbols";
 
@@ -100,6 +101,12 @@ class Redaction {
   private readonly clean = new Set<string>();
   /** Los archivos cuyo adaptador pide las formas de clave de C#. */
   readonly extended = new Set<FilePath>();
+  /** Los archivos que ya llevaban escritas las letras que hacen de marca, y cuáles se han usado. */
+  readonly marks = new Map<FilePath, string>();
+
+  private marked(path: FilePath | null, text: string) {
+    return maskHidden(text, path === null ? undefined : this.marks.get(path));
+  }
 
   private forms(path: FilePath | null) {
     return { extended: path !== null && this.extended.has(path) };
@@ -111,7 +118,7 @@ class Redaction {
   }
 
   text(path: FilePath | null, written: string): string {
-    const hidden = maskHidden(written);
+    const hidden = this.marked(path, written);
     const { text, count } = redactSecrets(hidden.text, this.forms(path));
     this.add(path, hidden.count + count);
     return text;
@@ -124,7 +131,7 @@ class Redaction {
    */
   unhide<T>(path: FilePath, value: T): T {
     if (typeof value === "string") {
-      const { text, count } = maskHidden(value);
+      const { text, count } = this.marked(path, value);
       this.add(path, count);
       return text as T;
     }
@@ -236,7 +243,9 @@ function redactLinked(linked: LinkResult, redaction: Redaction): LinkResult {
               packageName:
                 target.packageName === null
                   ? null
-                  : redactSecrets(maskHidden(target.packageName).text, { extended: false }).text,
+                  : redactSecrets(maskHidden(target.packageName, redaction.marks.get(path)).text, {
+                      extended: false,
+                    }).text,
             }
           : target,
       ),
@@ -476,6 +485,8 @@ class Analysis {
     const { path } = record;
     const extended = adapter.extendedSecrets ?? false;
     if (extended) this.redaction.extended.add(path);
+    const marks = marksFor(source);
+    if (marks !== DEFAULT_MARKS) this.redaction.marks.set(path, marks);
     const code = hideSecrets(source, { extended });
     const grammar = adapter.grammarFor(path);
     if (!this.unavailable.has(grammar) && !this.attempted.has(grammar)) {
