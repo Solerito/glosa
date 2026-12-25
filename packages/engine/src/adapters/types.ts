@@ -35,8 +35,8 @@ export interface ExtractInput {
 }
 
 /**
- * Qué más hay en el proyecto. Va con la entrada sin cambiar el contrato: solo lo mira Python, que
- * saca el paquete de sus vecinos.
+ * Qué más hay en el proyecto. Va con la entrada sin cambiar el contrato: solo lo mira quien
+ * saca el paquete de un archivo de sus vecinos.
  */
 export interface ProjectFiles {
   has?: (path: FilePath) => boolean;
@@ -54,6 +54,30 @@ export interface FileExtraction {
   /** Las constantes del módulo que son una ruta: pueden ser el prefijo de un montaje de otro. */
   constants: RawConstant[];
   diagnostics: Diagnostic[];
+  /**
+   * Un módulo abierto: lo que no exporta también se puede importar por su nombre, y la relación es
+   * segura.
+   */
+  open?: {
+    /**
+     * No dice qué exporta, así que quien se lleva todo lo suyo se lleva también lo que él se ha
+     * llevado entero de otros.
+     */
+    passesStars: boolean;
+    /** Desde `self`, un tipo o el nombre de la clase se ven los miembros `static` y los demás. */
+    seesStatic: boolean;
+    /** Llamar a una clase la crea: si el destino lo es, la relación es `instantiates`. */
+    mayConstruct: boolean;
+  };
+  /** Los verbos que contesta un símbolo cuando atiende como vista. */
+  verbs?: RawVerbs[];
+}
+
+export interface RawVerbs {
+  symbol: SymbolId;
+  methods: Endpoint["method"][];
+  /** La lista está escrita de forma que no se lee: puede ser cualquiera. */
+  isUnknown?: boolean;
 }
 
 export interface RawConstant {
@@ -72,6 +96,20 @@ export interface RawRouter {
   framework: string;
   /** Es la aplicación: si nadie la monta, sus rutas están completas. */
   isRoot: boolean;
+  /** Su propio prefijo: se suma al de donde se monte, salvo que el montaje lo sustituya. */
+  own?: RawPrefix;
+}
+
+/** Un prefijo escrito, quizá con un nombre de otro archivo que hay que buscar. */
+export interface RawPrefix {
+  prefix: string;
+  /**
+   * Un nombre de otro archivo que puede ser el prefijo. Si es una constante de ruta, se pone en
+   * lugar de `prefix`; si se puede llamar o es de un paquete y `prefix` es `/`, no lo era.
+   */
+  prefixFrom: string | null;
+  /** El prefijo se conoce entero. */
+  isExact: boolean;
 }
 
 /**
@@ -86,7 +124,17 @@ export type ExtractedEndpoint = Omit<Endpoint, "framework"> & {
   /** El objeto donde se declara, para aplicarle después su prefijo. */
   router: string | null;
   /** Quien lo atiende, si tiene nombre. El enlazador rellena `handlerId`. */
-  handler: { name: string; receiver: HandlerReceiver } | null;
+  handler: {
+    name: string;
+    receiver: HandlerReceiver;
+    /** Puede ser una clase, y no solo algo que se llama. */
+    isClass?: boolean;
+  } | null;
+  /**
+   * El método lo dice quien atiende, con sus `verbs`: sale uno por cada verbo, y si no tiene, el
+   * escrito. Sin saber quién es, el endpoint es `inferred`.
+   */
+  methodsFromHandler?: boolean;
 };
 
 /** `export`: lo que el propio módulo exporta con ese nombre, como `export { GET } from "./x"`. */
@@ -96,7 +144,7 @@ export type HandlerReceiver = RawReference["receiver"] | { kind: "export" };
  * `app.use("/api", router)`: suele estar en otro archivo que las rutas. `router: null`: se monta en
  * la aplicación misma o en algo sin nombre.
  */
-export interface RawMount {
+export interface RawMount extends RawPrefix {
   router: string | null;
   child:
     | { kind: "name"; name: string }
@@ -107,14 +155,8 @@ export interface RawMount {
     | { kind: "module"; specifier: string; member: string | null }
     /** Todos los de ese marco, estén donde estén. Si hay varios distintos, no se aplica ninguno. */
     | { kind: "framework"; framework: string };
-  prefix: string;
-  /**
-   * Un nombre de otro archivo que puede ser el prefijo. Si es una constante de ruta, se pone en
-   * lugar de `prefix`; si se puede llamar o es de un paquete y `prefix` es `/`, no lo era.
-   */
-  prefixFrom: string | null;
-  /** El prefijo se conoce entero. */
-  isExact: boolean;
+  /** El prefijo sustituye al propio del hijo en vez de sumarse delante. */
+  replaces?: boolean;
   /** El hijo recibe el enrutador: lo que declara sin saber su marco es del marco del padre. */
   passes: boolean;
   span: Span;
@@ -124,8 +166,11 @@ export interface RawImport {
   specifier: string;
   kind: "static" | "dynamic" | "reexport";
   typeOnly: boolean;
-  /** `*` y `default` incluidos. */
-  names: { imported: string; local: string }[];
+  /**
+   * `*` y `default` incluidos. Con `local: "*"` se abre todo lo que exporta el destino. Con
+   * `submodule`, si el destino no declara `imported`, el import es del módulo de ese especificador.
+   */
+  names: { imported: string; local: string; submodule?: string }[];
   span: Span;
 }
 
@@ -134,17 +179,27 @@ export interface RawReference {
   from: ModuleId | SymbolId;
   name: string;
   span: Span;
-  receiver: { kind: "none" | "self" | "super" | "expression" } | { kind: "name"; name: string };
+  receiver:
+    | { kind: "none" | "self" | "super" | "expression" }
+    | { kind: "name"; name: string }
+    /** El tipo escrito de lo que se llama: el método se busca en él. */
+    | { kind: "type"; name: string };
   /**
    * Se llama como un método de los tipos integrados del lenguaje, como `map`: sin saber de quién es,
    * el nombre no dice nada.
    */
   builtinName: boolean;
+  /** El nombre puede no ser lo que parece: la relación no pasa de deducida. */
+  isDoubtful?: boolean;
+  /** De una base de fuera: no trae verbos a una vista. */
+  bringsNoVerbs?: boolean;
 }
 
 export interface ProjectIndex {
   /** Si el archivo está en el proyecto. */
   has(path: FilePath): boolean;
+  /** Todas las rutas del inventario. */
+  paths(): readonly FilePath[];
   /** Si además se analiza: lo compilado puede estar y no analizarse. */
   isAnalyzed(path: FilePath): boolean;
   /** Los que admite `readConfig`. */
@@ -156,7 +211,8 @@ export interface ProjectIndex {
 
 export type ImportResolution =
   | { kind: "modules"; ids: ModuleId[] }
-  | { kind: "external"; packageName: string | null }
+  /** `name`: cómo llamar a lo que no tiene paquete, si no es con lo que se ha escrito. */
+  | { kind: "external"; packageName: string | null; name?: string }
   | { kind: "unresolved" }
   /** Se agotó el tope de trabajo antes de saberlo. */
   | { kind: "exhausted" };

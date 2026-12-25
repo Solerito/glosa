@@ -101,6 +101,8 @@ const LAYERS = new Map<string, Layer>([
   // Solo quien coloca los diagramas. `mermaid` es de las pruebas: en `src` no entra.
   ["generators/diagrams", { folders: ["model"], packages: ["@dagrejs/dagre"] }],
   ["adapters", { folders: ["model", "parsing"], packages: [] }],
+  // `pyproject.toml` dice desde qué carpetas se importa.
+  ["adapters/python", { folders: ["model", "parsing"], packages: ["smol-toml"] }],
   ["linking", { folders: ["model"], modules: ["adapters/types"], packages: [] }],
   ["explain", { folders: ["model", "security"], packages: ["zod"] }],
   ["protocol.ts", ONLY_MODEL],

@@ -25,6 +25,7 @@ export function indexOf(files: readonly FilePath[], configs: Configs = {}): Proj
   const all = new Set([...files, ...texts.keys()]);
   return {
     has: (path) => all.has(path),
+    paths: () => [...all],
     isAnalyzed: (path) => all.has(path) && isAnalyzed(path),
     configPaths: () => [...texts.keys()],
     readConfig: (path) => texts.get(path) ?? null,

@@ -22,6 +22,8 @@ const files = [
   "projects/ts-workspace",
   "projects/ts-api",
   "projects/py-basic",
+  "projects/py-workspace",
+  "projects/py-api",
   "projects/cs-basic",
   "broken",
 ].flatMap((folder) =>
@@ -157,7 +159,10 @@ describe.each(["ts-basic", "js-basic", "py-basic"])("expected.json de %s", (proj
   });
 });
 
-it.each(["ts-workspace", "ts-api"])("expected.json de %s, enlazado", async (project) => {
-  const described = await describeProject(readFolder(`projects/${project}`));
-  expect(JSON.parse(JSON.stringify(described))).toEqual(expectedOf(project));
-});
+it.each(["ts-workspace", "ts-api", "py-workspace", "py-api"])(
+  "expected.json de %s, enlazado",
+  async (project) => {
+    const described = await describeProject(readFolder(`projects/${project}`));
+    expect(JSON.parse(JSON.stringify(described))).toEqual(expectedOf(project));
+  },
+);

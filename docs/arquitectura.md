@@ -1,6 +1,6 @@
 # Arquitectura
 
-Describe lo que hay hoy (hasta la tarea 3.1). Lo planeado está en `PLAN.md`. Desplegado en <https://glosa-liard.vercel.app>; ver `docs/despliegue.md`.
+Describe lo que hay hoy (hasta la tarea 3.2). Lo planeado está en `PLAN.md`. Desplegado en <https://glosa-liard.vercel.app>; ver `docs/despliegue.md`.
 
 ## Monorepo
 - Gestor: pnpm 12.30.1. `pnpm-workspace.yaml` declara `packages/*` y `apps/*`; hoy existen `packages/engine` y `apps/web`.
@@ -39,7 +39,7 @@ Carpetas y archivos:
 - `src`: código del motor. Su `tsconfig.json` hereda la base y añade `skipLibCheck`.
 - `test`: pruebas con Vitest. Su `tsconfig.json` añade `types: ["node"]` y `skipLibCheck`.
 - `vitest.config.ts` lleva `fsModuleCache: false`: con la caché, los archivos nuevos no se prueban y no avisa. Lleva también `server.deps.inline: ["web-tree-sitter"]`, para que `vi.resetModules` arranque un runtime nuevo.
-- Dependencias: `web-tree-sitter` 0.27.3, `zod` 4.6.7, `fflate` 0.8.4 (solo en `generators/export`), `smol-toml` 1.9.1 y `yaml` 2.9.1 (solo en `analysis/`), `markdown-it` 15.2.0 (solo en `generators/readme`) y `@dagrejs/dagre` 3.1.5 (solo en `generators/diagrams`).
+- Dependencias: `web-tree-sitter` 0.27.3, `zod` 4.6.7, `fflate` 0.8.4 (solo en `generators/export`), `smol-toml` 1.9.1 (en `analysis/` y `adapters/python`), `yaml` 2.9.1 (solo en `analysis/`), `markdown-it` 15.2.0 (solo en `generators/readme`) y `@dagrejs/dagre` 3.1.5 (solo en `generators/diagrams`).
 - `package.json` declara `sideEffects`, para que el empaquetador de la web pueda quitar lo que no se usa. La única excepción es `src/model/schema.ts`, que configura `zod` al importarse (ver «`zod` sin JIT»): si se quitara, saltaría la CSP. `test/side-effects.test.ts` comprueba que ningún otro módulo de `src` hace nada al importarse.
 
 ## `analyzeProject`
@@ -354,11 +354,12 @@ La CSP del worker no permite `eval`, y `zod` lo prueba para compilar sus esquema
 - `adapters/types.ts`: `LanguageAdapter` y lo que entrega sin enlazar (`FileExtraction`, `RawImport`, `RawReference`, `RawMount`, `ProjectIndex`, `ImportResolution`).
   - `ProjectFiles` es un tipo aparte de `ExtractInput`, con `has`. Solo lo mira Python, para saber qué carpetas son paquetes.
   - `RawReference.builtinName`: el método se llama como uno de los tipos integrados (`map`, `get`…). Sin saber de quién es, el nombre no dice nada (R8 de la 1.4).
-  - `ImportResolution` puede ser `modules`, `external`, `unresolved` o `exhausted`. `exhausted` significa que se agotó el tope antes de saberlo.
+  - `ImportResolution` puede ser `modules`, `external`, `unresolved` o `exhausted`. `exhausted` significa que se agotó el tope antes de saberlo. `external` puede llevar `name`, para enseñar lo que no tiene paquete. `modules` sin ninguno es una carpeta sin archivo al que apuntar.
+  - Los campos opcionales que añadió la 3.2 están en «Campos opcionales del contrato», en «Enlazador».
   - `ProjectIndex.has` dice si un archivo está en el proyecto, e `isAnalyzed`, si además se analiza. Con eso se prefiere la fuente a lo compilado.
 
 ## Adaptadores
-Sacan de un árbol lo que declara y usa un archivo, y dicen a qué apunta cada import. Python, de momento, solo saca lo que declara. Los requisitos están en `docs/specs/fase-1/1.3-adaptador-typescript-simbolos.md`, `docs/specs/fase-1/1.4-enlazador-y-relaciones.md` y `docs/specs/fase-3/3.1-python-simbolos.md`.
+Sacan de un árbol lo que declara y usa un archivo, y dicen a qué apunta cada import. Los requisitos están en `docs/specs/fase-1/1.3-adaptador-typescript-simbolos.md`, `docs/specs/fase-1/1.4-enlazador-y-relaciones.md`, `docs/specs/fase-3/3.1-python-simbolos.md` y `docs/specs/fase-3/3.2-python-relaciones-y-endpoints.md`.
 
 ### Registro
 - `registry.ts` define `SymbolAdapter`: `LanguageAdapter` sin `renderDoc` (planeado en la 4.4). Tiene `id`, `label`, `extensions`, `grammarFor`, `extract` y `resolveImport`.
@@ -375,12 +376,22 @@ Sacan de un árbol lo que declara y usa un archivo, y dicen a qué apunta cada i
 | `hash.ts` | El resumen y cómo se monta `hashText` con los símbolos anidados. |
 | `result.ts` | Cuántos símbolos y exportaciones caben, líneas del archivo y el aviso `limit-reached`. |
 | `size.ts` | Bytes UTF-8 del JSON y cuántos elementos caben. |
+| `route-path.ts` | Junta los trozos y constantes de una ruta y la normaliza. Lo usan TypeScript y Python. |
 
 ### Python (`adapters/python`)
 | Archivo | Qué hace |
 |---|---|
-| `adapter.ts` | El adaptador. `resolveImport` responde siempre `unresolved`, sin aviso. |
+| `adapter.ts` | El adaptador. |
 | `extract.ts` | `extractFile`: une el resto y saca el espacio de nombres. |
+| `usage.ts` | Apunta imports, usos, ámbitos y llamadas de rutas. |
+| `scopes.ts` | Qué se sabe de cada nombre: `meaningOf`. |
+| `annotations.ts` | De qué tipo dice el código que es algo. |
+| `references.ts` | Da la forma final a imports, llamadas y bases. |
+| `builtins.ts` | Nombres y métodos integrados de Python. |
+| `resolve-import.ts` | `resolveImport`: a qué archivo o paquete apunta un import. |
+| `roots.ts` | Desde qué carpetas se busca un import absoluto. |
+| `stdlib.ts` | Los módulos de la biblioteca estándar de Python 3.14.5. |
+| `endpoints.ts` | Rutas, enrutadores y montajes de FastAPI, Flask y Django. |
 | `scan.ts` | Una pasada con cursor y sin recursión: comentarios, errores, sangrías, complejidad, `raise`, `yield` y usos de `__all__`. |
 | `declarations.ts` | Qué declara el archivo, desde una pila. |
 | `callable.ts` | Parámetros, decoradores y modificadores, como texto del código. |
@@ -390,7 +401,54 @@ Sacan de un árbol lo que declara y usa un archivo, y dicen a qué apunta cada i
 | `exports.ts` | Qué se exporta. |
 | `hash-text.ts` | Calcula `hashText`. |
 
-Faltan los imports, las llamadas, la herencia y los endpoints (3.2): salen vacíos.
+#### Imports
+Sale un import por cada `import` y `from … import`, esté donde esté. Dentro de `if TYPE_CHECKING` es solo de tipo.
+
+- **Relativos:** desde la carpeta del archivo. Subir por encima de la raíz del proyecto es `unresolved`.
+- **Absolutos:** se prueban estas raíces, en orden, y vale la primera que lo tiene:
+  1. La carpeta que contiene el paquete más externo del archivo (la suya si no está en ninguno).
+  2. Las carpetas `src` de su carpeta y de las de encima.
+  3. Las que declara el `pyproject.toml` más cercano (setuptools, Poetry, Hatch, pytest, PDM, maturin, uv, pyright y mypy).
+  4. La del punto 1 y las de encima, hasta la raíz del proyecto.
+- En cada raíz se prueba `x/__init__.py`, `x.py`, `x/__init__.pyi` y `x.pyi`. Un paquete sin `__init__.py` también vale.
+- Si el primer paquete de un nombre con puntos existe y le falta el resto, no se sigue con otras raíces.
+- Si no está, se mira en las raíces de los demás `pyproject.toml`: solo vale si lo tiene una nada más.
+- Si no está en ninguna, es externo, con su primer nombre como paquete. Es `unresolved` si ese nombre es un archivo o un paquete del proyecto. Una carpeta sin `__init__.py` no tapa a un paquete instalado.
+- La biblioteca estándar no tiene paquete y se enseña con su primer nombre (`os.path` es `os`). Un archivo del proyecto solo la tapa desde las raíces que Python tendría en su ruta.
+- `from a import b`: si `a` no declara `b` y existe el módulo `a.b`, el import es de ese módulo.
+- `from x import *` sale con `local: "*"`.
+
+#### Qué es un nombre: `meaningOf`
+Llamadas, tipos, bases, constantes de ruta, enrutadores y decoradores preguntan lo mismo a `meaningOf` (`scopes.ts`) antes de dar algo por bueno.
+
+| Respuesta | Qué es |
+|---|---|
+| `global` | No es del archivo: un integrado o algo traído con `*`. |
+| `module` | Declarado o asignado en el módulo. |
+| `import` | Solo lo trae un import y nada lo cambia. |
+| `local` | De una función o del cuerpo de una clase. |
+| `unsafe` | Algo lo tapa y no se sabe de quién es. De ahí no sale relación. |
+
+#### Llamadas, tipos y herencia
+- Llamar a una función o método es `calls`; a una clase, `instantiates`. Un decorador del proyecto también es una llamada.
+- `self.f()` y `cls.f()` son la propia clase, con lo heredado y lo `static`. `super().f()`, la de encima. Si la clase se asigna `self.f`, la relación no pasa de `inferred`.
+- **Tipos escritos:** `x.f()` se busca en la clase de `x` si el código la dice: parámetro o variable anotados (`Repo`, `Repo | None`, `Optional[Repo]`, también entre comillas), `x = Repo(…)` si no se le asigna otra cosa, y `self.x` si todo lo que se le asigna dice lo mismo (`None` aparte). Con otra unión, `Any` o `Self`, no se sabe.
+- Sin saber de quién es, se busca por el nombre del método, salvo que sea uno de los integrados (`append`, `get`, `join`…).
+- **Herencia:** cada base es `extends`, sin `metaclass=` ni lo de `Generic[T]`. Una base que no se sabe cuál es conserva su sitio entre las demás: lo hallado detrás de ella es `inferred`.
+- Se puede importar lo que el módulo no exporta, y la relación es segura.
+
+#### Endpoints
+Solo cuenta lo que se ve que viene del marco. Lo de un objeto importado del proyecto lo decide el enlazador.
+
+| Marco | Qué se entiende |
+|---|---|
+| FastAPI | `@app.get` y demás verbos, `api_route`, lo mismo sin decorador (`app.get("/x")(f)`), `APIRouter(prefix=…)`, `include_router` y `mount`. |
+| Flask | `route` (sin `methods`, `GET`), `get` y compañía, `add_url_rule`, `Blueprint(url_prefix=…)` y `register_blueprint`. El `url_prefix` del registro sustituye al del `Blueprint`. |
+| Django | `path`, `re_path` y `url` en `urlpatterns`, con `include`. El método lo dicen `require_GET`, `require_POST`, `require_safe`, `require_http_methods`, `api_view` o los verbos de la clase de vista, propios y heredados. Si no, `ANY`. |
+
+- `{id}`, `<int:id>` y `<id>` salen como `:id`; los de tipo `path`, como `*nombre`.
+- La ruta es `inferred`, entre otros casos, si no se lee entera, si `methods` no se lee, si `**opciones` puede traer lo que falta, si el objeto recibe además otra cosa o si no se sabe qué atiende una vista.
+- `websocket`, `trace` y `add_api_route` no salen.
 
 #### Qué es un símbolo
 | En el código | `kind` |
@@ -540,6 +598,25 @@ Está en `packages/engine/src/linking`. Une lo que cada archivo ha dado por sepa
 5. Los endpoints: prefijos y `handlerId` (`routes.ts`).
 6. Los avisos.
 
+### Campos opcionales del contrato
+Están en `adapters/types.ts`. Los añadió la 3.2 para Python, sin nombrar ningún lenguaje en `linking/`. El modelo guardado no cambia.
+
+| Campo | Para qué |
+|---|---|
+| `RawImport.names` con `local: "*"` | Abre todo lo que exporta el destino (`from x import *`). |
+| `names[].submodule` | Si el destino no declara el nombre, el import es de ese submódulo. |
+| `RawReference.receiver` `{ kind: "type" }` | El método se busca en el tipo escrito. |
+| `RawReference.isDoubtful` | La relación no pasa de `inferred`. |
+| `RawReference.bringsNoVerbs` | Una base de fuera que no trae verbos a una vista. |
+| `FileExtraction.open` | Módulo abierto: lo no exportado se puede importar. Con él, las bases mandan de izquierda a derecha. |
+| `open.passesStars` | `import *` se lleva también lo que el módulo se llevó con `*`. |
+| `open.seesStatic` | Desde `self`, un tipo o la clase se ven los miembros `static` y los demás. |
+| `open.mayConstruct` | Llamar a una clase es `instantiates`. |
+| `FileExtraction.verbs` | Los verbos que contesta un símbolo cuando atiende como vista. |
+| `endpoint.methodsFromHandler` | El método lo dice quien atiende: sale un endpoint por verbo. |
+| `endpoint.handler.isClass` | Quien atiende puede ser una clase. |
+| `RawMount.replaces` | El prefijo sustituye al propio del hijo en vez de sumarse. |
+
 ### Resultado
 `linkProject` recibe las extracciones, los adaptadores, todas las rutas del inventario y el texto de manifiestos y configuración. No modifica lo que recibe. Devuelve `modules`, `relations`, `endpoints` (ya con los prefijos) y `diagnostics`: los del enlazado y, una vez, el aviso de que faltan rutas, aunque sea por el tope de un archivo.
 
@@ -567,15 +644,15 @@ Una llamada buscada por el nombre del método solo se une a métodos de su mismo
 El aviso `link-steps` sale también si `resolveImport` responde `exhausted`.
 
 ## Endpoints
-Rutas HTTP de Express, Fastify, NestJS y Next. Los requisitos y los límites conocidos están en `docs/specs/fase-1/1.5-endpoints-cobertura-y-secretos.md`.
+Rutas HTTP de Express, Fastify, NestJS, Next, FastAPI, Flask y Django. Los requisitos y los límites conocidos están en `docs/specs/fase-1/1.5-endpoints-cobertura-y-secretos.md` y `docs/specs/fase-3/3.2-python-relaciones-y-endpoints.md`. Los de Python se leen en `adapters/python/endpoints.ts` (ver «Python»).
 
-Primero, cada archivo, en `adapters/typescript/endpoints`:
+Primero, cada archivo. En TypeScript y JavaScript, en `adapters/typescript/endpoints`:
 
 | Archivo | Qué hace |
 |---|---|
 | `collect.ts` | Apunta nombres, llamadas y clases decoradas durante la pasada de `usage.ts`. No decide nada. |
 | `bindings.ts` | Qué es cada nombre y cuáles son enrutadores. |
-| `paths.ts` | Lee, junta y normaliza el texto de una ruta. |
+| `paths.ts` | Lee el texto de una ruta. Juntar y normalizar, con `shared/route-path.ts`. |
 | `next.ts` | Rutas de Next, por el sitio del archivo y lo que exporta. |
 | `build.ts` | `readRoutes`: saca `endpoints`, `mounts`, `routers` y `constants`. |
 
@@ -795,6 +872,8 @@ Lee todo antes de escribir, para no dejar una copia a medias. Falla con un mensa
 
 ### Proyectos de prueba
 `fixtures/projects/` tiene `ts-basic`, `js-basic`, `py-basic` y `cs-basic`, que usan las pruebas del análisis. `ts-basic`, `js-basic` y `py-basic` llevan un `expected.json` con lo que debe sacar el adaptador. `node scripts/expected-fixtures.mjs` lo reescribe con lo que sale hoy, así que hay que revisarlo a mano.
+
+`py-workspace` (con `src`, dos servicios, relativos e `import *`) y `py-api` (los tres marcos de Python) prueban lo mismo en Python.
 
 `ts-workspace` es un proyecto con varios paquetes para probar el enlazador. `ts-api` prueba los endpoints: los cuatro marcos, montajes entre archivos y falsos amigos (`axios`, `Map`, `supertest`). Sus `expected.json` tienen otro formato, resumido en líneas (`files`, `exports`, `relations` y `diagnostics`, entre otros). El mismo script los reescribe.
 
@@ -1337,6 +1416,7 @@ El motor no debe importar React, Next ni módulos de Node, ni usar red ni DOM. H
 | `generators/readme` | `model`, `generators`, `markdown-it` |
 | `generators/diagrams` | `model`, `generators`, `@dagrejs/dagre` |
 | `adapters` | `model`, `parsing` |
+| `adapters/python` | `model`, `parsing`, `smol-toml` |
 | `linking` | `model` y `adapters/types` |
 | `explain` | `model`, `security`, `zod` |
 | `protocol.ts` | `model` |

@@ -158,46 +158,60 @@ class Linker {
   }
 
   private linkImports(table: ModuleTable): void {
-    const { path, id: from, extraction } = table;
     const seen = new Set<string>();
-    for (const { specifier, span } of extraction.imports) {
-      if (this.steps.exhausted) return;
-      if (seen.has(specifier)) continue;
-      seen.add(specifier);
-      const resolution = this.tables.resolve(table, specifier);
-      let targets: RelationTarget[] = [];
-      if (resolution?.kind === "unresolved") {
-        if (this.unresolved.length >= MAX_UNRESOLVED) this.hasMoreUnresolved = true;
-        else {
-          this.unresolved.push({
-            severity: "warning",
-            code: "unresolved-import",
-            params: { specifier: cut(specifier) },
-            at: { path, span },
-          });
-        }
-      } else if (resolution?.kind === "external") {
-        const { packageName } = resolution;
-        targets = [{ kind: "external", name: packageName ?? specifier, packageName }];
-      } else {
-        targets = this.tables.analyzed(resolution).map(({ id }) => ({ kind: "module", id }));
+    for (const { specifier: written, names, span } of table.extraction.imports) {
+      // Un nombre que es un submódulo lleva a él, y no a quien lo contiene.
+      const targets = names.some(({ submodule }) => submodule !== undefined)
+        ? names.map((name) => this.tables.targetOf(table, { specifier: written, ...name }))
+        : [written];
+      for (const specifier of targets) {
+        if (this.steps.exhausted) return;
+        if (seen.has(specifier)) continue;
+        seen.add(specifier);
+        this.linkImport(table, specifier, span);
       }
-      if (targets.length === 0) continue;
-      const confidence = targets.length === 1 ? "exact" : "ambiguous";
-      this.relations.add({ kind: "imports", from, targets, confidence }, path, span);
     }
+  }
+
+  private linkImport(table: ModuleTable, specifier: string, span: Span): void {
+    const { path, id: from } = table;
+    const resolution = this.tables.resolve(table, specifier);
+    let targets: RelationTarget[] = [];
+    if (resolution?.kind === "unresolved") {
+      if (this.unresolved.length >= MAX_UNRESOLVED) this.hasMoreUnresolved = true;
+      else {
+        this.unresolved.push({
+          severity: "warning",
+          code: "unresolved-import",
+          params: { specifier: cut(specifier) },
+          at: { path, span },
+        });
+      }
+    } else if (resolution?.kind === "external") {
+      const { packageName } = resolution;
+      const name = packageName ?? resolution.name ?? specifier;
+      targets = [{ kind: "external", name, packageName }];
+    } else {
+      targets = this.tables.analyzed(resolution).map(({ id }) => ({ kind: "module", id }));
+    }
+    if (targets.length === 0) return;
+    const confidence = targets.length === 1 ? "exact" : "ambiguous";
+    this.relations.add({ kind: "imports", from, targets, confidence }, path, span);
   }
 
   private linkReferences(table: ModuleTable): void {
     for (const reference of table.extraction.references) {
       if (this.relations.full || !this.steps.spend()) return;
-      const { kind, from, span } = reference;
+      const { from, span } = reference;
+      let { kind } = reference;
       const isInheritance = kind === "extends" || kind === "implements";
       const found = isInheritance
         ? this.inherited.get(reference)
         : this.references.call(table, reference);
       // Agotado a medias, podría faltar un destino y parecer segura.
       if (found && !this.steps.exhausted) {
+        const mayConstruct = reference.kind === "calls" && table.extraction.open?.mayConstruct;
+        if (mayConstruct && this.references.areClasses(found)) kind = "instantiates";
         this.relations.add({ kind, from, ...found }, table.path, span);
       }
     }

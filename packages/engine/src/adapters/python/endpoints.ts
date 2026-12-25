@@ -1,0 +1,1077 @@
+// De lo apuntado a los enrutadores, endpoints y montajes de un archivo de FastAPI, Flask o Django
+// (R12 a R17). Solo cuenta lo que se ve que viene de esos marcos; lo de un nombre importado del
+// proyecto lo decide el enlazador, que sabe qué es en su archivo. Nada es recursivo.
+import type { FilePath } from "../../model/project";
+import { type Chunk, codeOf, type Part, type PathValue, pathOf, Texts } from "../shared/route-path";
+import { firstChildOf, namedChildren, type Range, type SyntaxNode } from "../shared/source";
+import type {
+  ExtractedEndpoint,
+  RawConstant,
+  RawMount,
+  RawPrefix,
+  RawRouter,
+  RawVerbs,
+} from "../types";
+import { chainOf } from "./annotations";
+import type { Context, Draft } from "./context";
+import { literalValue } from "./docstring";
+import { find, fullName, MAX_WRITTEN, meaningOf, moduleOf, type Scope, typeOfName } from "./scopes";
+import type { CallSite, Made, Usage } from "./usage";
+
+/** Por archivo, de cada cosa (R25 de la 1.5). */
+const MAX_ROUTES = 1_000;
+/** Combinaciones que se prueban: listas repetidas dan millones de veces las mismas. */
+const MAX_TRIES = 50_000;
+/** Nodos que se miran de una expresión y elementos de una lista de métodos. */
+const MAX_NODES = 100;
+/** Envoltorios de una vista: `login_required(cache_page(60)(view))`. */
+const MAX_WRAPPERS = 3;
+/** Un nombre o un especificador más largo no se apunta: se repetiría en cada ruta. */
+const MAX_NAME = 500;
+
+type Method = ExtractedEndpoint["method"];
+type Framework = "fastapi" | "flask" | "django";
+
+interface RouterKind {
+  framework: Framework;
+  isRoot: boolean;
+}
+
+const METHODS: readonly Method[] = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"];
+const VERBS: ReadonlyMap<string, Method> = new Map(
+  METHODS.map((method) => [method.toLowerCase(), method]),
+);
+
+/** Qué crea cada nombre completo de los marcos. `isRoot`: es la aplicación. */
+const ROUTERS: ReadonlyMap<string, RouterKind> = new Map(
+  (
+    [
+      ["fastapi.FastAPI", "fastapi", true],
+      ["fastapi.applications.FastAPI", "fastapi", true],
+      ["fastapi.APIRouter", "fastapi", false],
+      ["fastapi.routing.APIRouter", "fastapi", false],
+      ["flask.Flask", "flask", true],
+      ["flask.app.Flask", "flask", true],
+      ["flask.Blueprint", "flask", false],
+      ["flask.blueprints.Blueprint", "flask", false],
+    ] as const
+  ).map(([name, framework, isRoot]) => [name, { framework, isRoot }]),
+);
+
+const DJANGO: ReadonlyMap<string, "path" | "regex" | "include" | "admin"> = new Map([
+  ["django.urls.path", "path"],
+  ["django.urls.re_path", "regex"],
+  ["django.conf.urls.url", "regex"],
+  ["django.urls.include", "include"],
+  ["django.conf.urls.include", "include"],
+  ["django.contrib.admin.site.urls", "admin"],
+]);
+
+const HTTP_DECORATORS = "django.views.decorators.http.";
+const SAFE_DECORATORS: ReadonlyMap<string, readonly Method[]> = new Map([
+  [`${HTTP_DECORATORS}require_GET`, ["GET"]],
+  [`${HTTP_DECORATORS}require_POST`, ["POST"]],
+  [`${HTTP_DECORATORS}require_safe`, ["GET", "HEAD"]],
+]);
+const LISTED_DECORATORS: ReadonlySet<string> = new Set([
+  `${HTTP_DECORATORS}require_http_methods`,
+  "rest_framework.decorators.api_view",
+]);
+
+/** `{id}`, `{id:int}` y `{ruta:path}` de FastAPI. */
+const BRACES = /\{\s*([\p{L}\p{N}_]+)\s*(?::\s*([\p{L}\p{N}_]+)\s*)?\}/gu;
+/** `<id>`, `<int:id>` y `<path:ruta>` de Flask y Django. */
+const ANGLES = /<(?:([^<>:]{1,100}):)?([^<>:/]{1,100})>/g;
+
+const parameter = (name: string, converter: string | undefined) =>
+  `${converter?.trim() === "path" ? "*" : ":"}${name}`;
+
+const normalize = (literal: string) =>
+  literal
+    .replace(BRACES, (_, name: string, converter?: string) => parameter(name, converter))
+    .replace(ANGLES, (_, converter: string | undefined, name: string) =>
+      parameter(name, converter),
+    );
+
+const fullPath = (chunks: readonly Chunk[]) => pathOf(chunks, normalize);
+
+/** El paréntesis que cierra el de `open`; -1 si no lo hay. */
+function closingOf(text: string, open: number): number {
+  let depth = 0;
+  let inClass = false;
+  for (let at = open; at < text.length; at += 1) {
+    const char = text.charAt(at);
+    if (char === "\\") at += 1;
+    else if (inClass) inClass = char !== "]";
+    else if (char === "[") inClass = true;
+    else if (char === "(") depth += 1;
+    else if (char === ")") {
+      depth -= 1;
+      if (depth === 0) return at;
+    }
+  }
+  return -1;
+}
+
+/** De una expresión regular de `re_path`, la ruta; `null` si no se puede traducir. */
+function translate(pattern: string): string | null {
+  let text = pattern.startsWith("^") ? pattern.slice(1) : pattern;
+  if (text.endsWith("\\Z")) text = text.slice(0, -2);
+  else if (text.endsWith("$")) text = text.slice(0, -1);
+  if (text.endsWith("/?")) text = text.slice(0, -2);
+  let path = "";
+  for (let at = 0; at < text.length; at += 1) {
+    const char = text.charAt(at);
+    if (char === "\\") {
+      const next = text.charAt(at + 1);
+      if (!".-/_".includes(next) || next === "") return null;
+      path += next;
+      at += 1;
+    } else if (text.startsWith("(?P<", at)) {
+      const end = closingOf(text, at);
+      const named = text.indexOf(">", at);
+      if (end < 0 || named < 0 || named > end) return null;
+      path += `:${text.slice(at + 4, named)}`;
+      at = end;
+    } else if ("()[]{}*+?|^$.".includes(char)) return null;
+    else path += char;
+  }
+  return path;
+}
+
+interface Target {
+  /** `null`: lo sabe quien lo declara, en otro archivo. */
+  framework: Framework | null;
+  router: string;
+  isRoot: boolean;
+}
+
+/** Lo que un nombre de un ámbito declara como aplicación o enrutador. */
+interface Declared {
+  /** En orden: cada uso es del último que hay antes. */
+  list: { at: number; target: Target }[];
+  /** Dónde se asignan. */
+  positions: Set<number>;
+  /** Además se le da otra cosa: sus rutas no son seguras. */
+  isDoubtful: boolean;
+}
+
+/** El enrutador al que se refiere una expresión. */
+type Referred = Target & { isDoubtful: boolean };
+
+export interface Routes {
+  routers: RawRouter[];
+  /** `draft`: quien lo atiende, si es un símbolo del archivo. */
+  endpoints: { endpoint: ExtractedEndpoint; draft: Draft | null }[];
+  mounts: RawMount[];
+  constants: RawConstant[];
+  verbs: ({ draft: Draft } & Omit<RawVerbs, "symbol">)[];
+  complete: boolean;
+}
+
+interface Arguments {
+  positional: SyntaxNode[];
+  named: Map<string, SyntaxNode>;
+  /** Lleva `**opciones`: puede traer cualquier argumento de los que no están escritos. */
+  hasSplat: boolean;
+}
+
+type Handler = ExtractedEndpoint["handler"];
+
+/** Un elemento de una lista de rutas de Django, pendiente de mirar. */
+interface Listed {
+  node: SyntaxNode;
+  router: string;
+  /** Lo envuelve algo que no se sabe qué hace, como `i18n_patterns`. */
+  isInexact: boolean;
+}
+
+class Builder {
+  private readonly context: Context;
+  private readonly usage: Usage;
+  private readonly path: FilePath;
+  private readonly module: Scope;
+  readonly routes: Routes = {
+    routers: [],
+    endpoints: [],
+    mounts: [],
+    constants: [],
+    verbs: [],
+    complete: true,
+  };
+  /** Los enrutadores de cada ámbito, por el nombre de su variable. */
+  private readonly declared = new Map<Scope, Map<string, Declared>>();
+  /** Cuántos llevan ya cada nombre: dos de sitios distintos no pueden compartirlo. */
+  private readonly taken = new Map<string, number>();
+  private readonly routers = new Map<string, RawRouter>();
+  private readonly seen = new Set<string>();
+  private tries = 0;
+  /** Las constantes de texto del módulo: lo que se les asigna, si solo se les asigna una vez. */
+  private readonly values: Map<string, SyntaxNode | null>;
+  private readonly keys = new Map<string, number>();
+  private readonly texts: Texts;
+
+  constructor(context: Context, usage: Usage, path: FilePath, root: SyntaxNode) {
+    this.context = context;
+    this.usage = usage;
+    this.path = path;
+    this.module = usage.module;
+    this.values = assigned(context, root);
+    // Solo es constante lo que no cambia en ningún sitio: ni en un `if`, ni con `global`, ni en un
+    // `for`.
+    for (const name of this.values.keys()) {
+      const bound = this.module.names.get(name);
+      if (bound?.writes !== 1 || bound.imports.length > 0 || bound.isDefinition) {
+        this.values.set(name, null);
+      }
+    }
+    this.texts = new Texts((name) => {
+      const value = this.values.get(name);
+      return value ? this.partsOf(value, this.module) : null;
+    });
+  }
+
+  private text(node: SyntaxNode): string {
+    return this.context.text(node);
+  }
+
+  // -----------------------------------------------------------------------------------------------
+  // Nombres
+
+  private fullName(scope: Scope, node: SyntaxNode | null): string | null {
+    const chain = node && chainOf(this.context.source, node);
+    return chain ? fullName(scope, chain) : null;
+  }
+
+  /** La función de primer nivel o el módulo desde el que se ve `scope`. */
+  private localName(scope: Scope, name: string): string {
+    return scope.kind === "module" ? name : `${scope.fn}/${name}`;
+  }
+
+  // -----------------------------------------------------------------------------------------------
+  // Texto de las rutas
+
+  private partsOf(written: SyntaxNode, scope: Scope): Part[] {
+    const { source } = this.context;
+    const parts: Part[] = [];
+    const pending: (SyntaxNode | string)[] = [written];
+    let looked = 0;
+    for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
+      looked += 1;
+      if (looked > MAX_NODES) return [{ kind: "code", code: codeOf(source, written) }];
+      if (typeof next === "string") {
+        parts.push({ kind: "text", text: next });
+        continue;
+      }
+      const node = next;
+      const unknown = () => parts.push({ kind: "code", code: codeOf(source, node) });
+      const fixed = literalValue(source, node);
+      if (fixed !== null) parts.push({ kind: "text", text: fixed.slice(0, MAX_NAME + 1) });
+      else if (node.type === "string") {
+        if (!this.formatted(node, pending)) unknown();
+      } else if (node.type === "concatenated_string" || node.type === "parenthesized_expression") {
+        pending.push(...namedChildren(node).slice(0, MAX_NODES).reverse());
+      } else if (node.type === "binary_operator") {
+        const left = node.childForFieldName("left");
+        const right = node.childForFieldName("right");
+        if (node.childForFieldName("operator")?.type === "+" && left && right) {
+          pending.push(right, left);
+        } else unknown();
+      } else if (node.type === "identifier") {
+        const name = this.text(node);
+        const found = find(scope, name);
+        if (found && found !== this.module) unknown();
+        else {
+          let key = this.keys.get(name);
+          if (key === undefined) {
+            key = this.keys.size;
+            this.keys.set(name, key);
+          }
+          parts.push({ kind: "name", name, key, code: codeOf(source, node) });
+        }
+      } else unknown();
+    }
+    return parts;
+  }
+
+  /** Los trozos de un `f"…"`, al revés, que es como se sacan de la pila. `false` si no lo es. */
+  private formatted(node: SyntaxNode, pending: (SyntaxNode | string)[]): boolean {
+    const { source } = this.context;
+    const start = node.children[0];
+    const end = node.children.at(-1);
+    if (start?.type !== "string_start" || end?.type !== "string_end") return false;
+    if (!/^[rR]?[fF][rR]?["']/.test(source.slice(start.startIndex, start.endIndex))) return false;
+    const found: (SyntaxNode | string)[] = [];
+    let at = start.endIndex;
+    const literal = (to: number) =>
+      source
+        .slice(at, Math.max(at, Math.min(to, at + MAX_NAME + 1)))
+        .replaceAll("{{", "{")
+        .replaceAll("}}", "}");
+    for (const child of node.namedChildren) {
+      if (child.type !== "interpolation") continue;
+      found.push(literal(child.startIndex));
+      const inner = child.childForFieldName("expression") ?? firstChildOf(child);
+      if (inner) found.push(inner);
+      at = child.endIndex;
+      if (found.length > MAX_NODES) return false;
+    }
+    found.push(literal(end.startIndex));
+    for (let i = found.length - 1; i >= 0; i -= 1) pending.push(found[i] as SyntaxNode | string);
+    return true;
+  }
+
+  private chunks(written: SyntaxNode, scope: Scope): Chunk[] {
+    return this.texts.resolve(this.partsOf(written, scope));
+  }
+
+  private value(written: SyntaxNode, scope: Scope): PathValue {
+    return fullPath(this.chunks(written, scope));
+  }
+
+  /** El prefijo escrito en un argumento, con el nombre de otro archivo que puede serlo. */
+  private prefix(written: SyntaxNode | undefined, scope: Scope): RawPrefix {
+    if (!written || written.type === "none") {
+      return { prefix: "/", prefixFrom: null, isExact: true };
+    }
+    const { path, isExact } = this.value(written, scope);
+    const chain = isExact ? null : chainOf(this.context.source, written);
+    const from = chain && this.isImported(scope, chain[0] as string) ? chain.join(".") : null;
+    return {
+      prefix: path,
+      prefixFrom: from !== null && from.length <= MAX_NAME ? from : null,
+      isExact,
+    };
+  }
+
+  private isImported(scope: Scope, root: string): boolean {
+    return meaningOf(scope, root).kind === "import";
+  }
+
+  // -----------------------------------------------------------------------------------------------
+  // Enrutadores
+
+  private record(scope: Scope, name: string, at: number, target: Target): void {
+    let names = this.declared.get(scope);
+    if (!names) {
+      names = new Map();
+      this.declared.set(scope, names);
+    }
+    let found = names.get(name);
+    if (!found) {
+      found = { list: [], positions: new Set(), isDoubtful: false };
+      names.set(name, found);
+    }
+    found.list.push({ at, target });
+    found.positions.add(at);
+  }
+
+  /** Un nombre de enrutador que no lleve ya otro. */
+  private unique(name: string): string {
+    const count = (this.taken.get(name) ?? 0) + 1;
+    this.taken.set(name, count);
+    return count === 1 ? name : `${name}~${count}`;
+  }
+
+  private addRouter(router: RawRouter): void {
+    const known = this.routers.get(router.name);
+    if (known) {
+      known.isRoot ||= router.isRoot;
+      return;
+    }
+    if (this.routers.size >= MAX_ROUTES) {
+      this.routes.complete = false;
+      return;
+    }
+    this.routers.set(router.name, router);
+    this.routes.routers.push(router);
+  }
+
+  /** Las clases del archivo que heredan de una aplicación o de un enrutador de los marcos. */
+  private subclasses(): Map<string, RouterKind> {
+    const found = new Map<string, RouterKind>();
+    // En el orden del archivo: la base va antes que quien la hereda.
+    for (const { kind, base, name, scope, owner } of this.usage.uses) {
+      if (kind !== "extends" || !owner || scope !== this.module) continue;
+      const chain = base.kind === "chain" ? [...base.parts, name] : [name];
+      const full = fullName(scope, chain);
+      const router =
+        full === null ? (chain.length === 1 ? found.get(name) : undefined) : ROUTERS.get(full);
+      if (router) found.set(owner.name, router);
+    }
+    return found;
+  }
+
+  /** Qué crea lo que se llama: algo de los marcos o una clase del archivo que lo hereda. */
+  private creates(
+    scope: Scope,
+    callee: SyntaxNode | null,
+    subclasses: ReadonlyMap<string, RouterKind>,
+  ): RouterKind | undefined {
+    const full = this.fullName(scope, callee);
+    if (full !== null) return ROUTERS.get(full);
+    if (callee?.type !== "identifier") return undefined;
+    const name = this.text(callee);
+    return find(scope, name) === this.module ? subclasses.get(name) : undefined;
+  }
+
+  declareRouters(): void {
+    const returned = new Map<Scope, Set<string>>();
+    for (const { scope, name } of this.usage.returns) {
+      let names = returned.get(scope);
+      if (!names) {
+        names = new Set();
+        returned.set(scope, names);
+      }
+      names.add(name);
+    }
+    /** Las funciones del archivo que devuelven un enrutador. */
+    const creators = new Map<string, Target>();
+    for (const [scope, names] of this.creations()) {
+      for (const [name, list] of names) {
+        // El que devuelve una función de primer nivel se conoce fuera por el nombre de esta.
+        const isCreated =
+          scope.kind === "function" &&
+          scope.parent?.kind === "module" &&
+          returned.get(scope)?.has(name) === true;
+        const plain = isCreated ? scope.fn : this.localName(scope, name);
+        const target = this.declareName(scope, name, plain, list);
+        if (isCreated) creators.set(scope.fn, target);
+      }
+    }
+    // `app = create_app()`, con la función en el mismo archivo.
+    for (const { name, scope, call, at } of this.usage.made) {
+      const callee = call.childForFieldName("function");
+      if (callee?.type !== "identifier") continue;
+      const creator = creators.get(this.text(callee));
+      if (!creator || find(scope, this.text(callee)) !== this.module) continue;
+      this.record(scope, name, at, creator);
+    }
+    this.declareParameters();
+    this.settle();
+  }
+
+  /** Lo que crea algo de los marcos, por el nombre al que se asigna y en orden. */
+  private creations() {
+    const subclasses = this.subclasses();
+    const found = new Map<Scope, Map<string, (Made & { kind: RouterKind })[]>>();
+    for (const made of this.usage.made) {
+      const { name, scope, call } = made;
+      const kind = this.creates(scope, call.childForFieldName("function"), subclasses);
+      if (!kind || name.length > MAX_NAME) continue;
+      let names = found.get(scope);
+      if (!names) {
+        names = new Map();
+        found.set(scope, names);
+      }
+      const list = names.get(name);
+      if (list) list.push({ ...made, kind });
+      else names.set(name, [{ ...made, kind }]);
+    }
+    return found;
+  }
+
+  private ownPrefix(call: SyntaxNode, kind: RouterKind, scope: Scope): RawPrefix | undefined {
+    if (kind.isRoot) return undefined;
+    const { named, hasSplat } = this.argumentsOf(call);
+    const argument = named.get(kind.framework === "fastapi" ? "prefix" : "url_prefix");
+    if (argument) return this.prefix(argument, scope);
+    return hasSplat ? { prefix: "/", prefixFrom: null, isExact: false } : undefined;
+  }
+
+  /**
+   * Con varias creaciones seguidas, cada una es un enrutador y la última lleva el nombre; según una
+   * condición, son el mismo, y con prefijos distintos no se sabe el suyo.
+   */
+  private declareName(
+    scope: Scope,
+    name: string,
+    plain: string,
+    list: readonly (Made & { kind: RouterKind })[],
+  ): Target {
+    const last = list.at(-1) as Made & { kind: RouterKind };
+    const isOne = list.some(({ isConditional }) => isConditional);
+    const prefixes = list.map(({ call, kind }) => this.ownPrefix(call, kind, scope));
+    let own = prefixes.at(-1);
+    const written = (prefix: RawPrefix | undefined) => JSON.stringify(prefix ?? null);
+    if (isOne && prefixes.some((prefix) => written(prefix) !== written(own))) {
+      own = { prefix: "/", prefixFrom: null, ...own, isExact: false };
+    }
+    const unique = this.unique(plain);
+    let target: Target = { ...last.kind, router: unique };
+    for (const [index, { at, kind }] of list.entries()) {
+      const isLast = index === list.length - 1;
+      if (!isOne && !isLast) {
+        target = { ...kind, router: `${unique}/${index + 1}` };
+        this.addRouterFor(target, prefixes[index]);
+      } else target = { ...last.kind, router: unique };
+      this.record(scope, name, at, target);
+    }
+    this.addRouterFor(target, own);
+    return target;
+  }
+
+  private addRouterFor({ router, framework, isRoot }: Target, own?: RawPrefix): void {
+    this.addRouter({
+      name: router,
+      framework: framework as Framework,
+      isRoot,
+      ...(own && { own }),
+    });
+  }
+
+  /** `def register(app: FastAPI)`. */
+  private declareParameters(): void {
+    for (const scope of this.usage.functions) {
+      for (const [name, bound] of scope.names) {
+        if (typeof bound.annotation !== "string") continue;
+        const type = typeOfName(scope, name);
+        const full = type === null ? null : fullName(scope, type.split("."));
+        const kind = full === null ? undefined : ROUTERS.get(full);
+        if (!kind) continue;
+        const target = { ...kind, router: this.unique(`${scope.fn}/${name}`) };
+        this.record(scope, name, -1, target);
+        this.addRouterFor(target);
+      }
+    }
+  }
+
+  /** En orden, y marcados los nombres a los que además se les da otra cosa. */
+  private settle(): void {
+    for (const [scope, names] of this.declared) {
+      for (const [name, declared] of names) {
+        declared.list.sort((a, b) => a.at - b.at);
+        const bound = scope.names.get(name);
+        declared.isDoubtful =
+          !!bound &&
+          (bound.imports.length > 0 ||
+            bound.isDefinition ||
+            bound.writes > MAX_WRITTEN ||
+            bound.written.some((at) => !declared.positions.has(at)));
+      }
+    }
+  }
+
+  /** El enrutador que hay en `name` en esa posición; dentro de una función, el último del módulo. */
+  private declaredAt(scope: Scope, found: Scope, name: string, position: number): Referred | null {
+    const declared = this.declared.get(found)?.get(name);
+    if (!declared) return null;
+    const { list, isDoubtful } = declared;
+    let from = 0;
+    let to = list.length;
+    if (found === scope) {
+      // Búsqueda binaria: un archivo puede redefinir miles de veces el mismo nombre.
+      while (from < to) {
+        const middle = (from + to) >> 1;
+        if ((list[middle]?.at ?? 0) <= position) from = middle + 1;
+        else to = middle;
+      }
+    } else from = list.length;
+    const picked = list[Math.max(from - 1, 0)];
+    return picked ? { ...picked.target, isDoubtful } : null;
+  }
+
+  /** A qué enrutador se refiere `a` o `a.b`. `null`: no es ninguno. */
+  private target(scope: Scope, node: SyntaxNode | null): Referred | null {
+    const chain = node && chainOf(this.context.source, node);
+    if (!node || !chain) return null;
+    const name = chain.join(".");
+    if (name.length > MAX_NAME) return null;
+    const [root = ""] = chain;
+    const found = find(scope, root);
+    if (found && chain.length === 1) {
+      const known = this.declaredAt(scope, found, root, node.startIndex);
+      if (known) return known;
+    }
+    const unknown = { framework: null, router: name, isRoot: false, isDoubtful: false };
+    const meaning = meaningOf(scope, root);
+    switch (meaning.kind) {
+      case "import":
+        return unknown;
+      case "global":
+        return chain.length > 1 && fullName(scope, chain) !== null ? unknown : null;
+      case "module":
+        // Una variable del módulo que no se sabe qué es: quizá la creó una función de otro archivo.
+        return chain.length === 1 && !meaning.bound.isDefinition ? unknown : null;
+      default:
+        return null;
+    }
+  }
+
+  // -----------------------------------------------------------------------------------------------
+  // Rutas y montajes
+
+  private argumentsOf(call: SyntaxNode): Arguments {
+    const found: Arguments = { positional: [], named: new Map(), hasSplat: false };
+    const list = call.childForFieldName("arguments");
+    for (const argument of list?.namedChildren ?? []) {
+      if (argument.type === "keyword_argument") {
+        const name = argument.childForFieldName("name");
+        const value = argument.childForFieldName("value");
+        if (name && value) found.named.set(this.text(name), value);
+      } else if (argument.type === "dictionary_splat") {
+        found.hasSplat = true;
+      } else if (argument.type !== "comment" && found.positional.length < MAX_NODES) {
+        found.positional.push(argument);
+      }
+    }
+    return found;
+  }
+
+  /** Del nombre de lo que se llama al final de sus argumentos. */
+  private rangeOf(call: SyntaxNode, name: SyntaxNode): Range {
+    return { start: name.startIndex, end: call.endIndex };
+  }
+
+  private addEndpoint(
+    endpoint: Omit<ExtractedEndpoint, "at" | "handlerId">,
+    range: Range,
+    draft: Draft | null,
+  ): boolean {
+    this.tries += 1;
+    if (this.tries > MAX_TRIES) {
+      this.routes.complete = false;
+      return false;
+    }
+    const { method, path, router } = endpoint;
+    const key = JSON.stringify([range.start, method, path, router]);
+    if (this.seen.has(key)) return true;
+    if (this.routes.endpoints.length >= MAX_ROUTES) {
+      this.routes.complete = false;
+      return false;
+    }
+    this.seen.add(key);
+    const at = { path: this.path, span: this.context.spanBetween(range) };
+    this.routes.endpoints.push({ endpoint: { ...endpoint, handlerId: null, at }, draft });
+    return true;
+  }
+
+  private addMount(
+    router: string,
+    child: RawMount["child"],
+    prefix: RawPrefix,
+    call: SyntaxNode,
+    replaces = false,
+  ): void {
+    if (this.routes.mounts.length >= MAX_ROUTES) {
+      this.routes.complete = false;
+      return;
+    }
+    const span = this.context.spanOf(call);
+    this.routes.mounts.push({
+      router,
+      child,
+      ...prefix,
+      passes: false,
+      span,
+      ...(replaces && { replaces }),
+    });
+  }
+
+  /** Los métodos de `methods=[…]`; `null` si no se saben. */
+  private methods(list: SyntaxNode): Method[] | null {
+    if (!["list", "tuple", "set"].includes(list.type)) return null;
+    const found = new Set<Method>();
+    for (const item of list.namedChildren.slice(0, MAX_NODES)) {
+      if (item.type === "comment") continue;
+      const written = literalValue(this.context.source, item);
+      if (written === null) return null;
+      const method = VERBS.get(written.toLowerCase());
+      if (method) found.add(method);
+    }
+    return [...found];
+  }
+
+  /** La función o la clase que atiende, escrita como argumento. */
+  private handler(written: SyntaxNode, scope: Scope): Handler {
+    let node: SyntaxNode | null = written;
+    for (let wrapper = 0; node && wrapper <= MAX_WRAPPERS; wrapper += 1) {
+      if (node.type !== "call") return this.named(node, scope, false);
+      const callee: SyntaxNode | null = node.childForFieldName("function");
+      if (callee?.type === "attribute") {
+        const attribute = callee.childForFieldName("attribute");
+        const object = callee.childForFieldName("object");
+        if (attribute && this.text(attribute) === "as_view" && object) {
+          return this.named(object, scope, true);
+        }
+      }
+      // Con más de un argumento no se sabe cuál es la vista: no es un envoltorio.
+      const { positional } = this.argumentsOf(node);
+      node = positional.length === 1 ? (positional[0] ?? null) : null;
+    }
+    return null;
+  }
+
+  private named(node: SyntaxNode, scope: Scope, isClass: boolean): Handler {
+    const chain = chainOf(this.context.source, node);
+    if (!chain) return null;
+    const { kind } = meaningOf(scope, chain[0] as string);
+    // Lo local de una función no se busca fuera, ni un import que arriba es otra cosa.
+    if (kind === "local" || kind === "unsafe") return null;
+    const name = chain.pop() as string;
+    const owner = chain.join(".");
+    if (name.length > MAX_NAME || owner.length > MAX_NAME) return null;
+    const receiver =
+      owner === "" ? { kind: "none" as const } : { kind: "name" as const, name: owner };
+    return { name, receiver, ...(isClass && { isClass }) };
+  }
+
+  /** `@app.get("/x")`, `@app.route(…)` y `app.add_url_rule(…)`. */
+  private route(site: CallSite, verb: string, name: SyntaxNode, target: Referred): void {
+    const { node, scope, decorates, applied } = site;
+    const { positional, named, hasSplat } = this.argumentsOf(node);
+    const isRule = verb === "add_url_rule";
+    const written = positional[0] ?? named.get("path") ?? named.get("rule");
+    if (!written) return;
+    const chunks = this.chunks(written, scope);
+    const [first] = chunks;
+    // Sin saber de qué es, hace falta que parezca una ruta: `@patch.object("x")` no lo es.
+    if (target.framework === null && first && !(first.fixed && first.text.startsWith("/"))) return;
+    const { path, rawPath, isExact } = fullPath(chunks);
+    let methods: (Method | "ANY")[] | null;
+    const single = VERBS.get(verb);
+    if (single) methods = [single];
+    else {
+      const list = named.get("methods");
+      methods = list ? this.methods(list) : ["GET"];
+    }
+    const view = applied ?? (isRule ? (named.get("view_func") ?? positional[2]) : undefined);
+    const handler = view ? this.handler(view, scope) : null;
+    // `**opciones` puede traer los métodos que no se han escrito.
+    const isOpen = hasSplat && !single && !named.has("methods");
+    // Una clase dada sin `methods` atiende los verbos que tenga.
+    const byClass = isRule && handler?.isClass === true && !named.has("methods");
+    if (byClass) methods = ["ANY"];
+    const isSure = isExact && methods !== null && !isOpen && !target.isDoubtful;
+    for (const method of methods ?? ["ANY" as const]) {
+      const endpoint = {
+        method,
+        path,
+        rawPath,
+        framework: target.framework,
+        confidence: isSure ? ("exact" as const) : ("inferred" as const),
+        router: target.router,
+        handler,
+        ...(byClass && { methodsFromHandler: true }),
+      };
+      const draft = isRule || applied ? null : (decorates?.draft ?? null);
+      if (!this.addEndpoint(endpoint, this.rangeOf(node, name), draft)) return;
+    }
+  }
+
+  /** Lo que se monta: un enrutador de aquí, o uno o una función de otro archivo. */
+  private child(
+    node: SyntaxNode,
+    scope: Scope,
+  ): { child: RawMount["child"]; isDoubtful: boolean } | null {
+    const call = node.type === "call" ? node.childForFieldName("function") : null;
+    const chain = chainOf(this.context.source, call ?? node);
+    if (!chain) return null;
+    const [root = ""] = chain;
+    const found = find(scope, root);
+    if (!call && chain.length === 1 && found) {
+      const known = this.declaredAt(scope, found, root, node.startIndex);
+      if (known) {
+        // `for router in routers:`: ahí ya no es el de arriba.
+        const written = found === scope ? (found.names.get(root)?.written ?? []) : [];
+        const last = Math.max(-1, ...written.filter((at) => at < node.startIndex));
+        const positions = this.declared.get(found)?.get(root)?.positions;
+        if (last >= 0 && !positions?.has(last)) return null;
+        return { child: { kind: "name", name: known.router }, isDoubtful: known.isDoubtful };
+      }
+    }
+    const { kind } = meaningOf(scope, root);
+    const name = chain.join(".");
+    if (kind === "local" || kind === "unsafe" || name.length > MAX_NAME) return null;
+    // Una clase de un paquete, como `StaticFiles`, no es de nadie.
+    if (fullName(scope, chain)?.startsWith("fastapi.")) return null;
+    return { child: { kind: "name", name }, isDoubtful: false };
+  }
+
+  private mount(site: CallSite, method: string, target: Referred): void {
+    const { node, scope } = site;
+    const { positional, named, hasSplat } = this.argumentsOf(node);
+    if (method === "mount") {
+      const [written, app] = positional;
+      const path = written ?? named.get("path");
+      const mounted = app ?? named.get("app");
+      if (!path || !mounted || target.framework === "flask") return;
+      const prefix = this.prefix(path, scope);
+      // `session.mount("https://", …)` no es de ningún marco.
+      if (target.framework === null && literalValue(this.context.source, path)?.[0] !== "/") return;
+      const child = this.child(mounted, scope);
+      if (!child) return;
+      const isExact = prefix.isExact && !target.isDoubtful && !child.isDoubtful;
+      this.addMount(target.router, child.child, { ...prefix, isExact }, node);
+      return;
+    }
+    const isBlueprint = method === "register_blueprint";
+    const written = positional[0] ?? named.get(isBlueprint ? "blueprint" : "router");
+    const child = written && this.child(written, scope);
+    if (!child) return;
+    const argument = named.get(isBlueprint ? "url_prefix" : "prefix");
+    const replaces = isBlueprint && argument !== undefined && argument.type !== "none";
+    const prefix = this.prefix(argument, scope);
+    const isOpen = hasSplat && !argument;
+    const isExact = prefix.isExact && !isOpen && !target.isDoubtful && !child.isDoubtful;
+    this.addMount(target.router, child.child, { ...prefix, isExact }, node, replaces);
+  }
+
+  calls(): void {
+    for (const site of this.usage.calls) {
+      const { node, scope, decorates } = site;
+      const callee = node.childForFieldName("function");
+      if (decorates) this.decorator(site, callee);
+      if (callee?.type !== "attribute") continue;
+      const attribute = callee.childForFieldName("attribute");
+      const target = attribute && this.target(scope, callee.childForFieldName("object"));
+      if (!attribute || !target) continue;
+      const method = this.text(attribute);
+      const { framework } = target;
+      const isRoute =
+        (decorates !== null || site.applied !== undefined) &&
+        (VERBS.has(method) ||
+          (method === "route" && framework !== "fastapi") ||
+          (method === "api_route" && framework !== "flask"));
+      if (isRoute || (method === "add_url_rule" && framework !== "fastapi")) {
+        this.route(site, method, attribute, target);
+      } else if (
+        method === "mount" ||
+        (method === "include_router" && framework !== "flask") ||
+        (method === "register_blueprint" && framework !== "fastapi")
+      ) {
+        this.mount(site, method, target);
+      }
+    }
+  }
+
+  // -----------------------------------------------------------------------------------------------
+  // Django
+
+  /** `@require_http_methods([…])` y `@api_view([…])`. */
+  private decorator({ node, scope, decorates }: CallSite, callee: SyntaxNode | null): void {
+    const full = this.fullName(scope, callee);
+    if (!decorates?.draft || full === null || !LISTED_DECORATORS.has(full)) return;
+    const { positional, named, hasSplat } = this.argumentsOf(node);
+    const list =
+      positional[0] ?? named.get("request_method_list") ?? named.get("http_method_names");
+    const methods = list ? this.methods(list) : hasSplat ? null : ["GET" as const];
+    const { draft } = decorates;
+    // Una lista que no se lee: puede ser cualquiera.
+    if (!methods) this.routes.verbs.push({ draft, methods: [], isUnknown: true });
+    else if (methods.length > 0) this.routes.verbs.push({ draft, methods });
+  }
+
+  /** `@require_GET` y los métodos de las vistas que son clases. */
+  verbs(): void {
+    for (const { draft, scope, chain } of this.usage.decorators) {
+      const full = fullName(scope, chain);
+      const methods = full === null ? undefined : SAFE_DECORATORS.get(full);
+      if (methods) this.routes.verbs.push({ draft, methods: [...methods] });
+    }
+    const classes = new Map<Draft, Set<Method>>();
+    for (const draft of this.context.drafts) {
+      const { parent } = draft;
+      if (draft.kind !== "method" || parent?.kind !== "class") continue;
+      const method = VERBS.get(draft.name);
+      if (!method) continue;
+      let methods = classes.get(parent);
+      if (!methods) {
+        methods = new Set();
+        classes.set(parent, methods);
+      }
+      methods.add(method);
+    }
+    for (const [draft, methods] of classes) {
+      this.routes.verbs.push({ draft, methods: [...methods] });
+    }
+  }
+
+  /** Las listas `urlpatterns` del módulo, y las que se meten en ellas. */
+  django(): void {
+    const pending: Listed[] = [];
+    // Al revés: la pila las saca en el orden en que están.
+    for (let at = this.usage.urlpatterns.length - 1; at >= 0; at -= 1) {
+      const node = this.usage.urlpatterns[at] as SyntaxNode;
+      pending.push({ node, router: "urlpatterns", isInexact: false });
+    }
+    const lists = new Set<string>();
+    let looked = 0;
+    for (let item = pending.pop(); item; item = pending.pop()) {
+      const { node } = item;
+      looked += 1;
+      if (looked > MAX_TRIES) {
+        this.routes.complete = false;
+        return;
+      }
+      if (
+        node.type === "list" ||
+        node.type === "tuple" ||
+        node.type === "parenthesized_expression"
+      ) {
+        const items = namedChildren(node);
+        for (let at = items.length - 1; at >= 0; at -= 1) {
+          pending.push({ ...item, node: items[at] as SyntaxNode });
+        }
+      } else if (node.type === "binary_operator") {
+        for (const side of namedChildren(node).reverse()) pending.push({ ...item, node: side });
+      } else if (node.type === "call") {
+        this.urlPattern(item, pending, lists);
+      }
+    }
+  }
+
+  private urlPattern(item: Listed, pending: Listed[], lists: Set<string>): void {
+    const { node, router, isInexact } = item;
+    const callee = node.childForFieldName("function");
+    const full = this.fullName(this.module, callee);
+    const kind = full === null ? undefined : DJANGO.get(full);
+    if (kind !== "path" && kind !== "regex") {
+      // `i18n_patterns(…)` y lo que envuelva una lista: se leen sus rutas, sin darlas por buenas.
+      if (kind !== undefined) return;
+      for (const written of this.argumentsOf(node).positional.reverse()) {
+        pending.push({ node: written, router, isInexact: true });
+      }
+      return;
+    }
+    if (!callee) return;
+    const { positional, named } = this.argumentsOf(node);
+    const written = positional[0] ?? named.get("route");
+    const view = positional[1] ?? named.get("view");
+    if (!written || !view) return;
+    const name = callee.childForFieldName("attribute") ?? callee;
+    const value = kind === "path" ? this.value(written, this.module) : this.regex(written);
+    const isExact = value.isExact && !isInexact;
+    this.addRouter({ name: router, framework: "django", isRoot: false });
+    const declared = this.routers.get(router);
+
+    const viewCallee = view.type === "call" ? view.childForFieldName("function") : null;
+    const viewName = this.fullName(this.module, viewCallee);
+    if (viewName !== null && DJANGO.get(viewName) === "include") {
+      // Quien incluye otras es el conjunto de rutas del proyecto.
+      if (declared && router === "urlpatterns") declared.isRoot = true;
+      const child = this.included(view, pending, lists);
+      const prefix = { prefix: value.path, prefixFrom: null, isExact };
+      if (child) this.addMount(router, child, prefix, node);
+      return;
+    }
+    const chain = chainOf(this.context.source, view);
+    if (chain?.at(-1) === "urls" && chain.length > 1) {
+      const isAdmin = fullName(this.module, chain);
+      if (declared && isAdmin !== null && DJANGO.get(isAdmin) === "admin") declared.isRoot = true;
+      return;
+    }
+    this.addEndpoint(
+      {
+        method: "ANY",
+        path: value.path,
+        rawPath: value.rawPath,
+        framework: "django",
+        confidence: isExact ? "exact" : "inferred",
+        router,
+        handler: this.handler(view, this.module),
+        methodsFromHandler: true,
+      },
+      this.rangeOf(node, name),
+      null,
+    );
+  }
+
+  private regex(written: SyntaxNode): PathValue {
+    const pattern = literalValue(this.context.source, written);
+    if (pattern === null || pattern.length > MAX_NAME) return this.value(written, this.module);
+    const translated = translate(pattern);
+    if (translated !== null) {
+      return { ...pathOf([{ text: translated, fixed: true }]), rawPath: pattern };
+    }
+    const kept = pattern.replace(/^\^\/?|\$$/g, "");
+    return { ...pathOf([{ text: kept, fixed: false }]), rawPath: pattern };
+  }
+
+  /** Lo que hay dentro de `include(…)`. */
+  private included(
+    call: SyntaxNode,
+    pending: Listed[],
+    lists: Set<string>,
+  ): RawMount["child"] | null {
+    let [written] = this.argumentsOf(call).positional;
+    // `(patrones, "nombre")`.
+    if (written?.type === "tuple") written = firstChildOf(written) ?? undefined;
+    if (!written) return null;
+    const specifier = literalValue(this.context.source, written);
+    if (specifier !== null) {
+      if (specifier.length > MAX_NAME) return null;
+      return { kind: "module", specifier, member: "urlpatterns" };
+    }
+    if (written.type === "list") {
+      const router = `urlpatterns/${written.startIndex}`;
+      pending.push({ node: written, router, isInexact: false });
+      return { kind: "name", name: router };
+    }
+    const chain = chainOf(this.context.source, written);
+    if (!chain) return null;
+    const [root = ""] = chain;
+    const name = chain.join(".");
+    if (fullName(this.module, chain) !== null || this.isImported(this.module, root)) {
+      return name.length > MAX_NAME ? null : { kind: "name", name: `${name}.urlpatterns` };
+    }
+    const value = this.values.get(name);
+    if (chain.length !== 1 || value?.type !== "list") return null;
+    const router = `urlpatterns/${name}`;
+    if (!lists.has(name)) {
+      lists.add(name);
+      pending.push({ node: value, router, isInexact: false });
+    }
+    return { kind: "name", name: router };
+  }
+
+  constants(): void {
+    for (const [name, value] of this.values) {
+      if (!value || name.length > MAX_NAME) continue;
+      if (
+        value.type !== "string" &&
+        value.type !== "binary_operator" &&
+        value.type !== "concatenated_string"
+      ) {
+        continue;
+      }
+      if (this.routes.constants.length >= MAX_ROUTES) return;
+      const chunks = this.chunks(value, moduleOf(this.module));
+      if (!chunks[0]?.text.startsWith("/") || !chunks.every(({ fixed }) => fixed)) continue;
+      this.routes.constants.push({ name, value: fullPath(chunks).path });
+    }
+  }
+}
+
+/** Lo que se asigna en el propio módulo a cada nombre; `null` si se le asigna más de una vez. */
+function assigned(context: Context, root: SyntaxNode): Map<string, SyntaxNode | null> {
+  const found = new Map<string, SyntaxNode | null>();
+  for (const statement of root.namedChildren) {
+    if (statement.type !== "expression_statement") continue;
+    const node = firstChildOf(statement);
+    if (node?.type !== "assignment" && node?.type !== "augmented_assignment") continue;
+    const left = node.childForFieldName("left");
+    if (left?.type !== "identifier") continue;
+    const name = context.text(left);
+    const value = node.type === "assignment" ? node.childForFieldName("right") : null;
+    found.set(name, found.has(name) ? null : value);
+  }
+  return found;
+}
+
+export function readRoutes(
+  context: Context,
+  usage: Usage,
+  path: FilePath,
+  root: SyntaxNode,
+): Routes {
+  const builder = new Builder(context, usage, path, root);
+  builder.declareRouters();
+  builder.calls();
+  builder.django();
+  builder.verbs();
+  builder.constants();
+  const { routes } = builder;
+  routes.endpoints.sort((a, b) => a.endpoint.at.span.startOffset - b.endpoint.at.span.startOffset);
+  return routes;
+}

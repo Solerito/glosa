@@ -36,12 +36,17 @@ export interface Group {
   members: Map<string, Group>;
   /** De qué clases o interfaces hereda, en cuanto se sabe. */
   bases: Set<Group>;
+  /** Cuántas bases conocidas van antes de la primera que no se sabe cuál es. */
+  unknownBaseAt: number | null;
+  /** Alguna de esas puede traerle verbos a una vista. */
+  mayBringVerbs: boolean;
 }
 
 export interface ImportBinding {
   specifier: string;
   imported: string;
   local: string;
+  submodule?: string;
 }
 
 export interface ModuleTable {
@@ -58,6 +63,10 @@ export interface ModuleTable {
   resolutions: Map<string, ImportResolution>;
   /** Adónde llevan sus `export *`, en cuanto alguien pregunta. */
   stars: Stars | null;
+  /** Adónde llevan sus imports con `local: "*"`, de los que se lo lleva todo. */
+  taken: Stars | null;
+  /** Lo ya contestado por `declares`: hay archivos con miles de imports del mismo nombre. */
+  declared: Map<string, boolean>;
 }
 
 interface Stars {
@@ -75,6 +84,11 @@ const MAX_SPECIFIER = 1024;
 
 const CLASSES: ReadonlySet<SymbolKind> = new Set(["class", "interface", "struct", "record"]);
 export const isClassLike = (symbol: ExtractedSymbol): boolean => CLASSES.has(symbol.kind);
+/** Las que heredan y tienen métodos: hay lenguajes en los que un `enum` es una clase más. */
+export const isClass = (symbol: ExtractedSymbol): boolean =>
+  isClassLike(symbol) || symbol.kind === "enum";
+
+export const canInherit = (group: Group): boolean => group.symbols.some(isClass);
 
 const HOLDERS: ReadonlySet<SymbolKind> = new Set(["constant", "variable", "field", "property"]);
 
@@ -132,6 +146,7 @@ export class Tables {
     }
     this.index = {
       has: (path) => known.has(path),
+      paths: () => files,
       isAnalyzed: (path) => analyzed.has(path),
       configPaths: () => configPaths,
       readConfig: (path) => configs.get(path) ?? null,
@@ -151,13 +166,20 @@ export class Tables {
       exports: new Map(),
       resolutions: new Map(),
       stars: null,
+      taken: null,
+      declared: new Map(),
     };
     // Los padres vienen antes que sus hijos.
     for (const symbol of extraction.symbols) this.addSymbol(table, symbol);
     for (const entry of exports) push(table.exports, entry.name, entry);
     for (const { kind, specifier, names } of extraction.imports) {
-      for (const { imported, local } of names) {
-        const binding = { specifier, imported, local };
+      for (const { imported, local, submodule } of names) {
+        const binding = {
+          specifier,
+          imported,
+          local,
+          ...(submodule !== undefined && { submodule }),
+        };
         if (kind !== "reexport") {
           push(table.imports, local, binding);
           continue;
@@ -196,6 +218,8 @@ export class Tables {
         parent,
         members: new Map(),
         bases: new Set(),
+        unknownBaseAt: null,
+        mayBringVerbs: false,
       };
       siblings.set(symbol.name, group);
     }
@@ -212,6 +236,38 @@ export class Tables {
     this.groups.set(symbol.id, group);
     this.symbols.set(symbol.id, symbol);
     this.order.set(symbol.id, this.order.size);
+  }
+
+  /**
+   * ¿Declara el módulo ese nombre? Pedírselo a sí mismo como submódulo no es declararlo.
+   */
+  declares(table: ModuleTable, name: string): boolean {
+    let found = table.declared.get(name);
+    if (found === undefined) {
+      found =
+        table.names.has(name) ||
+        (table.imports.get(name)?.some(({ specifier, submodule }) => {
+          if (submodule === undefined) return true;
+          const [first] = this.analyzed(this.resolve(table, specifier));
+          return first !== table;
+        }) ??
+          false);
+      table.declared.set(name, found);
+    }
+    return found;
+  }
+
+  /** El especificador al que lleva de verdad un nombre que puede ser un submódulo. */
+  targetOf(table: ModuleTable, { specifier, imported, submodule }: ImportBinding): string {
+    if (submodule === undefined) return specifier;
+    const resolution = this.resolve(table, specifier);
+    if (resolution?.kind !== "modules") return specifier;
+    if (this.analyzed(resolution).some((target) => this.declares(target, imported))) {
+      return specifier;
+    }
+    if (this.resolve(table, submodule)?.kind === "modules") return submodule;
+    // De una carpeta sin archivo no se puede importar nada más: lo que falta es el submódulo.
+    return resolution.ids.length === 0 ? submodule : specifier;
   }
 
   module(id: ModuleId): ModuleTable | null {
@@ -254,25 +310,39 @@ export class Tables {
 
   /** Los módulos y los paquetes de los `export *` de un módulo, sin repetir. */
   starsOf(table: ModuleTable): Stars {
-    if (!table.stars) {
-      const modules = new Set<ModuleTable>();
-      const packages = new Set<string | null>();
-      let incomplete = false;
-      for (const { from } of table.exports.get("*") ?? []) {
-        const resolution = from === null ? null : this.resolve(table, from);
-        if (resolution?.kind === "external") {
-          packages.add(resolution.packageName);
-          continue;
-        }
-        const found = this.analyzed(resolution);
-        if (resolution?.kind !== "modules" || found.length < resolution.ids.length) {
-          incomplete = true;
-        }
-        for (const target of found) modules.add(target);
-      }
-      table.stars = { modules: [...modules], packages: [...packages], incomplete };
-    }
+    table.stars ??= this.gather(
+      table,
+      (table.exports.get("*") ?? []).map(({ from }) => from),
+    );
     return table.stars;
+  }
+
+  /** Los de sus imports con `local: "*"`. */
+  takenBy(table: ModuleTable): Stars {
+    table.taken ??= this.gather(
+      table,
+      (table.imports.get("*") ?? []).map(({ specifier }) => specifier),
+    );
+    return table.taken;
+  }
+
+  private gather(table: ModuleTable, froms: readonly (string | null)[]): Stars {
+    const modules = new Set<ModuleTable>();
+    const packages = new Set<string | null>();
+    let incomplete = false;
+    for (const from of froms) {
+      const resolution = from === null ? null : this.resolve(table, from);
+      if (resolution?.kind === "external") {
+        packages.add(resolution.packageName);
+        continue;
+      }
+      const found = this.analyzed(resolution);
+      if (resolution?.kind !== "modules" || found.length < resolution.ids.length) {
+        incomplete = true;
+      }
+      for (const target of found) modules.add(target);
+    }
+    return { modules: [...modules], packages: [...packages], incomplete };
   }
 
   /** Los módulos analizados a los que apunta. Uno que falló o no se analiza no está. */

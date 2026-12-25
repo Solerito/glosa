@@ -1,0 +1,183 @@
+{
+  "files": {
+    "libs/shared/src/shared/__init__.py": { "imports": [], "references": [], "functions": [] },
+    "libs/shared/src/shared/log.py": {
+      "imports": [],
+      "references": ["get_logger calls Logger"],
+      "functions": ["Logger.info 1", "get_logger 1"]
+    },
+    "libs/shared/src/shared/types.py": { "imports": [], "references": [], "functions": [] },
+    "services/billing/app/__init__.py": { "imports": [], "references": [], "functions": [] },
+    "services/billing/app/main.py": {
+      "imports": [
+        "static app.util *>app.util",
+        "static app util>util",
+        "static shared.log get_logger>get_logger",
+        "static . models>models",
+        "static .gone thing>thing",
+        "static .models *>*",
+        "static .models _round>_round",
+        "static tomllib *>tomllib",
+        "static tomli *>tomllib"
+      ],
+      "references": [
+        "Billing.__init__ calls get_logger",
+        "Billing.charge calls Invoice",
+        "Billing.charge calls _round",
+        "Billing.charge calls (Invoice).save",
+        "Billing.charge calls models.Draft",
+        "Billing.charge calls util.today",
+        "Billing.charge calls app.util.today",
+        "Billing.charge calls thing"
+      ],
+      "functions": ["Billing.__init__ 1", "Billing.charge 1"]
+    },
+    "services/billing/app/models.py": {
+      "imports": [
+        "static types *>types",
+        "static dataclasses dataclass>dataclass",
+        "static shared.types Amount>Amount"
+      ],
+      "references": [
+        "Invoice calls dataclass",
+        "Invoice extends Model",
+        "Invoice.save calls super.save",
+        "Draft extends types.SimpleNamespace",
+        "_round calls round"
+      ],
+      "functions": ["Model.save 1", "Invoice.save 1", "_round 1"]
+    },
+    "services/billing/app/util.py": { "imports": [], "references": [], "functions": ["today 1"] },
+    "services/billing/tests/test_main.py": {
+      "imports": ["static app.main Billing>Billing", "static app.models Invoice>Invoice"],
+      "references": [
+        "test_charge calls Billing",
+        "test_charge calls isinstance",
+        "test_charge calls (Billing).charge"
+      ],
+      "functions": ["test_charge 1"]
+    },
+    "services/notify/app/__init__.py": {
+      "imports": ["static .channels *>*", "static .sender *>*"],
+      "references": [],
+      "functions": []
+    },
+    "services/notify/app/channels.py": {
+      "imports": [],
+      "references": ["Email extends Channel"],
+      "functions": ["Channel.open 1", "_hidden 1"]
+    },
+    "services/notify/app/main.py": {
+      "imports": [
+        "static typing Optional>Optional",
+        "static app Email>Email Sender>Sender build>build"
+      ],
+      "references": [
+        "run calls build",
+        "run calls (Sender).send",
+        "main calls Email",
+        "main calls (Email).open",
+        "main calls (Sender).send",
+        "main calls Sender"
+      ],
+      "functions": ["run 2", "main 1"]
+    },
+    "services/notify/app/sender.py": {
+      "imports": ["static shared.log Logger>Logger", "static .channels Email>Email"],
+      "references": [
+        "Sender.send calls (Email).open",
+        "Sender.send calls (Logger).info",
+        "build calls Sender",
+        "build calls Email"
+      ],
+      "functions": ["Sender.__init__ 1", "Sender.send 1", "build 1"]
+    }
+  },
+  "exports": {
+    "libs/shared/src/shared/__init__.py": [],
+    "libs/shared/src/shared/log.py": [
+      "Logger = libs/shared/src/shared/log.py#Logger",
+      "get_logger = libs/shared/src/shared/log.py#get_logger"
+    ],
+    "libs/shared/src/shared/types.py": ["Amount = libs/shared/src/shared/types.py#Amount"],
+    "services/billing/app/__init__.py": [],
+    "services/billing/app/main.py": ["Billing = services/billing/app/main.py#Billing"],
+    "services/billing/app/models.py": ["Invoice = services/billing/app/models.py#Invoice"],
+    "services/billing/app/util.py": ["today = services/billing/app/util.py#today"],
+    "services/billing/tests/test_main.py": [
+      "test_charge = services/billing/tests/test_main.py#test_charge"
+    ],
+    "services/notify/app/__init__.py": ["* = null", "* = null"],
+    "services/notify/app/channels.py": [
+      "Channel = services/notify/app/channels.py#Channel",
+      "Email = services/notify/app/channels.py#Email"
+    ],
+    "services/notify/app/main.py": [
+      "run = services/notify/app/main.py#run",
+      "main = services/notify/app/main.py#main"
+    ],
+    "services/notify/app/sender.py": [
+      "Sender = services/notify/app/sender.py#Sender",
+      "build = services/notify/app/sender.py#build"
+    ]
+  },
+  "relations": [
+    "services/billing/app/main.py imports services/billing/app/util.py (1:0)",
+    "services/billing/app/main.py imports libs/shared/src/shared/log.py (3:0)",
+    "services/billing/app/main.py imports services/billing/app/models.py (5:0)",
+    "services/billing/app/main.py imports <tomllib null> (11:4)",
+    "services/billing/app/main.py imports <tomli tomli> (13:4)",
+    "services/billing/app/models.py imports <types null> (1:0)",
+    "services/billing/app/models.py imports <dataclasses null> (2:0)",
+    "services/billing/app/models.py imports libs/shared/src/shared/types.py (4:0)",
+    "services/billing/tests/test_main.py imports services/billing/app/main.py (1:0)",
+    "services/billing/tests/test_main.py imports services/billing/app/models.py (2:0)",
+    "services/notify/app/__init__.py imports services/notify/app/channels.py (1:0)",
+    "services/notify/app/__init__.py imports services/notify/app/sender.py (2:0)",
+    "services/notify/app/main.py imports <typing null> (1:0)",
+    "services/notify/app/main.py imports services/notify/app/__init__.py (3:0)",
+    "services/notify/app/sender.py imports libs/shared/src/shared/log.py (1:0)",
+    "services/notify/app/sender.py imports services/notify/app/channels.py (3:0)",
+    "libs/shared/src/shared/log.py#get_logger instantiates libs/shared/src/shared/log.py#Logger (10:11)",
+    "services/billing/app/main.py#Billing.__init__ calls libs/shared/src/shared/log.py#get_logger (18:22)",
+    "services/billing/app/main.py#Billing.charge instantiates services/billing/app/models.py#Invoice (21:18)",
+    "services/billing/app/main.py#Billing.charge calls services/billing/app/models.py#_round (21:26)",
+    "services/billing/app/main.py#Billing.charge calls services/billing/app/models.py#Invoice.save (22:8)",
+    "services/billing/app/main.py#Billing.charge instantiates services/billing/app/models.py#Draft (23:8)",
+    "services/billing/app/main.py#Billing.charge calls services/billing/app/util.py#today (24:8)",
+    "services/billing/app/models.py#Invoice extends services/billing/app/models.py#Model (15:14)",
+    "services/billing/app/models.py#Invoice.save calls services/billing/app/models.py#Model.save (19:8)",
+    "services/billing/app/models.py#Draft extends <SimpleNamespace null> (22:12)",
+    "services/billing/tests/test_main.py#test_charge instantiates services/billing/app/main.py#Billing (6:14)",
+    "services/billing/tests/test_main.py#test_charge calls services/billing/app/main.py#Billing.charge (7:22)",
+    "services/notify/app/channels.py#Email extends services/notify/app/channels.py#Channel (6:12)",
+    "services/notify/app/main.py#run calls services/notify/app/sender.py#build (7:23)",
+    "services/notify/app/main.py#run calls services/notify/app/sender.py#Sender.send (8:4)",
+    "services/notify/app/main.py#main instantiates services/notify/app/channels.py#Email (12:11)",
+    "services/notify/app/main.py#main calls services/notify/app/channels.py#Channel.open (13:4)",
+    "services/notify/app/main.py#main calls services/notify/app/sender.py#Sender.send (14:4)",
+    "services/notify/app/main.py#main instantiates services/notify/app/sender.py#Sender (14:4)",
+    "services/notify/app/sender.py#Sender.send calls services/notify/app/channels.py#Channel.open (13:8)",
+    "services/notify/app/sender.py#Sender.send calls libs/shared/src/shared/log.py#Logger.info (14:8)",
+    "services/notify/app/sender.py#build instantiates services/notify/app/sender.py#Sender (18:11)",
+    "services/notify/app/sender.py#build instantiates services/notify/app/channels.py#Email (18:18)"
+  ],
+  "diagnostics": [
+    {
+      "severity": "warning",
+      "code": "unresolved-import",
+      "params": { "specifier": ".gone" },
+      "at": {
+        "path": "services/billing/app/main.py",
+        "span": {
+          "startLine": 6,
+          "startColumn": 0,
+          "endLine": 6,
+          "endColumn": 23,
+          "startOffset": 93,
+          "endOffset": 116
+        }
+      }
+    }
+  ]
+}

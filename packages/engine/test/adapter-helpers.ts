@@ -76,7 +76,11 @@ export const referenceLines = (result: FileExtraction) => {
   const owners = new Map(result.symbols.map((symbol) => [symbol.id, symbol.qualifiedName]));
   owners.set(result.module.id, "-");
   return result.references.map(({ from, kind, name, receiver }) => {
-    const before = receiver.kind === "name" ? `${receiver.name}.` : RECEIVERS[receiver.kind];
+    let before: string;
+    if (receiver.kind === "name") before = `${receiver.name}.`;
+    // `(Repo).save`: se llama a algo cuyo tipo está escrito.
+    else if (receiver.kind === "type") before = `(${receiver.name}).`;
+    else before = RECEIVERS[receiver.kind];
     return `${owners.get(from) ?? `¿${from}?`} ${kind} ${before}${name}`;
   });
 };

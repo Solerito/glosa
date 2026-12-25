@@ -1,10 +1,10 @@
 // A qué apunta cada referencia (R19 a R25 de la 1.4).
 
 import type { ExtractedSymbol, RawReference } from "../adapters/types";
-import type { Confidence, RelationTarget, SymbolId } from "../model/project";
-import type { Entity, Names, Role } from "./names";
+import type { Confidence, ModuleId, RelationTarget, SymbolId } from "../model/project";
+import type { Entity, Members, Names, Role } from "./names";
 import type { Steps } from "./steps";
-import { isClassLike, type ModuleTable, type Tables } from "./tables";
+import { canInherit, isClass, type ModuleTable, type Tables } from "./tables";
 
 /** Con más, un nombre de método no dice nada (R22). */
 const MAX_CANDIDATES = 10;
@@ -48,21 +48,35 @@ export class References {
   inheritance(table: ModuleTable, reference: Reference): Outcome | null {
     const origin = this.tables.symbol(reference.from);
     // `function f() { return class extends B {} }`: quien hereda no es `f`.
-    if (!origin || !isClassLike(origin)) return null;
+    if (!origin || !isClass(origin)) return null;
     const isType = reference.kind === "implements" || origin.kind === "interface";
     const found = this.find(table, reference, isType ? "type" : "call", false);
-    if (reference.kind === "extends") {
-      const group = this.tables.groupOf(origin.id);
-      for (const target of found?.targets ?? []) {
-        const base = target.kind === "symbol" ? this.tables.groupOf(target.id) : null;
-        if (base) group?.bases.add(base);
+    const group = reference.kind === "extends" ? this.tables.groupOf(origin.id) : null;
+    if (group) {
+      const bases = (found?.targets ?? []).map((target) =>
+        target.kind === "symbol" ? this.tables.groupOf(target.id) : null,
+      );
+      for (const base of bases) if (base) group.bases.add(base);
+      // Lo que no es una clase del proyecto puede tener cualquier cosa.
+      if (bases.length === 0 || bases.some((base) => !base || !canInherit(base))) {
+        group.unknownBaseAt ??= group.bases.size;
+        group.mayBringVerbs ||= reference.bringsNoVerbs !== true;
       }
     }
     return found;
   }
 
   call(table: ModuleTable, reference: Reference): Outcome | null {
-    return this.find(table, reference, "call", true);
+    const role = table.extraction.open?.mayConstruct ? "construct" : "call";
+    return this.find(table, reference, role, true);
+  }
+
+  /** ¿Todos los destinos son clases? Entonces llamarlas es crearlas. */
+  areClasses({ targets }: Outcome): boolean {
+    return targets.every((target) => {
+      const symbol = target.kind === "symbol" ? this.tables.symbol(target.id) : null;
+      return symbol !== null && isClass(symbol);
+    });
   }
 
   private find(
@@ -73,29 +87,39 @@ export class References {
   ): Outcome | null {
     const { kind, from, name, receiver } = reference;
     const inherits = kind === "extends" || kind === "implements";
+    if (receiver.kind === "type") {
+      return kind === "calls" ? this.typed(table, reference, receiver.name) : null;
+    }
     if (receiver.kind !== "none" && receiver.kind !== "name") {
       if (kind !== "calls") return null;
       if (receiver.kind === "expression") return this.byMethodName(table, reference);
-      return this.inClass(from, name, receiver.kind === "super");
+      return this.inClass(table, reference, receiver.kind === "super");
     }
 
     let entities: Entity[] | null = null;
     let unknown = false;
+    let doubtful = false;
     if (receiver.kind === "name") {
-      const path = receiver.name.split(".", MAX_PARTS + 1);
-      if (path.length > MAX_PARTS) return null;
-      let used = 0;
-      while (!entities && used < Math.min(path.length, MAX_JOINED)) {
-        used += 1;
-        entities = this.names.lookup(table, from, path.slice(0, used).join("."), () => true);
-      }
-      for (const part of entities ? [...path.slice(used), name] : []) {
-        ({ entities, unknown } = this.names.members(entities ?? [], part, inherited));
-        if (unknown || entities.length === 0) break;
+      const side = table.extraction.open?.seesStatic ? "all" : "static";
+      const path = this.follow(table, from, receiver.name, inherited, side);
+      if (path === undefined) return null;
+      if (path) {
+        ({ entities, unknown, doubtful } = path);
+        if (!unknown && entities.length > 0) {
+          const isOrdered = table.extraction.open !== undefined;
+          const last = this.names.members(entities, name, inherited, side, isOrdered);
+          ({ entities, unknown } = last);
+          doubtful ||= last.doubtful;
+        }
       }
     } else {
       entities = this.names.lookup(table, from, name, (g) => this.names.pick(g, role) !== null);
     }
+
+    const isGuess =
+      !!entities?.length && entities.every((it) => it.kind === "external" && it.guessed);
+    // Un nombre que el lenguaje ya tiene no es del paquete que se trae con `*`.
+    if (isGuess && receiver.kind === "none" && reference.builtinName) entities = null;
 
     if (!entities) {
       if (!inherits) return null;
@@ -105,23 +129,101 @@ export class References {
     }
     // `a.b.f()` con `b` una constante: solo queda el nombre del método.
     if (unknown) return kind === "calls" ? this.byMethodName(table, reference) : null;
-    const symbols = this.names.symbols(entities, role);
-    if (symbols.length > 0) return exactly(symbolTargets(symbols));
+    let symbols = this.names.symbols(entities, role);
+    // En un módulo abierto, lo que se hereda puede estar declarado como una interfaz.
+    if (symbols.length === 0 && kind === "extends" && table.extraction.open) {
+      symbols = this.names.symbols(entities, "type");
+    }
+    if (symbols.length > 0) return this.outcome(symbols, doubtful);
     if (!inherits) return null;
-    return exactly(
+    const outside = exactly(
       entities.flatMap((entity): RelationTarget[] =>
         entity.kind === "external"
           ? [{ kind: "external", name: entity.name, packageName: entity.packageName }]
           : [],
       ),
     );
+    // De un `*` no se sabe qué trae.
+    if (outside && isGuess && outside.confidence === "exact") outside.confidence = "inferred";
+    return outside;
+  }
+
+  /**
+   * A qué lleva `a.b.c`. `null`: `a` es un global. `undefined`: con tantos tramos no es de nadie.
+   */
+  private follow(
+    table: ModuleTable,
+    from: SymbolId | ModuleId,
+    dotted: string,
+    inherited: boolean,
+    side: Members,
+  ) {
+    const path = dotted.split(".", MAX_PARTS + 1);
+    if (path.length > MAX_PARTS) return undefined;
+    let entities: Entity[] | null = null;
+    let used = 0;
+    // `import a.b` da un nombre con puntos, que manda sobre su principio.
+    for (let length = Math.min(path.length, MAX_JOINED); length > 1 && !entities; length -= 1) {
+      const joined = path.slice(0, length).join(".");
+      if (!table.imports.has(joined)) continue;
+      entities = this.names.lookup(table, from, joined, () => true);
+      used = length;
+    }
+    while (!entities && used < Math.min(path.length, MAX_JOINED)) {
+      used += 1;
+      entities = this.names.lookup(table, from, path.slice(0, used).join("."), () => true);
+    }
+    if (!entities) return null;
+    let unknown = false;
+    let doubtful = false;
+    const isOrdered = table.extraction.open !== undefined;
+    for (const part of path.slice(used)) {
+      const next = this.names.members(entities, part, inherited, side, isOrdered);
+      ({ entities, unknown } = next);
+      doubtful ||= next.doubtful;
+      if (unknown || entities.length === 0) break;
+    }
+    return { entities, unknown, doubtful };
+  }
+
+  private outcome(symbols: readonly ExtractedSymbol[], doubtful: boolean): Outcome | null {
+    const found = exactly(symbolTargets(symbols));
+    if (found && doubtful && found.confidence === "exact") found.confidence = "inferred";
+    return found;
+  }
+
+  /** `x.f()` con el tipo de `x` escrito. */
+  private typed(table: ModuleTable, reference: Reference, type: string): Outcome | null {
+    const path = this.follow(table, reference.from, type, true, "all");
+    // Un global o de fuera: lo suyo no está en el proyecto.
+    if (!path) return null;
+    if (path.unknown) return this.byMethodName(table, reference);
+    const classes = path.entities.flatMap((entity) =>
+      entity.kind === "group" && canInherit(entity.group) ? [entity.group] : [],
+    );
+    if (classes.length === 0) {
+      // Una variable o un alias: no se sabe de qué es.
+      const isValue = path.entities.some((entity) => entity.kind === "group");
+      return isValue ? this.byMethodName(table, reference) : null;
+    }
+    const side = table.extraction.open?.seesStatic ? "all" : "instance";
+    let doubtful = path.doubtful;
+    const found: Entity[] = [];
+    for (const group of classes) {
+      const member = this.names.classMember(group, reference.name, side, false);
+      doubtful ||= member.doubtful;
+      for (const item of member.found) found.push(item);
+    }
+    return this.outcome(this.names.symbols(found, "call"), doubtful);
   }
 
   /** `this.f()` y `super.f()`. */
-  private inClass(from: SymbolId, name: string, isSuper: boolean): Outcome | null {
+  private inClass(table: ModuleTable, reference: Reference, isSuper: boolean): Outcome | null {
+    const { from, name, isDoubtful } = reference;
+    const { open } = table.extraction;
     let member: ExtractedSymbol | null = null;
     let owner = this.tables.symbol(from);
-    while (owner && !isClassLike(owner)) {
+    while (owner && !isClass(owner)) {
       this.steps.spend();
       member = owner;
       owner = this.tables.symbol(owner.parentId);
@@ -130,10 +232,17 @@ export class References {
     if (!group) return null;
     // Sin miembro es un bloque `static`.
     const isStatic = member === null || member.modifiers.includes("static");
+    const side = open?.seesStatic ? "all" : isStatic ? "static" : "instance";
+    if (open) {
+      const { found, doubtful } = this.names.classMember(group, name, side, isSuper);
+      // Un campo que tapa a un método: cuál de los dos se llama no está escrito.
+      const isHidden = isDoubtful === true && this.names.hasMethod(group, name);
+      return this.outcome(this.names.symbols(found, "call"), doubtful || isHidden);
+    }
     // Con `class A extends A`, `super` no es la misma clase.
     const level = isSuper ? [...group.bases].filter((base) => base !== group) : [group];
-    const found = this.names.findMember(level, name, isStatic ? "static" : "instance", true);
-    return exactly(symbolTargets(this.names.symbols(found, "call")));
+    const found = this.names.nearestMember(level, name, side, true);
+    return this.outcome(this.names.symbols(found, "call"), false);
   }
 
   private byMethodName(table: ModuleTable, { name, builtinName }: Reference): Outcome | null {

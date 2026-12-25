@@ -5,6 +5,7 @@ import { MAX_DEPTH, MAX_SYMBOLS, type Qualified, qualify } from "../shared/names
 import {
   isSpace,
   oneLine,
+  type Range,
   type SyntaxNode,
   spanBetween,
   spanOf,
@@ -39,7 +40,7 @@ export interface Draft extends Fields, Qualified {
 
 export class Context {
   readonly drafts: Draft[] = [];
-  readonly limits = new Set<"symbols" | "depth">();
+  readonly limits = new Set<"symbols" | "depth" | "references" | "endpoints">();
   /** Lo de primer nivel, por su nombre. */
   readonly top = new Map<string, Draft>();
   private readonly ends = new Map<number, number>();
@@ -83,6 +84,10 @@ export class Context {
     // Se guarda: una clase, su último método y el último de este acaban en el mismo sitio.
     this.ends.set(written, end);
     return end;
+  }
+
+  spanBetween(range: Range): Span {
+    return spanBetween(this.lineStarts, range);
   }
 
   spanOf(node: SyntaxNode): Span {

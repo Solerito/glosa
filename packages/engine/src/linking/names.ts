@@ -5,6 +5,7 @@ import type { ExtractedSymbol } from "../adapters/types";
 import type { ModuleId, SymbolId } from "../model/project";
 import type { Steps } from "./steps";
 import {
+  canInherit,
   type Group,
   type ImportBinding,
   isClassLike,
@@ -15,17 +16,31 @@ import {
 export type Entity =
   | { kind: "group"; group: Group; members: Members }
   | { kind: "module"; table: ModuleTable }
-  /** `whole`: el paquete entero, y no algo suyo. */
-  | { kind: "external"; name: string; packageName: string | null; whole: boolean };
+  /** `whole`: el paquete entero, y no algo suyo. `guessed`: solo llega por un `*`. */
+  | {
+      kind: "external";
+      name: string;
+      packageName: string | null;
+      whole: boolean;
+      guessed?: boolean;
+    };
 
 /** De los miembros de una clase, cuáles valen: `A.f()` solo ve los `static`, y `this.f()`, según. */
 export type Members = "all" | Side;
 type Side = "static" | "instance";
 
-/** Para qué se busca el nombre. */
-export type Role = "call" | "type";
+/** Para qué se busca el nombre. `construct`: se llama, y llamar a una clase la crea. */
+export type Role = "call" | "construct" | "type";
 
 const NOT_CALLABLE = new Set(["interface", "type-alias", "namespace", "enum"]);
+const NOT_CONSTRUCTED = new Set(["interface", "type-alias", "namespace"]);
+
+/** Algo que buscar en lo que exporta un módulo. `isStar`: lo pide quien se lo lleva todo. */
+interface Wanted {
+  table: ModuleTable;
+  name: string;
+  isStar: boolean;
+}
 
 /** Subir un nivel en la herencia cuesta más que mirar una exportación. */
 const LEVEL_COST = 5;
@@ -35,6 +50,8 @@ export class Names {
   private readonly steps: Steps;
   private readonly exported = new Map<ModuleTable, Map<string, Entity[]>>();
   private readonly bound = new Map<ModuleTable, Map<string, Entity[]>>();
+  /** Los que llegan de lo que un módulo se lleva entero. */
+  private readonly starred = new Map<ModuleTable, Map<string, Entity[]>>();
   private readonly picked = new Map<Group, Map<string, ExtractedSymbol | null>>();
 
   constructor(tables: Tables, steps: Steps) {
@@ -59,7 +76,10 @@ export class Names {
     const fits = group.symbols.filter(
       (symbol) => members === "all" || this.tables.isSeenFrom(symbol, members),
     );
-    if (role === "call") return fits.find(({ kind }) => !NOT_CALLABLE.has(kind)) ?? null;
+    if (role !== "type") {
+      const excluded = role === "call" ? NOT_CALLABLE : NOT_CONSTRUCTED;
+      return fits.find(({ kind }) => !excluded.has(kind)) ?? null;
+    }
     const isType = ({ kind }: ExtractedSymbol) => kind === "interface" || kind === "type-alias";
     return fits.find(isType) ?? fits.find(isClassLike) ?? null;
   }
@@ -73,32 +93,33 @@ export class Names {
     }
     let found = known.get(name);
     if (!found) {
-      found = this.followExports(table, name);
+      found = this.followExports([{ table, name, isStar: false }]);
       known.set(name, found);
     }
     return found;
   }
 
-  private followExports(from: ModuleTable, wanted: string): Entity[] {
-    const found = new Found();
-    /** Lo que quizá venga de un `export *` de un paquete, si no aparece en el proyecto. */
-    const maybe = new Found();
+  private followExports(pending: Wanted[], found = new Found(), maybe = new Found()): Entity[] {
+    /** Algún `export *` no se sabe qué trae. */
     let incomplete = false;
+    // Por nombre y por cómo se pide: a quien lo pide por su nombre le vale más que a los demás.
     const seen = new Map<string, Set<ModuleTable>>();
-    const pending = [{ table: from, name: wanted }];
     for (let next = pending.pop(); next; next = pending.pop()) {
       if (!this.steps.spend()) return [];
-      const { table, name } = next;
-      let visited = seen.get(name);
+      const { table, name, isStar } = next;
+      const key = `${isStar ? "*" : " "}${name}`;
+      let visited = seen.get(key);
       if (!visited) {
         visited = new Set();
-        seen.set(name, visited);
+        seen.set(key, visited);
       }
       if (visited.has(table)) continue;
       visited.add(table);
 
+      const { open } = table.extraction;
       const entries = name === "*" ? undefined : table.exports.get(name);
       if (entries) {
+        const before = found.items.length + pending.length;
         for (const { symbolId, from: specifier } of entries) {
           const group = symbolId === null ? null : this.tables.groupOf(symbolId);
           if (group) found.add({ kind: "group", group, members: "all" });
@@ -107,20 +128,44 @@ export class Names {
             if (again) this.follow(table, again, found, pending);
           }
         }
+        // En uno abierto, lo que dice exportar puede haber llegado de otro sitio.
+        if (!open || found.items.length + pending.length > before) continue;
+      }
+      if (open) {
+        // Quien se lo lleva todo solo ve lo exportado: lo demás hay que pedirlo por su nombre.
+        if (!entries && isStar) {
+          if (!open.passesStars) continue;
+        } else {
+          const own = table.names.get(name);
+          if (own) {
+            found.add({ kind: "group", group: own, members: "all" });
+            continue;
+          }
+          const bindings = table.imports.get(name);
+          if (bindings) {
+            for (const binding of bindings) {
+              if (!this.steps.spend()) return [];
+              this.follow(table, binding, found, pending);
+            }
+            continue;
+          }
+        }
       } else if (name === "default") {
         // Un módulo de CommonJS se importa como `default`, y ningún `export *` lo lleva.
         found.add({ kind: "module", table });
-      } else {
-        const stars = this.tables.starsOf(table);
-        const { modules, packages } = stars;
-        if (!this.steps.spend(modules.length + packages.length)) return [];
-        incomplete ||= stars.incomplete;
-        for (const packageName of packages) {
-          maybe.add({ kind: "external", name, packageName, whole: false });
-        }
-        for (const target of modules) {
-          if (!visited.has(target)) pending.push({ table: target, name });
-        }
+        continue;
+      }
+      const stars = open ? this.tables.takenBy(table) : this.tables.starsOf(table);
+      const { modules, packages } = stars;
+      if (!this.steps.spend(modules.length + packages.length)) return [];
+      incomplete ||= stars.incomplete;
+      for (const packageName of packages) {
+        const guessed = open !== undefined;
+        maybe.add({ kind: "external", name, packageName, whole: false, guessed });
+      }
+      for (const target of modules) {
+        const wanted = { table: target, name, isStar: open !== undefined };
+        if (!visited.has(target)) pending.push(wanted);
       }
     }
     if (found.items.length > 0) return found.items;
@@ -131,20 +176,48 @@ export class Names {
   /** Lo que trae un import. Lo que haya que buscar en otro módulo se deja en `pending`. */
   private follow(
     table: ModuleTable,
-    { specifier, imported, local }: ImportBinding,
+    binding: ImportBinding,
     found: Found,
-    pending: { table: ModuleTable; name: string }[],
+    pending: Wanted[],
   ): void {
+    const { imported, local } = binding;
+    const specifier = this.tables.targetOf(table, binding);
+    // El submódulo se trae entero.
+    const isWhole = specifier !== binding.specifier;
     const resolution = this.tables.resolve(table, specifier);
     if (resolution?.kind === "external") {
-      const whole = imported === "*" || imported === "default";
+      const whole = isWhole || imported === "*" || imported === "default";
       const { packageName } = resolution;
       found.add({ kind: "external", name: whole ? local : imported, packageName, whole });
     }
     for (const target of this.tables.analyzed(resolution)) {
-      if (imported === "*") found.add({ kind: "module", table: target });
-      else pending.push({ table: target, name: imported });
+      if (isWhole || imported === "*") found.add({ kind: "module", table: target });
+      else pending.push({ table: target, name: imported, isStar: false });
     }
+  }
+
+  /** Un nombre que puede venir de lo que el módulo se lleva entero. `null`: de ahí no viene. */
+  private fromStars(table: ModuleTable, name: string): Entity[] | null {
+    if (!table.imports.has("*")) return null;
+    let known = this.starred.get(table);
+    if (!known) {
+      known = new Map();
+      this.starred.set(table, known);
+    }
+    let found = known.get(name);
+    if (!found) {
+      const { modules, packages, incomplete } = this.tables.takenBy(table);
+      if (!this.steps.spend(modules.length + packages.length)) return null;
+      const maybe = new Found();
+      const guessed = table.extraction.open !== undefined;
+      for (const packageName of packages) {
+        maybe.add({ kind: "external", name, packageName, whole: false, guessed });
+      }
+      const pending = modules.map((target) => ({ table: target, name, isStar: true }));
+      found = this.followExports(pending, new Found(), incomplete ? new Found() : maybe);
+      known.set(name, found);
+    }
+    return found.length > 0 ? found : null;
   }
 
   /** Lo que trae un nombre importado, buscado una sola vez. */
@@ -168,7 +241,7 @@ export class Names {
     const found = new Found();
     for (const binding of bindings) {
       if (!this.steps.spend()) return [];
-      const pending: { table: ModuleTable; name: string }[] = [];
+      const pending: Wanted[] = [];
       this.follow(table, binding, found, pending);
       for (const { table: target, name } of pending) {
         for (const entity of this.exportsOf(target, name)) found.add(entity);
@@ -178,9 +251,10 @@ export class Names {
   }
 
   /**
-   * Un nombre suelto: en los `namespace` que contienen a quien lo usa, en lo importado y en el
-   * módulo. Lo importado va antes: `const a = require("…")` es también una constante, y lo que
-   * interesa es de dónde viene. `null`: no está en el proyecto, es un global.
+   * Un nombre suelto: en los `namespace` que contienen a quien lo usa, en lo importado, en el módulo
+   * y en lo que este se lleva entero de otros. Lo importado va antes: `const a = require("…")` es
+   * también una constante, y lo que interesa es de dónde viene. `null`: no está en el proyecto, es un
+   * global.
    */
   lookup(
     table: ModuleTable,
@@ -197,23 +271,40 @@ export class Names {
     const imported = this.imported(table, name);
     if (imported) return imported;
     const group = table.names.get(name);
-    return group ? [{ kind: "group", group, members: "all" }] : null;
+    return group ? [{ kind: "group", group, members: "all" }] : this.fromStars(table, name);
   }
 
   /**
    * El miembro de cada cosa. `unknown`: alguna es una constante o un campo, y no se sabe qué tiene.
+   * `doubtful`: algo que no se sabe qué es podría tener otro que mande. `side`: cuáles de una clase
+   * se ven desde su nombre.
    */
-  members(entities: readonly Entity[], name: string, inherited: boolean) {
+  members(
+    entities: readonly Entity[],
+    name: string,
+    inherited: boolean,
+    side: Members,
+    /** Las bases mandan de izquierda a derecha, y no por lo cerca que estén. */
+    isOrdered: boolean,
+  ) {
     const found = new Found();
     let unknown = false;
+    let doubtful = false;
     const seen = new Set<ModuleTable>();
     const pending = [...entities];
     for (let entity = pending.pop(); entity; entity = pending.pop()) {
-      if (!this.steps.spend()) return { entities: [], unknown: false };
+      if (!this.steps.spend()) return { entities: [], unknown: false, doubtful };
       if (entity.kind === "external") {
         const { packageName, whole } = entity;
         const full = whole ? name : `${entity.name}.${name}`;
-        found.add({ kind: "external", name: full, packageName, whole: false });
+        const { guessed } = entity;
+        found.add({
+          kind: "external",
+          name: full,
+          packageName,
+          whole: false,
+          ...(guessed && { guessed }),
+        });
       } else if (entity.kind === "module") {
         const { table } = entity;
         if (seen.has(table)) continue;
@@ -225,16 +316,48 @@ export class Names {
           for (const item of this.exportsOf(table, "default")) pending.push(item);
         }
       } else if (entity.group.isHolder) unknown = true;
-      else {
+      else if (isOrdered && inherited && canInherit(entity.group)) {
+        const member = this.classMember(entity.group, name, side, false);
+        doubtful ||= member.doubtful;
+        for (const item of member.found) found.add(item);
+      } else {
         const level = [entity.group];
-        for (const item of this.findMember(level, name, "static", inherited)) found.add(item);
+        for (const item of this.nearestMember(level, name, side, inherited)) found.add(item);
       }
     }
-    return { entities: found.items, unknown };
+    return { entities: found.items, unknown, doubtful };
   }
 
-  /** El miembro más cercano: en `level`, y si no, en aquello de lo que hereda, nivel a nivel. */
-  findMember(level: Iterable<Group>, name: string, members: Side, inherited: boolean): Entity[] {
+  /** El miembro de ese nombre que tiene el grupo mismo, si se ve desde ese lado. */
+  private member(group: Group, name: string, side: Members): Entity[] {
+    const member = group.members.get(name);
+    if (!member) return [];
+    const isSeen =
+      (side !== "instance" && member.hasStatic) || (side !== "static" && member.hasInstance);
+    return isSeen ? [{ kind: "group", group: member, members: side }] : [];
+  }
+
+  /** ¿Declara la clase, o alguna de las que hereda, un método con ese nombre? */
+  hasMethod(start: Group, name: string): boolean {
+    const seen = new Set<Group>();
+    const pending = [start];
+    for (let group = pending.pop(); group; group = pending.pop()) {
+      if (seen.has(group)) continue;
+      seen.add(group);
+      if (!this.steps.spend(LEVEL_COST + group.bases.size)) return true;
+      if (group.members.get(name)?.symbols.some(({ kind }) => kind === "method")) return true;
+      for (const base of group.bases) pending.push(base);
+    }
+    return false;
+  }
+
+  /** Sin orden entre las bases: gana el nivel más cercano, y con varios en él no se sabe cuál. */
+  nearestMember(
+    level: readonly Group[],
+    name: string,
+    side: Members,
+    inherited: boolean,
+  ): Entity[] {
     const seen = new Set<Group>();
     for (let current = [...level]; current.length > 0; ) {
       const found: Entity[] = [];
@@ -243,16 +366,51 @@ export class Names {
         if (!this.steps.spend(LEVEL_COST + group.bases.size)) return [];
         if (seen.has(group)) continue;
         seen.add(group);
-        const member = group.members.get(name);
-        if (member && (members === "static" ? member.hasStatic : member.hasInstance)) {
-          found.push({ kind: "group", group: member, members });
-        }
+        for (const item of this.member(group, name, side)) found.push(item);
         if (inherited) for (const base of group.bases) next.add(base);
       }
       if (found.length > 0) return found;
       current = [...next];
     }
     return [];
+  }
+
+  /**
+   * El miembro más cercano de una clase: el suyo, y si no, el de cada rama de lo que hereda, de
+   * izquierda a derecha. Con varias ramas que lo tienen no se sabe cuál manda. `doubtful`: antes de
+   * la primera hay una base que no se sabe cuál es, y podría tenerlo. Con `skipOwn`, desde la de
+   * encima.
+   */
+  classMember(start: Group, name: string, side: Members, skipOwn: boolean) {
+    const found = new Found();
+    let doubtful = false;
+    /** Se ha pasado ya por una base que no se sabe cuál es. */
+    let unknown = false;
+    const seen = new Set<Group>();
+    const pending: (Group | null)[] = [start];
+    for (let group = pending.pop(); group !== undefined; group = pending.pop()) {
+      if (group === null) {
+        unknown = true;
+        continue;
+      }
+      if (!this.steps.spend(LEVEL_COST + group.bases.size)) return { found: [], doubtful };
+      if (seen.has(group)) continue;
+      seen.add(group);
+      const own = skipOwn && group === start ? [] : this.member(group, name, side);
+      if (own.length > 0) {
+        if (found.items.length === 0) doubtful = unknown;
+        for (const item of own) found.add(item);
+        continue;
+      }
+      // Al revés, que es como salen de la pila.
+      const bases = [...group.bases];
+      for (let at = bases.length; at >= 0; at -= 1) {
+        const base = bases[at];
+        if (base) pending.push(base);
+        if (at === group.unknownBaseAt) pending.push(null);
+      }
+    }
+    return { found: found.items, doubtful };
   }
 
   /** Los símbolos que valen de cada cosa. Llamar a un módulo es llamar a su `default`. */

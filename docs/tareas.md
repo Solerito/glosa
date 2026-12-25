@@ -2,7 +2,7 @@
 
 El detalle de cada tarea (archivos, dependencias, criterios y verificación) está en la sección 10 de `PLAN.md`.
 
-**Siguiente: 3.2.** Primero su especificación, aprobada por Unai.
+**Siguiente: 3.3.** Primero su especificación, aprobada por Unai.
 
 Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `implementador-web`.
 
@@ -44,7 +44,7 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
 ## Fase 3: Python y C#
 
 - **3.1** Python: símbolos (M). Depende de: 1.6. Estado: `hecha`
-- **3.2** Python: relaciones y endpoints (M). Depende de: 3.1. Estado: `pendiente`
+- **3.2** Python: relaciones y endpoints (M). Depende de: 3.1. Estado: `hecha`
 - **3.3** C#: símbolos (M). Depende de: 1.6. Estado: `pendiente`
 - **3.4** C#: relaciones y endpoints (M). Depende de: 3.3. Estado: `pendiente`
 - **3.5** Lenguajes en la web (W, con una entrega previa de M). Depende de: 3.2 y 3.4. Estado: `pendiente`
@@ -77,6 +77,7 @@ Solo lo puede hacer él.
 - Revisar lo mismo en `docs/specs/fase-2/2.8-lienzo.md`.
 - Revisar lo mismo en `docs/specs/fase-2/2.9-pantalla-de-diagramas.md`.
 - Revisar lo mismo en `docs/specs/fase-3/3.1-python-simbolos.md`.
+- Revisar lo mismo en `docs/specs/fase-3/3.2-python-relaciones-y-endpoints.md`. Ojo: el enlazador cambia, en contra de `PLAN.md` 10.
 - Descargar un SVG y un PNG a mano, también en un iPhone.
 - Pegar en GitHub los cinco diagramas del ejemplo en Mermaid, para ver que los pinta.
 - Probar los diagramas en un móvil de verdad y con VoiceOver.
@@ -267,7 +268,7 @@ Solo lo puede hacer él.
   - Resuelto en la 1.6: `analyzeProject` pasa a `linkProject` todas las rutas del inventario, también las saltadas, y el texto de manifiestos y configuración.
   - Resuelto en la 1.8: `limit-reached` con `params.limit` `references`, `relations`, `unresolved-imports`, `link-steps` y `call-targets` necesita texto. También `unresolved-import`.
   - Resuelto en la 1.10: las llamadas `inferred` y `ambiguous` son las «posibles».
-  - 3.2 y 3.4: el enlazador no cubre lo propio de Python y C#, así que el criterio de `PLAN.md` «no toca nada fuera de su adaptador» no se podrá cumplir tal cual. Decidirlo con Unai al especificar la 3.2. Falta:
+  - Resuelto en la 3.2 para Python (`import *` y `static` desde `self`), cambiando el enlazador; por revisar por Unai. Falta lo de C# (3.4). 3.2 y 3.4: el enlazador no cubre lo propio de Python y C#, así que el criterio de `PLAN.md` «no toca nada fuera de su adaptador» no se podrá cumplir tal cual. Decidirlo con Unai al especificar la 3.2. Falta:
     - Un namespace repartido en varios archivos (hoy sale `ambiguous` y son todos).
     - `from x import *` y `using` como origen de nombres sueltos.
     - `static` accesible desde `self` o sin receptor.
@@ -324,7 +325,7 @@ Solo lo puede hacer él.
   - Resuelto en la 1.6: aplicar `redactSymbol` y `redactDoc`, y tapar también rutas y diagnósticos.
   - Resuelto en la 1.6: el aviso `limit-reached` `endpoints` sale del archivo y del enlazador; no duplicarlo.
   - Resuelto en la 1.8: `limit-reached` con `params.limit` `endpoints` necesita texto.
-  - 3.2: el prefijo de `register_blueprint` de Flask sustituye al del `Blueprint`, y `RawMount` no sabe decirlo.
+  - Resuelto en la 3.2 (`RawMount.replaces`): el prefijo de `register_blueprint` de Flask sustituye al del `Blueprint`, y `RawMount` no sabe decirlo.
   - 3.4: los montajes de C# no llevan prefijo hasta que el enlazador busque nombres sin import.
   - 4.1: decidir si se tapan `docker run -e`, las cabeceras de `curl`, `?api_key=` y `Authorization: Basic`.
 
@@ -681,8 +682,34 @@ Solo lo puede hacer él.
 - Límites conocidos: los de la especificación.
 - Sin comprobar: los símbolos de los proyectos reales uno a uno (solo recuentos).
 - Pendiente:
-  - 3.2: imports, llamadas, herencia y endpoints.
-  - 3.2: hasta entonces, la web dice «No importa nada» y «Ningún archivo importa otro» en Python, y no es cierto.
+  - Resuelto en la 3.2: imports, llamadas, herencia y endpoints.
+  - Resuelto en la 3.2: hasta entonces, la web decía «No importa nada» y «Ningún archivo importa otro» en Python, y no era cierto.
   - 3.5: los textos de la web aún dicen que solo se admiten TypeScript y JavaScript; las marcas de Sphinx (`:class:`) se ven en crudo; el buscador pone el campo `Serializer.signer` antes que la clase `Signer`.
   - Sin tarea (motor): 1 MB de `b<c<c<…` en un `.ts` tumba la gramática (`crashed`).
   - Sin tarea (motor): claves en listas, tuplas o `lambda` sin tapar.
+
+### 3.2 Python: relaciones y endpoints (2026-12-25)
+- Rama: `tarea/3.2-python-relaciones`.
+- Especificación: `docs/specs/fase-3/3.2-python-relaciones-y-endpoints.md`, pendiente de que Unai la revise. Autorizó programar sin aprobarla. Sus cambios, al final, también.
+- Hecho: en el adaptador de Python, imports, llamadas, tipos escritos, herencia y endpoints de FastAPI, Flask y Django; campos opcionales nuevos en el contrato y en `linking/`; `adapters/shared/route-path.ts`; `fixtures/projects/py-api` y `py-workspace`. Detalle en `docs/arquitectura.md`.
+- Comprobado: `pnpm check`, `typecheck`, `test` (4286 pruebas en el motor y 684 en la web), `build` y `e2e` (924 pasan y 240 se saltan) en Windows, con Playwright a 2 workers. Portada: 163,9 kB de JavaScript (tope, 200). La CI, en el pull request.
+- A mano, solo leyendo:
+  - Navaja: 2.363 llamadas e instancias seguras, 5 rutas y ningún import sin resolver.
+  - market-scout: 1.252 llamadas e instancias seguras (771 antes de la ronda), 43 rutas, todas con quien las atiende, y 9 imports sin resolver (158 antes).
+  - Una muestra de 30 llamadas seguras, mirada antes de la ronda: las 30, ciertas.
+  - TypeScript y JavaScript: el modelo de este repositorio, idéntico al de antes.
+- Hallazgos corregidos, en una ronda, ninguno grave:
+  - Medio (`guardian`): `GET` inventado en vistas de clase de Flask.
+  - Medio (`guardian`): `require_GET` contado sin decorar.
+  - Medio (`guardian`): `**opciones` ignoradas.
+  - Medio (`guardian`): bases desconocidas que se saltaban.
+  - Medio (`guardian`): clases integradas atribuidas a un paquete por `import *`.
+  - Medio (`guardian`): coste cuadrático con miles de imports.
+  - Medio (`probador`, 27 pruebas en rojo): nombres tapados o reasignados que se daban por seguros (`super(B, self)`, base anidada, `self.handler`, `Repo` local, constantes de ruta) y métodos ilegibles sin marcar.
+  - De la sesión principal, tras los proyectos reales: paquetes propios en otra carpeta, `alembic/` y rutas sin decorador.
+- Tras la ronda no hubo otra pasada de `probador` ni de `guardian`.
+- Límites conocidos:
+  - `app = Middleware(app)` deja las rutas de `app` sin confirmar.
+  - El texto de una ruta se corta a 60 caracteres. Con usuario y contraseña, el corte puede dejar ver el principio del usuario.
+- A mano, en Brave, con `miguelgrinberg/flasky`, público y con Flask: sus rutas salen con el prefijo de cada blueprint y quien las atiende, y el diagrama enseña sus dependencias y su ciclo. No se han contrastado una a una con el código. Sin errores en la consola.
+- Sin comprobar: Django en un proyecto real.

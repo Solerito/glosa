@@ -3,12 +3,18 @@
 // adaptador de sus enrutadores y montajes. Nada es recursivo: los montajes pueden cerrarse en
 // círculo.
 
-import type { ExtractedEndpoint, ExtractedSymbol, RawMount } from "../adapters/types";
+import type {
+  ExtractedEndpoint,
+  ExtractedSymbol,
+  RawMount,
+  RawPrefix,
+  RawVerbs,
+} from "../adapters/types";
 import type { Endpoint, Span, SymbolId } from "../model/project";
 import type { Names } from "./names";
 import type { References } from "./references";
 import { Steps } from "./steps";
-import type { ModuleTable, Tables } from "./tables";
+import { type Group, isClass, type ModuleTable, type Tables } from "./tables";
 
 /** En el proyecto, y de cada enrutador (R25). */
 const MAX_ENDPOINTS = 20_000;
@@ -27,11 +33,15 @@ interface Edge {
   parent: Router | null;
   path: string;
   isExact: boolean;
+  /** Sustituye al prefijo propio del hijo en vez de sumarse delante. */
+  replaces: boolean;
 }
 
 interface Router {
   framework: string | null;
   isRoot: boolean;
+  /** Su propio prefijo, y en qué módulo está escrito. */
+  own: { table: ModuleTable; prefix: RawPrefix } | null;
   /** Dónde se monta. */
   mounts: Edge[];
   /** A quién se entrega: registra en ellos lo que declaren. */
@@ -43,6 +53,23 @@ interface Router {
 }
 
 const APP: readonly Prefix[] = [{ path: "/", isComplete: true }];
+
+/** En el orden en que se enseñan los verbos de una vista que hereda. */
+const METHOD_ORDER: readonly Endpoint["method"][] = [
+  "GET",
+  "POST",
+  "PUT",
+  "PATCH",
+  "DELETE",
+  "HEAD",
+  "OPTIONS",
+  "ANY",
+];
+
+interface ViewVerbs {
+  methods: Endpoint["method"][] | null;
+  isOpen: boolean;
+}
 
 function join(prefix: string, path: string): { path: string; isWhole: boolean } {
   let full = prefix + path;
@@ -66,6 +93,10 @@ export class Routes {
   private readonly routers = new Map<ModuleTable, Map<string, Router>>();
   /** Las constantes de ruta de cada módulo, por nombre. */
   private readonly constants = new Map<ModuleTable, Map<string, string>>();
+  /** Los verbos de cada vista, por módulo. */
+  private readonly verbs = new Map<ModuleTable, Map<SymbolId, RawVerbs[]>>();
+  /** Lo de cada vista, preguntado una sola vez: la pueden usar miles de rutas. */
+  private readonly views = new Map<SymbolId, ViewVerbs>();
   /** Los de todo un marco, sin repetidos. */
   private readonly globals = new Map<string, Map<string, Prefix>>();
 
@@ -100,6 +131,7 @@ export class Routes {
       found = {
         framework: null,
         isRoot: false,
+        own: null,
         mounts: [],
         passes: [],
         prefixes: null,
@@ -113,10 +145,11 @@ export class Routes {
 
   private addRouters(): void {
     for (const table of this.tables.modules) {
-      for (const { name, framework, isRoot } of table.extraction.routers) {
+      for (const { name, framework, isRoot, own } of table.extraction.routers) {
         const router = this.own(table, name);
         router.framework ??= framework;
         router.isRoot ||= isRoot;
+        if (own) router.own ??= { table, prefix: own };
       }
     }
   }
@@ -168,7 +201,7 @@ export class Routes {
   }
 
   /** El prefijo de un montaje, sabiendo ya qué es el nombre que se lo daba. */
-  private prefixOf(table: ModuleTable, { prefix, prefixFrom, isExact }: RawMount) {
+  private prefixOf(table: ModuleTable, { prefix, prefixFrom, isExact }: RawPrefix) {
     const written = { path: prefix, isExact };
     if (prefixFrom === null) return written;
     const symbol = this.symbol(table, prefixFrom);
@@ -220,7 +253,8 @@ export class Routes {
       if (!parent) return;
       if (mount.passes) parent.passes.push(target);
     }
-    target.mounts.push({ parent, ...this.prefixOf(table, mount) });
+    const replaces = mount.replaces === true;
+    target.mounts.push({ parent, replaces, ...this.prefixOf(table, mount) });
   }
 
   /** Lo que se registra en algo de un marco es de ese marco. */
@@ -262,25 +296,31 @@ export class Routes {
     return router.prefixes ?? [];
   }
 
-  private combine({ mounts, isRoot }: Router): Prefix[] {
+  private combine({ mounts, isRoot, own }: Router): Prefix[] {
     const found = new Map<string, boolean>();
-    for (const { parent, path, isExact } of mounts) {
+    const mine = own ? this.prefixOf(own.table, own.prefix) : { path: "/", isExact: true };
+    for (const { parent, path, isExact, replaces } of mounts) {
+      const mounted = replaces ? { path, isWhole: true } : join(path, mine.path);
+      const isKnown = isExact && mounted.isWhole && (replaces || mine.isExact);
       for (const before of parent ? (parent.prefixes ?? []) : APP) {
-        if (!this.work.spend(1 + before.path.length + path.length)) {
+        if (!this.work.spend(1 + before.path.length + mounted.path.length)) {
           this.truncated = true;
           // Sin ninguno, sus rutas se perderían: salen sin prefijo y como dudosas.
           if (found.size === 0) return [{ path: "/", isComplete: false }];
           return [...found].map(([path, isComplete]) => ({ path, isComplete }));
         }
-        const full = join(before.path, path);
-        const isComplete = before.isComplete && isExact && full.isWhole;
+        const full = join(before.path, mounted.path);
+        const isComplete = before.isComplete && isKnown && full.isWhole;
         const known = found.get(full.path);
         if (known === undefined && found.size >= MAX_PREFIXES) this.truncated = true;
         else found.set(full.path, isComplete || known === true);
       }
     }
     // Sin montar, o solo montado en sí mismo.
-    if (found.size === 0) return [{ path: "/", isComplete: mounts.length === 0 && isRoot }];
+    if (found.size === 0) {
+      const isComplete = mounts.length === 0 && isRoot && mine.isExact;
+      return [{ path: mine.path, isComplete }];
+    }
     return [...found].map(([path, isComplete]) => ({ path, isComplete }));
   }
 
@@ -306,6 +346,8 @@ export class Routes {
         if (framework === null) continue;
         const global = this.global(framework);
         let handlerId: SymbolId | null | undefined;
+        let methods: readonly Endpoint["method"][] = [method];
+        let isOpen = false;
         for (const prefix of router ? this.prefixes(router) : APP) {
           let full = join(prefix.path, extracted.path);
           let isComplete = prefix.isComplete && full.isWhole;
@@ -313,18 +355,89 @@ export class Routes {
             full = join(global.path, full.path);
             isComplete &&= global.isComplete && full.isWhole;
           }
-          if (endpoints.length >= MAX_ENDPOINTS) {
-            this.truncated = true;
-            return endpoints;
+          if (handlerId === undefined) {
+            handlerId = this.handler(table, extracted);
+            if (extracted.methodsFromHandler) {
+              const view = this.viewVerbs(handlerId);
+              methods = view.methods ?? methods;
+              isOpen = view.isOpen;
+            }
           }
-          handlerId = handlerId === undefined ? this.handler(table, extracted) : handlerId;
-          const confidence = isComplete ? extracted.confidence : "inferred";
+          // Sin saber quién atiende, tampoco qué verbos.
+          const isBlind = extracted.methodsFromHandler === true && (handlerId === null || isOpen);
+          const confidence = isComplete && !isBlind ? extracted.confidence : "inferred";
           const path = full.path;
-          endpoints.push({ method, path, rawPath, framework, handlerId, confidence, at });
+          for (const method of methods) {
+            if (endpoints.length >= MAX_ENDPOINTS) {
+              this.truncated = true;
+              return endpoints;
+            }
+            endpoints.push({ method, path, rawPath, framework, handlerId, confidence, at });
+          }
         }
       }
     }
     return endpoints;
+  }
+
+  private writtenVerbs(symbol: ExtractedSymbol): RawVerbs[] {
+    const table = this.tables.module(symbol.moduleId);
+    if (!table) return [];
+    let found = this.verbs.get(table);
+    if (!found) {
+      found = new Map();
+      for (const verbs of table.extraction.verbs ?? []) {
+        const same = found.get(verbs.symbol);
+        if (same) same.push(verbs);
+        else found.set(verbs.symbol, [verbs]);
+      }
+      this.verbs.set(table, found);
+    }
+    return found.get(symbol.id) ?? [];
+  }
+
+  /** Los verbos que define o hereda una vista; `isOpen`: puede haber otros. */
+  private viewVerbs(id: SymbolId | null): ViewVerbs {
+    const symbol = this.tables.symbol(id);
+    if (!symbol) return { methods: null, isOpen: false };
+    const known = this.views.get(symbol.id);
+    if (known) return known;
+
+    const methods = new Set<Endpoint["method"]>();
+    let isOpen = false;
+    let isUnreadable = false;
+    let contributors = 0;
+    const add = (of: ExtractedSymbol) => {
+      const written = this.writtenVerbs(of);
+      if (written.length > 0) contributors += 1;
+      for (const verbs of written) {
+        isUnreadable ||= verbs.isUnknown === true;
+        for (const method of verbs.methods) methods.add(method);
+      }
+    };
+    const group = isClass(symbol) ? this.tables.groupOf(symbol.id) : null;
+    if (!group) add(symbol);
+    const seen = new Set<Group>();
+    const pending = group ? [group] : [];
+    for (let next = pending.pop(); next; next = pending.pop()) {
+      if (seen.has(next)) continue;
+      seen.add(next);
+      if (!this.steps.spend(1 + next.bases.size + next.symbols.length)) {
+        isOpen = true;
+        break;
+      }
+      isOpen ||= next.mayBringVerbs;
+      for (const own of next.symbols) add(own);
+      for (const base of next.bases) pending.push(base);
+    }
+    const found = [...methods];
+    // De varias clases, en un orden que no depende del recorrido.
+    if (contributors > 1) found.sort((a, b) => METHOD_ORDER.indexOf(a) - METHOD_ORDER.indexOf(b));
+    const view: ViewVerbs = isUnreadable
+      ? { methods: ["ANY"], isOpen: true }
+      : { methods: found.length > 0 ? found : null, isOpen };
+    this.views.set(symbol.id, view);
+    return view;
   }
 
   /** Quien lo atiende, solo si es seguro y se puede llamar (R11). */
@@ -343,8 +456,9 @@ export class Routes {
     const found = this.references.call(table, reference);
     const target = found?.targets[0];
     if (found?.confidence !== "exact" || target?.kind !== "symbol") return null;
-    if (this.steps.exhausted || !this.tables.symbol(target.id)?.callable) return null;
-    return target.id;
+    const symbol = this.tables.symbol(target.id);
+    const answers = symbol && (symbol.callable !== null || (handler.isClass && isClass(symbol)));
+    return this.steps.exhausted || !answers ? null : target.id;
   }
 
   /** El símbolo más interno que contiene la posición: los padres van antes que sus hijos. */

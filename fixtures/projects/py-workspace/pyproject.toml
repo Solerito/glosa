@@ -1,0 +1,6 @@
+[project]
+name = "py-workspace"
+version = "0.1.0"
+
+[tool.pytest.ini_options]
+pythonpath = ["libs/shared/src"]
