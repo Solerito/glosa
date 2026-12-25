@@ -4,11 +4,13 @@ import { languageAdapters, type SymbolAdapter } from "./adapters/registry";
 import type { FileExtraction } from "./adapters/types";
 import { measureCoverage } from "./analysis/coverage";
 import { extractFacts } from "./analysis/facts/facts";
+import { readSchemas, type SchemaResult } from "./analysis/schemas/read";
 import type { OpenedInput, ReadResult } from "./input/open";
 import { type LinkResult, linkProject } from "./linking/link";
 import type { InventoryFile } from "./model/input";
 import type { StoredProject } from "./model/output";
 import {
+  type DataEntity,
   type Diagnostic,
   type FailReason,
   type FilePath,
@@ -65,6 +67,13 @@ declare const TextEncoder: new () => { encode(text: string): Uint8Array };
 
 const CANCELLED: Stop = { status: "cancelled" };
 
+const OUT_OF_TIME: Diagnostic = {
+  severity: "warning",
+  code: "limit-reached",
+  params: { limit: "total-time" },
+  at: null,
+};
+
 const FAILURE_CODES: Record<FailReason, Diagnostic["code"]> = {
   timeout: "parse-timeout",
   crashed: "parse-crashed",
@@ -87,6 +96,8 @@ const fileDiagnostic = (code: Diagnostic["code"], path: FilePath): Diagnostic =>
  */
 class Redaction {
   readonly byPath = new Map<FilePath, number>();
+  /** Nombres y tipos de tablas ya mirados y sin nada que tapar: se repiten miles de veces. */
+  private readonly clean = new Set<string>();
 
   add(path: FilePath | null, count: number): void {
     if (path === null || count === 0) return;
@@ -135,6 +146,32 @@ class Redaction {
     const { value, count } = redactSymbol(this.unhide(path, symbol));
     this.add(path, count);
     return value;
+  }
+
+  /** Los nombres y tipos de una tabla: lo único que un esquema mete en el modelo. */
+  entity(entity: DataEntity): DataEntity {
+    const { path } = entity.at;
+    const hide = (written: string): string => {
+      if (this.clean.has(written)) return written;
+      const text = this.text(path, written);
+      if (text === written) this.clean.add(written);
+      return text;
+    };
+    return {
+      ...entity,
+      name: hide(entity.name),
+      fields: entity.fields.map((field) => ({
+        ...field,
+        name: hide(field.name),
+        type: hide(field.type),
+      })),
+      relations: entity.relations.map((relation) => ({
+        ...relation,
+        toEntity: hide(relation.toEntity),
+        fromFields: relation.fromFields.map(hide),
+        toFields: relation.toFields.map(hide),
+      })),
+    };
   }
 
   module(module: ModuleNode): ModuleNode {
@@ -228,6 +265,7 @@ class Analysis {
   private readonly redaction = new Redaction();
   private readonly sources: [FilePath, string][] = [];
   private readonly configs = new Map<FilePath, string>();
+  private readonly schemas: [FilePath, string][] = [];
   private readonly diagnostics: Diagnostic[] = [];
   private readonly extractions: FileExtraction[] = [];
   private readonly symbols: SymbolNode[] = [];
@@ -241,6 +279,8 @@ class Analysis {
   private readonly unavailable: Set<GrammarId>;
   private grammarCount = 0;
   private total = 0;
+  /** Cuándo ha empezado. */
+  private start = 0;
 
   constructor(request: AnalyzeRequest) {
     this.request = request;
@@ -250,7 +290,7 @@ class Analysis {
 
   async run(): Promise<AnalyzeResult> {
     const { input, overrides, signal, now } = this.request;
-    const start = now();
+    this.start = now();
     const selection = input.select(overrides);
     if (!selection.ok) return { status: "failed", code: selection.code, params: selection.params };
     const { inventory } = selection;
@@ -272,22 +312,15 @@ class Analysis {
     this.total = queue.length;
     this.grammarCount = this.countGrammars(queue);
 
-    const limit = this.request.limits?.totalTimeMs ?? TOTAL_TIME_MS;
     for (const [done, queued] of queue.entries()) {
       if (signal.aborted) return CANCELLED;
-      // Negado para que un límite `NaN` corte en vez de no cortar nunca.
-      if (!(now() - start < limit)) {
+      if (this.isOutOfTime()) {
         for (const { record } of queue.slice(done)) {
           const reason = this.avoided.get(record.path);
           if (reason) this.fail(record, reason);
           else record.status = { kind: "skipped", reason: "limit" };
         }
-        this.diagnostics.push({
-          severity: "warning",
-          code: "limit-reached",
-          params: { limit: "total-time" },
-          at: null,
-        });
+        this.diagnostics.push(OUT_OF_TIME);
         break;
       }
       const stop = await this.analyzeFile(queued, done);
@@ -378,6 +411,7 @@ class Analysis {
     record.hash = await hash(bytes);
     this.sources.push([path, text]);
     if (role === "manifest" || role === "config") this.configs.set(path, text);
+    if (role === "schema") this.schemas.push([path, text]);
     if (role !== "source") return null;
     const adapter = this.adapterOf(file);
     if (!adapter) {
@@ -496,6 +530,30 @@ class Analysis {
     this.extractions.push(isTest ? withoutRoutes(slim) : slim);
   }
 
+  /** Los esquemas, con el estado de sus archivos, dentro del mismo tiempo total. */
+  private readSchemaFiles(files: readonly FileRecord[]): SchemaResult {
+    const { signal } = this.request;
+    const schemas = readSchemas(
+      this.schemas,
+      files.map(({ path }) => path),
+      () => signal.aborted || this.isOutOfTime(),
+    );
+    for (const record of files) {
+      if (schemas.failed.has(record.path)) this.fail(record, "adapter-failure");
+      else if (schemas.unread.has(record.path))
+        record.status = { kind: "skipped", reason: "limit" };
+      else if (schemas.partial.has(record.path)) record.status = { kind: "partial" };
+    }
+    if (schemas.unread.size > 0) this.diagnostics.push(OUT_OF_TIME);
+    return schemas;
+  }
+
+  private isOutOfTime(): boolean {
+    const limit = this.request.limits?.totalTimeMs ?? TOTAL_TIME_MS;
+    // Negado para que un límite `NaN` corte en vez de no cortar nunca.
+    return !(this.request.now() - this.start < limit);
+  }
+
   private assemble(
     name: string,
     origin: ProjectOrigin,
@@ -509,6 +567,8 @@ class Analysis {
       redaction.symbol(paths.get(symbol.moduleId) as FilePath, symbol),
     );
     // También antes de contar lo tapado.
+    const schemas = this.readSchemaFiles(files);
+    const entities = schemas.entities.map((entity) => redaction.entity(entity));
     const facts = extractFacts({
       files,
       sources: new Map(this.sources),
@@ -518,6 +578,7 @@ class Analysis {
       ...this.diagnostics,
       ...linked.diagnostics,
       ...facts.diagnostics,
+      ...schemas.diagnostics,
     ]).map((diagnostic) => ({
       ...diagnostic,
       params: redaction.params(diagnostic.at?.path ?? null, diagnostic.params),
@@ -542,7 +603,7 @@ class Analysis {
       symbols,
       relations: linked.relations,
       endpoints: linked.endpoints,
-      entities: [],
+      entities,
       facts: facts.facts,
       coverage: { documented: 0, total: 0, byModule: [], missing: [] },
       diagnostics: found,

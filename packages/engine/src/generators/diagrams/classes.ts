@@ -14,7 +14,8 @@ const MAX_MEMBERS = 12;
 /** De una firma en una caja. */
 const MAX_ROW = 80;
 
-function cut(text: string): string {
+/** Una fila de una caja, sin partir un carácter por la mitad. */
+export function cut(text: string): string {
   if (text.length <= MAX_ROW) return text;
   const last = text.charCodeAt(MAX_ROW - 2);
   const end = last >= 0xd800 && last <= 0xdbff ? MAX_ROW - 2 : MAX_ROW - 1;

@@ -73,9 +73,10 @@ export function classifyFile(
     size,
     role,
     language: role === "source" ? language : null,
+    // Un esquema no es una prueba por cómo se llame: sus tablas son del proyecto (R14 de la 2.6).
     isTest:
       folders.some((folder) => TEST_FOLDERS.has(folder.toLowerCase())) ||
-      TEST_NAMES.some((pattern) => matchesName(name, pattern)),
+      (role !== "schema" && TEST_NAMES.some((pattern) => matchesName(name, pattern))),
     decision:
       first === undefined
         ? { kind: "include" }

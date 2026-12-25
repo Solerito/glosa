@@ -82,6 +82,7 @@ const requests: Record<EngineRequest["type"], EngineRequest> = {
           confidence: "exact",
           inCycle: true,
           weight: 2,
+          label: null,
         },
       ],
       omitted: { nodes: 0, edges: 0 },

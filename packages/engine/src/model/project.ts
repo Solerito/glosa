@@ -302,6 +302,8 @@ export interface Diagnostic {
     | "grammar-unavailable"
     | "read-error"
     | "manifest-invalid"
+    /** Algo de un esquema de base de datos que no se entiende. */
+    | "schema-unsupported"
     /** La ruta rechazada no es segura: va en `params.path`, con `at: null`. */
     | "unsafe-path";
   /** La interfaz pone el texto en español. */

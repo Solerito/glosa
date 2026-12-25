@@ -2,7 +2,7 @@
 
 El detalle de cada tarea (archivos, dependencias, criterios y verificación) está en la sección 10 de `PLAN.md`.
 
-**Siguiente: 2.6.** Primero su especificación, aprobada por Unai.
+**Siguiente: 2.7.** Primero su especificación, aprobada por Unai.
 
 Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `implementador-web`.
 
@@ -36,7 +36,7 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
 - **2.3** Editor de README (W). Depende de: 2.2. Estado: `hecha`
 - **2.4** Diferencias con el README existente (W). Depende de: 2.3. Estado: `hecha`
 - **2.5** Grafos (M). Depende de: 1.6. Estado: `hecha`
-- **2.6** Entidad-relación (M). Depende de: 1.6. Estado: `pendiente`
+- **2.6** Entidad-relación (M). Depende de: 1.6. Estado: `hecha`
 - **2.7** Colocación y formatos (M). Depende de: 2.5 y 2.6. Estado: `pendiente`
 - **2.8** Lienzo (W). Depende de: 2.7. Estado: `pendiente`
 - **2.9** Pantalla de diagramas (W). Depende de: 2.8. Estado: `pendiente`
@@ -72,6 +72,7 @@ Solo lo puede hacer él.
 - Revisar las decisiones del final de `docs/specs/fase-2/2.3-editor-de-readme.md` («Decisiones por revisar» y «Cambios tras aprobarla»).
 - Revisar lo mismo en `docs/specs/fase-2/2.4-diferencias-con-el-readme.md`.
 - Revisar lo mismo en `docs/specs/fase-2/2.5-grafos.md`.
+- Revisar lo mismo en `docs/specs/fase-2/2.6-entidad-relacion.md`.
 
 ## Registro de tareas cerradas
 
@@ -182,7 +183,7 @@ Solo lo puede hacer él.
   - Resuelto en la 1.8: `analyze` no lleva presupuesto de tiempo; cada intento tiene sus 120 s (decisión 3 de la especificación, por revisar).
   - Resuelto en la 1.8 para los mensajes, probados en navegador. Resuelto en la 1.11: el worker valida con `readStoredProject` lo guardado al abrirlo.
   - Resuelto en la 2.1: todo dato encontrado cita al menos un origen, también `structure`. La raíz del proyecto no se puede escribir como `""` ni `"."`.
-  - 2.6: hará falta un código de diagnóstico para SQL que no se entiende.
+  - Resuelto en la 2.6: código `schema-unsupported` para lo que no se entiende.
   - 4.1: `z.config({ jitless: true })` solo sirve si se ejecuta antes de crear esquemas. Al añadir los de `explain/` conviene un módulo común que configure `zod`.
 
 ### 1.2 Entrada e inventario (2026-12-23)
@@ -338,7 +339,7 @@ Solo lo puede hacer él.
   - Resuelto en la 1.10: `buildReference` da los datos de la pantalla.
   - Resuelto en la 1.12: `e2e/bundle.spec.ts` comprueba que `fflate` no llega a la portada.
   - Resuelto en la 2.1: rellenar `facts`.
-  - 2.6: rellenar `entities`, hoy vacío.
+  - Resuelto en la 2.6: rellenar `entities`.
 
 ### 1.8 Subir, revisar y analizar (2026-12-24)
 - Rama: `tarea/1.8-subir-revisar-y-analizar`.
@@ -556,8 +557,32 @@ Solo lo puede hacer él.
 - Tras la ronda no hubo otra pasada de `probador` ni de `guardian`. La sesión principal ajustó una propiedad de `probador` al nuevo R8 y la repitió 6.000 veces.
 - Sin comprobar: el tiempo dentro del worker y en WebKit.
 - Pendiente:
-  - 2.6: las tablas de la arquitectura quedan a cero (no salen) hasta que haya entidades.
+  - Resuelto en la 2.6: la arquitectura ya cuenta las tablas.
   - 2.7: las etiquetas llegan sin recortar.
   - 2.7: un grupo cerrado sale en `nodes` y en `groups` con el mismo `id`.
   - 3.2: `externals.ts` quita `node:` del nombre de un paquete, que es una regla de JavaScript dentro de un generador.
   - 1.4: en StepScope salen llamadas `ambiguous` a uno mismo, como `stop` por `this.clock.stop()`.
+
+### 2.6 Entidad-relación (2026-12-25)
+- Rama: `tarea/2.6-entidad-relacion`.
+- Especificación: `docs/specs/fase-2/2.6-entidad-relacion.md`, pendiente de que Unai la revise. Autorizó programar sin aprobarla. Sus cambios, al final, también. Antes de la revisión se amplió: índices únicos, bloques `DO`, `DELIMITER` y migraciones al lado del `.prisma`.
+- Hecho: lectura de Prisma y SQL (`packages/engine/src/analysis/schemas`), `entities` en el modelo, diagrama `entities` en `buildDiagram`, `label` en las líneas, diagnóstico `schema-unsupported` y `fixtures/projects/db-basic`. En la web solo cambian textos; todavía no enseña las tablas. Detalle en `docs/arquitectura.md`.
+- Comprobado: `pnpm check`, `typecheck`, `test` (3388 pruebas en el motor y 531 en la web), `build` y `e2e` (828 pasan y 174 se saltan) en Windows, con Playwright a 2 workers. La CI, en el pull request.
+- Medidas: la peor entrada hostil de 1 MB, 130 ms (tope, 1 s).
+- A mano (`implementador-motor`), con el proyecto PIN: sus 52 migraciones dan lo mismo que su `schema.prisma`: 24 tablas, 181 campos y 43 claves ajenas, sin diferencias ni avisos. Solo cambian los tipos propios de la base de datos. SQL, 11 ms; Prisma, 5 ms.
+- Hallazgos corregidos, en una ronda:
+  - Grave (`guardian` y `probador`): la parte «down» dentro del mismo archivo (dbmate, goose, sql-migrate) borraba las tablas sin avisar.
+  - Medio: columnas llamadas `owner`, `comment` o `engine` perdidas sin aviso en un `ALTER` con varias.
+  - Medio: `CASCADE` dejaba relaciones hacia columnas borradas.
+  - Medio: orden de Flyway.
+  - Medio (`probador`): los esquemas con nombre de prueba quedaban fuera del diagrama.
+  - Medio: los corchetes de `ARRAY[…]` creaban campos falsos.
+  - Medio (`guardian`): `EXEC('ALTER TABLE …')` sin aviso.
+  - Leves: columnas llamadas `key` o `period`, nombres entre corchetes que empiezan por cifra, tablas temporales, `CASE` en un `DEFAULT`, y un fallo del lector ya no tumba el análisis.
+- Tras la ronda no hubo otra pasada de `probador` ni de `guardian`: las 73 pruebas de `probador` pasan sin cambiarlas.
+- Límites conocidos: los del final de la especificación.
+- Sin comprobar: un proyecto real de decenas de MB de SQL y el tiempo en WebKit.
+- Pendiente:
+  - Sin tarea: el SQL montado en una variable (`EXEC(@sql)`) no se ve ni se avisa.
+  - 2.7 y 2.9: un `.prisma` y un `.sql` en la misma carpeta caen en el mismo grupo del diagrama.
+  - Sin tarea: un proyecto solo con SQL sigue dando «no hay archivos que analizar».

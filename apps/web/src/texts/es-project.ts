@@ -172,6 +172,8 @@ export const diagnosticTexts = {
   "read-error": "No se han podido leer.",
   "unsafe-path": "Hay rutas rechazadas por seguridad: no se leen.",
   "manifest-invalid": "No se han podido interpretar: faltan sus datos del proyecto.",
+  "schema-unsupported":
+    "Hay partes de la base de datos que no se han podido interpretar: pueden faltar tablas, campos o relaciones.",
 } satisfies Record<Diagnostic["code"], string>;
 
 /** Los valores de `params.limit`. Una prueba busca en el motor que no falte ninguno. */
@@ -183,6 +185,8 @@ export const limitTexts = {
   depth: "Hay declaraciones demasiado anidadas: faltan las de más adentro.",
   references: "Demasiadas referencias en un archivo: faltan algunas.",
   endpoints: "Demasiadas rutas: faltan algunos endpoints.",
+  entities: "Demasiadas tablas: faltan algunas.",
+  "entity-fields": "Hay tablas con demasiados campos: faltan algunos.",
   relations: "Demasiadas relaciones: faltan algunas.",
   "unresolved-imports": "Hay más importaciones sin localizar de las que se apuntan.",
   "link-steps": "El proyecto es demasiado enrevesado para seguir todas sus relaciones.",

@@ -21,4 +21,5 @@ export type DiagramRequest =
       direction: "callees" | "callers" | "both";
       possible: boolean;
     } & Omit<DiagramScope, "folder">)
-  | { kind: "architecture"; tests: boolean };
+  | { kind: "architecture"; tests: boolean }
+  | ({ kind: "entities" } & DiagramScope);

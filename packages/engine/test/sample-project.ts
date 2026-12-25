@@ -89,6 +89,7 @@ export const DIAGNOSTIC_CODES = keys<Diagnostic["code"]>({
   "grammar-unavailable": true,
   "read-error": true,
   "manifest-invalid": true,
+  "schema-unsupported": true,
   "unsafe-path": true,
 });
 export const COVERAGE_REASONS = keys<CoverageReason>({

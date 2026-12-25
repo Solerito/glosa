@@ -182,6 +182,8 @@ interface SpecDiagramGraph {
     inCycle: boolean;
     /** Desde la 2.5. */
     weight: number;
+    /** Desde la 2.6. */
+    label: string | null;
   }[];
   omitted: { nodes: number; edges: number };
 }
