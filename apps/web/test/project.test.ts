@@ -101,6 +101,9 @@ describe("store", () => {
       cancel: () => {},
       exportDocs: () => new Promise(() => {}),
       cancelExport: () => {},
+      layout: () => new Promise(() => {}),
+      cancelLayout: () => {},
+      prepareLayout: () => {},
       progress: () => ({}) as never,
       highlight: () => Promise.resolve({ status: "skipped" }),
     };
@@ -170,6 +173,9 @@ describe("store after the analysis", () => {
     cancel: () => {},
     exportDocs: () => new Promise(() => {}),
     cancelExport: () => {},
+    layout: () => new Promise(() => {}),
+    cancelLayout: () => {},
+    prepareLayout: () => {},
     progress: () => ({ avoided: [{ path: "a.ts", reason: "crashed" }] }) as never,
     highlight: () => Promise.resolve({ status: "skipped" }),
   });

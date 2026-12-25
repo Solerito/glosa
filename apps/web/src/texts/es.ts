@@ -59,6 +59,7 @@ export const es = {
   sections: {
     referencia: "Referencia",
     readme: "README",
+    diagramas: "Diagramas",
     cobertura: "Cobertura",
     exportar: "Exportar",
     resumen: "Resumen",

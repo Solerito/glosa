@@ -7,6 +7,7 @@ import {
   exportProject,
   type Highlighter,
   languageAdapters,
+  layoutDiagram,
   type OpenedInput,
   openInput,
   type ProjectInput,
@@ -153,7 +154,17 @@ export function createHandler({ parser, highlighter, post, now, hash }: HandlerC
     }
   }
 
+  /** Síncrono y sin forma de cortarlo: si tarda, el supervisor termina el worker. */
+  function lay({ jobId, graph }: Extract<EngineRequest, { type: "layout" }>) {
+    post({
+      type: "result",
+      jobId,
+      payload: { kind: "layout", layout: layoutDiagram(graph) },
+    });
+  }
+
   async function run(request: EngineRequest): Promise<void> {
+    if (request.type === "layout") return lay(request);
     if (request.type === "highlight") return highlight(request as HighlightRequest);
     if (request.type === "open") return restore(request.jobId, request.stored);
     if (request.type === "export") return pack(request as ExportRequest);

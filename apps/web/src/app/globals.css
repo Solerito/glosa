@@ -773,3 +773,257 @@
     line-height: 1.5rem;
   }
 }
+
+/*
+ * Lienzo de diagramas (2.8). Los mismos colores y trazos que el SVG exportado, por clase para seguir
+ * el tema. Destacar no atenúa el texto por debajo de `faded`.
+ */
+@layer components {
+  /* El texto va en la columna de siempre; el dibujo, a lo ancho (R4). */
+  .diagram-column {
+    width: 100%;
+    max-width: 60rem;
+    margin-inline: auto;
+  }
+
+  .diagram-drawing {
+    container-type: inline-size;
+  }
+
+  .dg-canvas {
+    display: block;
+    width: 100%;
+    /*
+     * Lo que pida el dibujo al tamaño con el que empieza, entre 320 px y el 75 % de la ventana. Los
+     * 26 px son los márgenes de encajarlo y el borde; las medidas del dibujo las pone el lienzo.
+     */
+    height: max(
+      320px,
+      min(
+        75svh,
+        calc(
+          clamp(var(--dg-low, 0px), (100cqw - 26px) * var(--dg-ratio, 1), var(--dg-high, 0px)) +
+          26px
+        )
+      )
+    );
+    border: 1px solid var(--color-faded);
+    border-radius: 0.25rem;
+    font-family: var(--font-mono);
+    overflow: hidden;
+    cursor: grab;
+    user-select: none;
+    /* Un dedo desplaza la página; dos, el lienzo. */
+    touch-action: pan-x pan-y;
+  }
+
+  .dg-canvas[data-dragging] {
+    cursor: grabbing;
+  }
+
+  .dg-opens {
+    cursor: pointer;
+  }
+
+  .dg-item:focus {
+    outline: none;
+  }
+
+  .dg-ring {
+    display: none;
+    fill: none;
+    stroke: var(--color-verdigris);
+    stroke-width: 3px;
+    vector-effect: non-scaling-stroke;
+  }
+
+  .dg-item:focus-visible .dg-ring {
+    display: inline;
+  }
+
+  .dg-box {
+    fill: var(--color-leaf);
+    stroke: var(--color-faded);
+    stroke-width: 1px;
+  }
+
+  [data-tone="active"] > .dg-box,
+  [data-tone="near"] > .dg-box {
+    stroke: var(--color-ink);
+    stroke-width: 2px;
+  }
+
+  [data-tone="dim"] > .dg-box {
+    stroke: var(--color-tint);
+  }
+
+  .dg-text {
+    fill: var(--color-ink);
+  }
+
+  .dg-quiet,
+  [data-tone="dim"] .dg-text {
+    fill: var(--color-faded);
+  }
+
+  .dg-divider {
+    fill: var(--color-faded);
+  }
+
+  .dg-paper {
+    fill: var(--color-paper);
+  }
+
+  .dg-frame {
+    fill: none;
+    stroke: var(--color-faded);
+  }
+
+  .dg-edge {
+    --line: var(--color-faded);
+    --width: 1.5px;
+  }
+
+  .dg-edge[data-tone="active"] {
+    --line: var(--color-ink);
+    --width: 2.5px;
+  }
+
+  .dg-edge[data-cycle] {
+    --line: var(--color-minium);
+    --width: 3px;
+  }
+
+  .dg-edge[data-cycle][data-tone="active"] {
+    --width: 4px;
+  }
+
+  .dg-edge[data-tone="dim"] {
+    opacity: 0.25;
+  }
+
+  .dg-line {
+    fill: none;
+    stroke: var(--line);
+    stroke-width: var(--width);
+  }
+
+  .dg-head-arrow {
+    fill: var(--line);
+  }
+
+  .dg-head-triangle,
+  .dg-head-one,
+  .dg-head-many {
+    fill: none;
+    stroke: var(--line);
+    stroke-width: 1.5px;
+  }
+
+  .dg-head-triangle {
+    fill: var(--color-paper);
+  }
+
+  .diagram-table {
+    width: 100%;
+    border-collapse: collapse;
+    text-align: left;
+  }
+
+  .diagram-table thead {
+    border-bottom: 1px solid var(--color-ink);
+  }
+
+  .diagram-table th {
+    padding: 0.5rem 0.75rem 0.5rem 0;
+    text-align: left;
+  }
+
+  .diagram-table td {
+    padding: 0.25rem 0.75rem 0.25rem 0;
+    vertical-align: baseline;
+  }
+
+  .diagram-table tbody tr {
+    border-bottom: 1px solid var(--color-tint);
+  }
+
+  .diagram-cell-name {
+    display: none;
+  }
+
+  /* En estrecho cada fila es un bloque: de, hacia y, seguido, lo demás. */
+  @media (max-width: 700px) {
+    .diagram-table,
+    .diagram-table tbody,
+    .diagram-table tr,
+    .diagram-table td {
+      display: block;
+    }
+
+    .diagram-table thead {
+      display: none;
+    }
+
+    .diagram-table tr {
+      padding-block: 0.5rem;
+    }
+
+    .diagram-table td {
+      padding-block: 0;
+    }
+
+    .diagram-table td:nth-child(n + 3) {
+      display: inline-block;
+      font-size: 0.875rem;
+    }
+
+    .diagram-cell-name {
+      display: inline-block;
+      margin-right: 0.375rem;
+      color: var(--color-faded);
+      font-size: 0.875rem;
+    }
+
+    .diagram-table td:nth-child(-n + 2) .diagram-cell-name {
+      min-width: 3.5rem;
+    }
+
+    /* Debajo del nombre, no del «De» o el «Hacia». */
+    .diagram-table .diagram-place {
+      padding-left: 3.875rem;
+    }
+  }
+
+  /* Con alto contraste, los colores propios de un SVG no cambian solos. */
+  @media (forced-colors: active) {
+    .dg-box,
+    .dg-paper,
+    .dg-head-triangle {
+      fill: Canvas;
+    }
+
+    .dg-box,
+    .dg-frame,
+    [data-tone] > .dg-box {
+      stroke: CanvasText;
+    }
+
+    .dg-text,
+    .dg-quiet,
+    .dg-divider,
+    [data-tone="dim"] .dg-text {
+      fill: CanvasText;
+    }
+
+    .dg-edge,
+    .dg-edge[data-tone],
+    .dg-edge[data-cycle] {
+      --line: CanvasText;
+    }
+
+    .dg-ring {
+      stroke: Highlight;
+    }
+  }
+}

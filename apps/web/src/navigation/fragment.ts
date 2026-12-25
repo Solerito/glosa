@@ -8,6 +8,7 @@ import { es } from "../texts/es";
 export const VIEWS = {
   referencia: { section: es.sections.referencia },
   readme: { section: es.sections.readme },
+  diagramas: { section: es.sections.diagramas },
   cobertura: { section: es.sections.cobertura },
   exportar: { section: es.sections.exportar },
   resumen: { section: es.sections.resumen },
@@ -50,6 +51,7 @@ export function setProjectId(id: string | null) {
   const next = withProject(withoutProject(hash));
   if (next === hash) return;
   // Sin el estado de Next: así apunta la dirección nueva, en lugar de reponer la anterior.
+  watch();
   window.history.replaceState({ glosaEntry: entry }, "", next);
   notify();
 }
@@ -101,13 +103,18 @@ let returning: number | null = null;
 const positions = new Map<number, number>();
 let watching = false;
 
+const numberOf = (state: unknown) => (state as { glosaEntry?: number } | null)?.glosaEntry ?? 0;
+
 function watch() {
   if (watching) return;
   watching = true;
+  // Tras recargar, la entrada conserva su número: se sigue desde él, para no perder lo apuntado en
+  // ella ni repetir el de otra.
+  entry = entries = numberOf(window.history.state);
   window.history.scrollRestoration = "manual";
   window.addEventListener("popstate", () => {
     positions.set(entry, window.scrollY);
-    const state = window.history.state as { glosaEntry?: number } | null;
+    const state: unknown = window.history.state;
     if (state === null) {
       // Un fragmento escrito a mano también avisa así, sin estado: es un destino nuevo.
       entries += 1;
@@ -115,7 +122,9 @@ function watch() {
       returning = null;
       window.history.replaceState({ glosaEntry: entry }, "", window.location.href);
     } else {
-      entry = state.glosaEntry ?? 0;
+      entry = numberOf(state);
+      // Se puede llegar hacia delante a una posterior a las vistas desde que se recargó.
+      entries = Math.max(entries, entry);
       returning = positions.get(entry) ?? null;
     }
     notify();
@@ -164,12 +173,15 @@ export const goTo = (target: Target) => push(routeHref(target));
 export const goToView = (view: ViewId) => push(viewHref(view));
 
 /** Para los enlaces a una vista. Con Ctrl, mayúsculas u otro botón decide el navegador. */
-export function followViewLink(event: MouseEvent<HTMLAnchorElement>) {
+export function followViewLink(
+  event: MouseEvent<HTMLAnchorElement>,
+  open: (href: string) => void = push,
+) {
   const href = event.currentTarget.getAttribute("href");
   const modified = event.ctrlKey || event.metaKey || event.shiftKey || event.altKey;
   if (!href?.startsWith("#vista=") || event.button !== 0 || modified) return;
   event.preventDefault();
-  push(href);
+  open(href);
 }
 
 function subscribe(changed: () => void) {
