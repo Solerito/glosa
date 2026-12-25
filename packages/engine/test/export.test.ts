@@ -70,13 +70,24 @@ describe("exportProject", () => {
     expect(page).toContain("`a.ts`, línea 9");
   });
 
+  it("R17: un parámetro de resto se dice con palabras, sin la sintaxis de un lenguaje", async () => {
+    const project = await analyze({
+      "a.py": "def f(*products, **options):\n    pass\n",
+      "b.ts": "export function g(...args: string[]) {}",
+    });
+    const files = pages(project);
+    expect(files.get("modulos/a.py.md")).toContain("| `products` (resto) |");
+    expect(files.get("modulos/a.py.md")).toContain("| `options` (resto) |");
+    expect(files.get("modulos/b.ts.md")).toContain("| `args` (resto) | `string[]` |");
+  });
+
   it("R16: un módulo vacío dice que no tiene símbolos", async () => {
     const page = pages(await analyze({ "a.ts": "" })).get("modulos/a.ts.md");
     expect(page).toContain("Sin símbolos");
   });
 
   it("R19: ningún enlace interno roto en los fixtures", async () => {
-    for (const name of fixtureProjects().filter((n) => n.startsWith("ts") || n.startsWith("js"))) {
+    for (const name of fixtureProjects().filter((n) => /^(ts|js|py)/.test(n))) {
       const files = pages(await analyze(fixtureFiles(name)));
       expect(brokenLinks(files)).toEqual([]);
       expect([...files.values()].flatMap(linksOf).length).toBeGreaterThan(0);

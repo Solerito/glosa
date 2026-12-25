@@ -75,6 +75,18 @@ const bySafety = (links: readonly ReferenceLink[]): ReferenceCalls => ({
   possible: links.filter(({ confidence }) => confidence !== "exact"),
 });
 
+/** Lo que el comentario nombra y no está en ninguna firma: sin tipo, porque no hay dónde mirarlo. */
+function Documented({ name, text, resolve }: DocComment["params"][number] & { resolve: Resolve }) {
+  return (
+    <p className="[overflow-wrap:anywhere]">
+      <code className={mono} translate="no">
+        {name}
+      </code>{" "}
+      <InlineText text={text} resolve={resolve} />
+    </p>
+  );
+}
+
 function Parameters({
   declaration,
   fallback,
@@ -139,14 +151,9 @@ function Parameters({
           </>
         )}
       />
-      {extra.map(({ name, text }, index) => (
+      {extra.map((param, index) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: puede haber dos con el mismo nombre.
-        <p key={index} className="[overflow-wrap:anywhere]">
-          <code className={mono} translate="no">
-            {name}
-          </code>{" "}
-          <InlineText text={text} resolve={resolve} />
-        </p>
+        <Documented key={index} {...param} resolve={resolve} />
       ))}
     </>
   );
@@ -306,6 +313,17 @@ export function SymbolView({
     ...new Set(callables.flatMap((each) => each.callable?.throws.map(({ type }) => type) ?? [])),
   ].filter((type) => (type ? !named.has(type) : documented.every((written) => written.type)));
   const overloads = callables.length > 1;
+  // Sin firma que llamar (una clase, una propiedad), lo documentado se enseña tal cual. Como en la
+  // exportación: lo de todos sus comentarios, sin repetir.
+  const comments = callable ? [] : declarations.flatMap((declaration) => declaration.doc ?? []);
+  const documentedParams = [
+    ...new Map(
+      comments
+        .flatMap((comment) => comment.params)
+        .map((param) => [JSON.stringify([param.name, param.text]), param]),
+    ).values(),
+  ];
+  const documentedReturns = [...new Set(comments.flatMap((comment) => comment.returns || []))];
   const resolve = resolver(data);
   const { path } = module;
   const start = first.span.startLine;
@@ -434,6 +452,24 @@ export function SymbolView({
             </Passage>
           )}
         </>
+      )}
+      {documentedParams.length > 0 && (
+        <Passage title={texts.parameters}>
+          <MoreList
+            id={`documented:${first.id}`}
+            className="space-y-2"
+            items={documentedParams}
+            keyOf={(_, index) => String(index)}
+            render={(param) => <Documented {...param} resolve={resolve} />}
+          />
+        </Passage>
+      )}
+      {documentedReturns.length > 0 && (
+        <Passage title={texts.returns}>
+          {documentedReturns.map((text) => (
+            <Comment key={text} text={text} resolve={resolve} />
+          ))}
+        </Passage>
       )}
       {!callable && (first.valueType || TYPED.has(first.kind)) && (
         <Passage title={texts.kinds["type-alias"]}>

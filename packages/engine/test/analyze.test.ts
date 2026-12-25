@@ -47,7 +47,7 @@ const faulty: CodeParser = {
 const A = "/** Suma. */\nexport function add(a: number, b = 1): number {\n  return a + b;\n}\n";
 
 describe("analyzeProject", () => {
-  it.each(fixtureProjects().filter((name) => name.startsWith("ts") || name.startsWith("js")))(
+  it.each(fixtureProjects().filter((name) => /^(ts|js|py)/.test(name)))(
     "R1: %s da un proyecto que se puede guardar",
     async (name) => {
       const project = await analyze(fixtureFiles(name));
@@ -275,6 +275,23 @@ describe("analyzeProject", () => {
       ({ code, params }) => code === "limit-reached" && params.limit === "endpoints",
     );
     expect(limits).toHaveLength(1);
+  });
+
+  it("3.1: el paquete de Python lo dicen los vecinos, y sale sin claves", async () => {
+    const key = ["ghp", "_", "a1B2c3D4e5".repeat(4)].join("");
+    const project = await analyze({
+      "shop/__init__.py": "",
+      "shop/stock.py": "x = 1",
+      [`${key}/__init__.py`]: "",
+      "loose.py": "y = 1",
+    });
+    const namespaces = Object.fromEntries(
+      project.model.modules.map(({ path, namespace }) => [path, namespace]),
+    );
+    expect(namespaces["shop/stock.py"]).toBe("shop");
+    expect(namespaces["loose.py"]).toBeNull();
+    const hidden = project.model.modules.find(({ path }) => path.startsWith(key));
+    expect(hidden?.namespace).not.toContain(key);
   });
 
   it("R12: el orden de las entradas del zip no cambia nada", async () => {

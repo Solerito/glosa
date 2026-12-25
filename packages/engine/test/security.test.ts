@@ -288,6 +288,17 @@ describe("R26: 1 MB en menos de 1 s", () => {
     ["cadenas de conexión", fill(";password=")],
     ["cuentas", fill("max_token: 1 ")],
     ["usuarios con arroba", fill("://a@b:c#d")],
+    ["anotaciones sin valor", fill("password: str = ")],
+    ["anotaciones abiertas", fill("password: Optional[")],
+    ["anotaciones enormes", fill("password: a[b[c]] | a[b[c]] | ")],
+    ["llamadas sin cadena", fill("password = Column(String(50), ")],
+    ["llamadas abiertas", fill("password = a(a(a(a(a(")],
+    ["paréntesis", fill("password = (")],
+    ["comillas triples", fill('password = """')],
+    ["argumentos", fill('"password", ')],
+    ["lectores", fill('get("token", default=')],
+    ["respaldos con or", fill('password = os.getenv("A", "B") or ')],
+    ["cadenas seguidas", `password = (${fill('"a1b2c3d4" ')}`],
   ])("%s", (_, text) => {
     const start = performance.now();
     redactSecrets(text);
@@ -328,6 +339,110 @@ describe("R19 y R20: contraseñas con signos y claves tras un salto escrito", ()
 
   it("un puerto seguido de una consulta con `@` no es una contraseña", () => {
     const text = "http://localhost:8080?email=a@b.com";
+    expect(redactSecrets(text)).toEqual({ text, count: 0 });
+  });
+});
+
+// Como lo escribe Python, y en parte también TypeScript. Cada línea lleva una sola clave.
+describe("R21: anotaciones, prefijos, comillas triples y valores de respaldo", () => {
+  it.each([
+    ['password: str | None = "hunter2!"', 'password: str | None = "***"'],
+    ['password: str|None="hunter2!"', 'password: str|None="***"'],
+    ['token: Optional[str] = "abc123xyz"', 'token: Optional[str] = "***"'],
+    ['token: Union[str, None] = "abc123xyz"', 'token: Union[str, None] = "***"'],
+    ['API_KEY: Final = "abc123xyz"', 'API_KEY: Final = "***"'],
+    ['API_KEY: t.Final[str] = "abc123xyz"', 'API_KEY: t.Final[str] = "***"'],
+    ['password: "str | None" = "hunter2!"', 'password: "str | None" = "***"'],
+    [
+      'password: Annotated[str, Field(min_length=8)] = "hunter2!"',
+      'password: Annotated[str, Field(min_length=8)] = "***"',
+    ],
+    ["SECRET_KEY = b'abc123xyz'", "SECRET_KEY = b'***'"],
+    ['password = r"hunter2!"', 'password = r"***"'],
+    ['token = Rb"abc123xyz"', 'token = Rb"***"'],
+    ['password = f"hunter2!"', 'password = f"***"'],
+    ['password: bytes = b"hunter2!"', 'password: bytes = b"***"'],
+    ['password = """hunter2!"""', 'password = """***"""'],
+    ["password = '''hunter2!'''", "password = '''***'''"],
+    ['password = """\\\nhunter2!\n"""', 'password = """\\\n***\n"""'],
+    ['password = ("hunter2!")', 'password = ("***")'],
+    ['password = (\n    "hunter2!"\n)', 'password = (\n    "***"\n)'],
+    ['password =\n    b"hunter2!"', 'password =\n    b"***"'],
+    ['os.getenv("API_KEY", "abc123xyz")', 'os.getenv("API_KEY", "***")'],
+    ['os.environ.get("SECRET_KEY", "abc123xyz")', 'os.environ.get("SECRET_KEY", "***")'],
+    [
+      "os.environ.setdefault('SECRET_KEY', 'abc123xyz')",
+      "os.environ.setdefault('SECRET_KEY', '***')",
+    ],
+    [
+      'os.getenv(\n    "API_KEY",\n    "abc123xyz",\n)',
+      'os.getenv(\n    "API_KEY",\n    "***",\n)',
+    ],
+    ['os.getenv("TOKEN") or "abc123xyz"', 'os.getenv("TOKEN") or "***"'],
+    ['os.environ["TOKEN"] or "abc123xyz"', 'os.environ["TOKEN"] or "***"'],
+    ['os.environ.get("TOKEN") or b"abc123xyz"', 'os.environ.get("TOKEN") or b"***"'],
+    ['env.str("API_KEY", default="abc123xyz")', 'env.str("API_KEY", default="***")'],
+    ['config("SECRET_KEY", default="abc123xyz")', 'config("SECRET_KEY", default="***")'],
+    ['getattr(settings, "SECRET_KEY", "abc123xyz")', 'getattr(settings, "SECRET_KEY", "***")'],
+    [
+      'SECRET_KEY = os.getenv("DJANGO_KEY", "abc123xyz")',
+      'SECRET_KEY = os.getenv("DJANGO_KEY", "***")',
+    ],
+    ['password = os.getenv("PASS") or "hunter2!"', 'password = os.getenv("PASS") or "***"'],
+    [
+      'password: str = os.getenv("A", None) or "hunter2!"',
+      'password: str = os.getenv("A", None) or "***"',
+    ],
+    ['password: str = Field("hunter2!")', 'password: str = Field("***")'],
+    ['password = Field(..., default="hunter2!")', 'password = Field(..., default="***")'],
+    [
+      'password = Column(String(50), default="hunter2!")',
+      'password = Column(String(50), default="***")',
+    ],
+    ['password: SecretStr = SecretStr("hunter2!")', 'password: SecretStr = SecretStr("***")'],
+    ['def f(password: str = "hunter2!"):', 'def f(password: str = "***"):'],
+  ])("%j", (text, expected) => {
+    expect(redactSecrets(text)).toEqual({ text: expected, count: 1 });
+  });
+
+  it("una clave partida en varias cadenas, entera", () => {
+    const { text } = redactSecrets('password = (\n    "hunter2!"\n    b"more123"\n)');
+    expect(text).toBe('password = (\n    "***"\n    b"***"\n)');
+  });
+
+  it("o sumada con `+`, también con lo que va delante", () => {
+    const { text } = redactSecrets('password = "hunter2!" + "more123" + suffix + "x=1"');
+    expect(text).toBe('password = "***" + "***" + suffix + "x=1"');
+  });
+
+  it("y la cadena de la línea siguiente, que es un docstring, se queda", () => {
+    const { text } = redactSecrets('password = "hunter2!"\n"""Doc123."""');
+    expect(text).toBe('password = "***"\n"""Doc123."""');
+  });
+});
+
+describe("R22: lo que se le parece y no es un secreto", () => {
+  it.each([
+    "password: str = user_input",
+    "password: str = None",
+    "token: Optional[str] = None",
+    "password: str = Field(min_length=8)",
+    'password: str = Field(..., alias="password")',
+    'password: str = prompt("Password:")',
+    'password = input("Enter password: ")',
+    'os.getenv("PASSWORD", "")',
+    'os.getenv("API_KEY")',
+    'os.getenv("API_KEY") or None',
+    'request.args.get("token", "")',
+    'data.get("password", "Password")',
+    'password = """"""',
+    'token = f"{prefix}:{suffix}"',
+    "const password: Password = createPassword();",
+    'const token = z.string().default("x");',
+    'const token = map.get("token", defaultValue);',
+    'const password = t("password", "Contraseña");',
+    'type Props = { token: ("access" | "refresh") };',
+  ])("%j", (text) => {
     expect(redactSecrets(text)).toEqual({ text, count: 0 });
   });
 });

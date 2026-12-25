@@ -1,7 +1,7 @@
 // De una entrada abierta a un proyecto que se puede guardar (R1 a R12 y R24 de la 1.6). Aquí se unen
 // las piezas; el hash, el reloj, la señal y el analizador llegan de fuera.
 import { languageAdapters, type SymbolAdapter } from "./adapters/registry";
-import type { FileExtraction } from "./adapters/types";
+import type { ExtractInput, FileExtraction, ProjectFiles } from "./adapters/types";
 import { measureCoverage } from "./analysis/coverage";
 import { extractFacts } from "./analysis/facts/facts";
 import { readSchemas, type SchemaResult } from "./analysis/schemas/read";
@@ -185,6 +185,7 @@ class Redaction {
     return {
       ...module,
       name: this.text(path, module.name),
+      namespace: module.namespace === null ? null : this.text(path, module.namespace),
       doc,
       exports: module.exports.map((entry) => ({
         ...entry,
@@ -270,6 +271,8 @@ class Analysis {
   private readonly extractions: FileExtraction[] = [];
   private readonly symbols: SymbolNode[] = [];
   private readonly tests = new Set<FilePath>();
+  /** Lo que hay en el proyecto: el paquete de Python lo dicen sus vecinos. */
+  private readonly paths = new Set<FilePath>();
   private readonly adapters = new Map<string, SymbolAdapter>(
     languageAdapters.map((adapter) => [adapter.id, adapter]),
   );
@@ -295,6 +298,7 @@ class Analysis {
     if (!selection.ok) return { status: "failed", code: selection.code, params: selection.params };
     const { inventory } = selection;
     this.diagnostics.push(...inventory.diagnostics);
+    for (const { path } of inventory.files) this.paths.add(path);
 
     const records: FileRecord[] = [];
     const queue: Queued[] = [];
@@ -466,11 +470,15 @@ class Analysis {
     this.progress("parse", done, this.total, path);
     if (signal.aborted) return CANCELLED;
     const timeLimitMs = this.request.limits?.fileTimeMs ?? FILE_TIME_MS;
+    const has = (other: FilePath) => this.paths.has(other);
     let extraction: FileExtraction;
     try {
       const result = await parser.parse(
         { source: code, grammar, timeLimitMs, signal, now },
-        (tree): FileExtraction => adapter.extract({ path, source: code, tree, signal }),
+        (tree): FileExtraction => {
+          const input: ExtractInput & ProjectFiles = { path, source: code, tree, signal, has };
+          return adapter.extract(input);
+        },
       );
       if (result.status === "cancelled") return CANCELLED;
       if (result.status === "crashed") return { status: "crashed", path };

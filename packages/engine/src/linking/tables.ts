@@ -92,8 +92,11 @@ type Adapter = Pick<LanguageAdapter, "id" | "resolveImport">;
 export class Tables {
   /** Por ruta: el resultado no depende del orden de llegada. */
   readonly modules: ModuleTable[];
-  /** Los métodos de todo el proyecto. Las sobrecargas cuentan como uno. */
-  readonly methods = new Map<string, ExtractedSymbol[]>();
+  /**
+   * Los métodos, por quién resuelve sus imports: TypeScript y JavaScript se llaman entre sí; otro
+   * lenguaje, no. Las sobrecargas cuentan como uno.
+   */
+  private readonly methods = new Map<unknown, Map<string, ExtractedSymbol[]>>();
   /** Algún import se ha quedado sin resolver porque se agotó el tope, el de aquí o el del adaptador. */
   cutShort = false;
   /** Los que ya están en `methods`. Uno `static` y otro que no lo es son dos. */
@@ -168,6 +171,17 @@ export class Tables {
     return table;
   }
 
+  /** Los métodos de todo el proyecto que puede estar llamando un archivo de ese lenguaje. */
+  methodsFor(language: LanguageId): Map<string, ExtractedSymbol[]> {
+    const key = this.adapters.get(language)?.resolveImport ?? language;
+    let found = this.methods.get(key);
+    if (!found) {
+      found = new Map();
+      this.methods.set(key, found);
+    }
+    return found;
+  }
+
   private addSymbol(table: ModuleTable, symbol: ExtractedSymbol): void {
     const parent = symbol.parentId === null ? null : (this.groups.get(symbol.parentId) ?? null);
     const siblings = parent ? parent.members : table.names;
@@ -189,7 +203,7 @@ export class Tables {
     if (this.isSeenFrom(symbol, "instance")) group.hasInstance = true;
     if (symbol.kind === "method") {
       const first = symbol.modifiers.includes("static") ? this.staticMethods : this.ownMethods;
-      if (!first.has(group)) push(this.methods, symbol.name, symbol);
+      if (!first.has(group)) push(this.methodsFor(symbol.language), symbol.name, symbol);
       first.add(group);
     }
     group.symbols.push(symbol);

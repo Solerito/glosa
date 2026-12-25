@@ -34,6 +34,14 @@ export interface ExtractInput {
   signal: CancelSignal;
 }
 
+/**
+ * Qué más hay en el proyecto. Va con la entrada sin cambiar el contrato: solo lo mira Python, que
+ * saca el paquete de sus vecinos.
+ */
+export interface ProjectFiles {
+  has?: (path: FilePath) => boolean;
+}
+
 export interface FileExtraction {
   module: ModuleNode;
   symbols: ExtractedSymbol[];

@@ -1,7 +1,8 @@
 // Lo que se va juntando de un archivo, y los topes (R21).
 import type { LanguageId, Span, SymbolNode, Visibility } from "../../model/project";
+import { MAX_DEPTH, MAX_SYMBOLS, type Qualified, qualify } from "../shared/names";
+import { lineAt, lineStartsOf, spanBetween } from "../shared/source";
 import { type Comment, docBefore, docInside, Gaps } from "./comments";
-import { EMPTY_HASH, extendHash, type HashState, hashHex } from "./hash-text";
 import { type ParsedDoc, parseJsDoc } from "./jsdoc";
 import {
   firstIndex,
@@ -11,15 +12,7 @@ import {
   type SyntaxNode,
   spanOf,
   trimSignature,
-  withoutHalfPair,
 } from "./source";
-
-export const MAX_SYMBOLS = 10_000;
-export const MAX_DEPTH = 32;
-/** Cada símbolo repite los nombres de quien lo contiene: sin tope, el resultado crece al cuadrado. */
-const MAX_QUALIFIED_NAME = 500;
-/** Lo que queda del nombre cuando no cabe: detrás van `…` y 16 caracteres de resumen (R23). */
-const QUALIFIED_HEAD = MAX_QUALIFIED_NAME - 17;
 
 export interface LanguageRules {
   id: LanguageId;
@@ -53,14 +46,8 @@ export interface SymbolInput extends Fields {
   hash: { range: Range; prefix: string; shared: boolean };
 }
 
-export interface Draft extends Omit<SymbolInput, "doc"> {
+export interface Draft extends Omit<SymbolInput, "doc">, Qualified {
   doc: SymbolNode["doc"];
-  qualifiedName: string;
-  /** El resumen del nombre entero, que un miembro sigue sin volver a leerlo. */
-  nameHash: HashState;
-  /** El principio del nombre, si no cabe: el mismo para todo lo que contiene. */
-  nameHead: string | null;
-  depth: number;
   /** La pone una cláusula `export { … }` o `module.exports`. */
   exportedByName: boolean;
 }
@@ -262,24 +249,11 @@ export class Context {
   }
 
   add(input: SymbolInput, comment: Comment | null): Draft {
-    const { parent, name } = input;
-    const nameHash = extendHash(parent?.nameHash ?? EMPTY_HASH, parent ? `.${name}` : name);
-    let nameHead = parent?.nameHead ?? null;
-    let qualifiedName = "";
-    if (nameHead === null) {
-      const full = parent ? `${parent.qualifiedName}.${name}` : name;
-      if (full.length <= MAX_QUALIFIED_NAME) qualifiedName = full;
-      else nameHead = withoutHalfPair(full.slice(0, QUALIFIED_HEAD));
-    }
-    if (nameHead !== null) qualifiedName = `${nameHead}…${hashHex(nameHash)}`;
     const parsed = comment ? this.read(comment) : null;
     if (comment) this.claim(comment);
     const draft: Draft = {
       ...input,
-      qualifiedName,
-      nameHash,
-      nameHead,
-      depth: parent ? parent.depth + 1 : 1,
+      ...qualify(input.parent, input.name),
       exportedByName: false,
       doc: parsed?.doc ?? null,
     };
@@ -300,38 +274,10 @@ export class Context {
     return lineAt(this.lineStarts, position);
   }
 
-  spanBetween({ start, end }: Range): Span {
+  spanBetween(range: Range): Span {
     this.lineStarts ??= lineStartsOf(this.source);
-    const from = lineAt(this.lineStarts, start);
-    const to = lineAt(this.lineStarts, end);
-    return {
-      startLine: from + 1,
-      startColumn: start - (this.lineStarts[from] ?? 0),
-      endLine: to + 1,
-      endColumn: end - (this.lineStarts[to] ?? 0),
-      startOffset: start,
-      endOffset: end,
-    };
+    return spanBetween(this.lineStarts, range);
   }
-}
-
-export function lineStartsOf(source: string): number[] {
-  const starts = [0];
-  for (let at = source.indexOf("\n"); at >= 0; at = source.indexOf("\n", at + 1)) {
-    starts.push(at + 1);
-  }
-  return starts;
-}
-
-function lineAt(starts: readonly number[], position: number): number {
-  let low = 0;
-  let high = starts.length - 1;
-  while (low < high) {
-    const middle = (low + high + 1) >> 1;
-    if ((starts[middle] ?? 0) <= position) low = middle;
-    else high = middle - 1;
-  }
-  return low;
 }
 
 /** Rellena con el JSDoc lo que el código no dice. Cada `@param` sirve para un solo parámetro. */
