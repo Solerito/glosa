@@ -76,6 +76,7 @@ export const referenceTexts = {
   calls: "A quién llama",
   calledBy: "Quién la llama",
   certain: "Seguras",
+  callDiagram: "Ver sus llamadas en un diagrama",
   possible: "Posibles",
   confidenceNote:
     "Segura: el destino está identificado por un import o por el archivo. Posible: se ha deducido por el nombre y puede ser otro.",

@@ -1,6 +1,6 @@
 # Arquitectura
 
-Describe lo que hay hoy (hasta la tarea 2.8). Lo planeado está en `PLAN.md`. Desplegado en <https://glosa-liard.vercel.app>; ver `docs/despliegue.md`.
+Describe lo que hay hoy (hasta la tarea 2.9). Lo planeado está en `PLAN.md`. Desplegado en <https://glosa-liard.vercel.app>; ver `docs/despliegue.md`.
 
 ## Monorepo
 - Gestor: pnpm 12.30.1. `pnpm-workspace.yaml` declara `packages/*` y `apps/*`; hoy existen `packages/engine` y `apps/web`.
@@ -21,8 +21,8 @@ Describe lo que hay hoy (hasta la tarea 2.8). Lo planeado está en `PLAN.md`. De
 - La referencia: `buildReference` y los tipos `Reference`, `ReferenceModule`, `ReferenceSymbol`, `ReferenceLink`, `ReferenceCalls` y `ReferenceEndpoint` (ver «Referencia»).
 - La exportación: `exportProject`, `ExportResult`, `createSectionRenderer` y `MarkdownSection` (ver «Markdown»).
 - El README: `buildReadme`, `renderReadme`, `mergeReadme`, `renderMerge` y los tipos `ReadmeTemplate`, `ReadmeSectionId`, `ReadmeSection`, `ReadmeDocument`, `ReadmeChoice` y `ReadmeMergeEntry` (ver «Generador de README»). La web usa las cuatro funciones (ver «Editor de README»).
-- Los grafos: `buildDiagram`, `cyclesOf`, `MAX_DIAGRAM_NODES` y los tipos `DiagramRequest` y `DiagramScope` (ver «Grafos»). La web usa `buildDiagram`, solo para el de dependencias (ver «Lienzo de diagramas»).
-- La colocación y los formatos: `layoutDiagram`, `diagramScene`, `renderSvg`, `renderMermaid`, `fitLabel` y los tipos `DiagramScene*` (ver «Colocación y formatos»). La web usa `layoutDiagram` y `diagramScene`.
+- Los grafos: `buildDiagram`, `cyclesOf`, `MAX_DIAGRAM_NODES` y los tipos `DiagramRequest` y `DiagramScope` (ver «Grafos»). La web usa `buildDiagram` y `cyclesOf` (ver «Pantalla de diagramas»).
+- La colocación y los formatos: `layoutDiagram`, `diagramScene`, `renderSvg`, `renderMermaid`, `fitLabel` y los tipos `DiagramScene*` (ver «Colocación y formatos»). La web usa `layoutDiagram`, `diagramScene`, `renderSvg` y `renderMermaid`.
 - Los tipos del protocolo y de los adaptadores.
 
 Carpetas y archivos:
@@ -200,7 +200,7 @@ Está en `generators/readme`. No importa `fflate`. Los requisitos y los límites
 `scan.ts` usa solo su lectura de bloques, con las tablas activadas, para encontrar títulos y lo que queda abierto. No pinta HTML. Se crea al unir el primer README, no al importar el motor. Dentro de citas anidadas no sigue leyendo, por tiempo.
 
 ## Grafos
-Están en `generators/diagrams`. De fuera de `generators` solo importan `model/` y, para colocar, `@dagrejs/dagre`. Los requisitos están en `docs/specs/fase-2/2.5-grafos.md` y, el de entidades, en `docs/specs/fase-2/2.6-entidad-relacion.md`. La web enseña el de dependencias (ver «Lienzo de diagramas»). Los demás, los filtros y la exportación están planeados (2.9).
+Están en `generators/diagrams`. De fuera de `generators` solo importan `model/` y, para colocar, `@dagrejs/dagre`. Los requisitos están en `docs/specs/fase-2/2.5-grafos.md` y, el de entidades, en `docs/specs/fase-2/2.6-entidad-relacion.md`. La web enseña los cinco (ver «Pantalla de diagramas»).
 
 `buildDiagram(model, request)` devuelve un `DiagramGraph`. No cambia el modelo y la misma petición da lo mismo. `cyclesOf(model, tests)` da los ciclos de imports, de mayor a menor.
 
@@ -263,7 +263,7 @@ Las líneas no tienen tope propio.
 Por encima de 16.383 caracteres, V8 usa la longitud como hash. En un `Map`, miles de rutas así e igual de largas chocan todas, y buscar se vuelve cuadrático. `KeyMap` busca las claves largas a trozos.
 
 ## Colocación y formatos
-Del `DiagramGraph` salen las posiciones (`DiagramLayout`), un SVG y un Mermaid. Los requisitos y los límites conocidos están en `docs/specs/fase-2/2.7-colocacion-y-formatos.md`. La web usa las posiciones y la escena. Todavía no exporta el SVG ni el Mermaid.
+Del `DiagramGraph` salen las posiciones (`DiagramLayout`), un SVG y un Mermaid. Los requisitos y los límites conocidos están en `docs/specs/fase-2/2.7-colocacion-y-formatos.md`. La web usa las posiciones y la escena, y descarga el SVG y el Mermaid (ver «Pantalla de diagramas»).
 
 | Archivo de `generators/diagrams` | Qué hace |
 |---|---|
@@ -744,7 +744,7 @@ Para la entrada hay tres zips, cada uno con su `ORIGEN.md`: `fixtures/github/slu
 - Depende de `@glosa/engine`, `idb` 8.0.4 (ver «Guardado»), `markdown-it` 15.2.0 y `dompurify` 3.5.2 (ver «`SafeMarkdown`»), y `diff` 9.0.0 (ver «Comparación»).
 - `src/storage`: los proyectos guardados y sus borradores. `src/search`: el índice del buscador.
 - `src/features/readme`: el editor de README.
-- `src/features/diagrams`: la pantalla de diagramas, el lienzo y la tabla (ver «Lienzo de diagramas»).
+- `src/features/diagrams`: la pantalla de diagramas, el lienzo y la tabla (ver «Pantalla de diagramas» y «Lienzo de diagramas»).
 - `scripts/check-headers.mjs`: `check:headers <url>` comprueba cabeceras y CSP de una web en marcha (ver `docs/despliegue.md`).
 - `vercel.json`: `supportsCancellation` para la ruta `/api/repo`.
 - `src/app`: `layout.tsx`, `page.tsx` (`/`), `proyecto/` (`/proyecto`), `privacidad/` (`/privacidad`), `api/repo/` (ver «Repositorios de GitHub»), las páginas de error, `globals.css`, `fonts.ts` y `favicon.ico`.
@@ -758,7 +758,7 @@ Para la entrada hay tres zips, cada uno con su `ORIGEN.md`: `fixtures/github/slu
 - `src/proxy.ts` y `src/server/csp.ts`: la CSP (ver abajo).
 - `next.config.ts`: cabeceras, imágenes y ajustes de Next.
 - `test`: pruebas de Vitest.
-- `e2e`: pruebas de Playwright. `app.spec.ts` y `races.spec.ts` recorren la entrada, la revisión, el análisis y el resumen. `reference.spec.ts` y `reference-limits.spec.ts`, la referencia. `saved.spec.ts` y `saved-limits.spec.ts`, el guardado. `search-speed.spec.ts`, la velocidad del buscador. `system.spec.ts`, el sistema visual. `export.spec.ts` y `privacy.spec.ts` (con sus `-limits`), exportar y privacidad. `journey.spec.ts`, el recorrido entero. `readme.spec.ts` y `readme-limits.spec.ts`, el editor de README; `readme-diff.spec.ts` y `readme-diff-limits.spec.ts`, la unión y las diferencias. `diagrams.spec.ts` y `diagrams-limits.spec.ts`, los diagramas. `bundle.spec.ts` falla si el JavaScript inicial de `/` pasa de 200 kB o si llegan a la portada `fflate`, el generador de Markdown, `markdown-it`, DOMPurify, `diff`, dagre o los textos de una pantalla que se carga tarde.
+- `e2e`: pruebas de Playwright. `app.spec.ts` y `races.spec.ts` recorren la entrada, la revisión, el análisis y el resumen. `reference.spec.ts` y `reference-limits.spec.ts`, la referencia. `saved.spec.ts` y `saved-limits.spec.ts`, el guardado. `search-speed.spec.ts`, la velocidad del buscador. `system.spec.ts`, el sistema visual. `export.spec.ts` y `privacy.spec.ts` (con sus `-limits`), exportar y privacidad. `journey.spec.ts`, el recorrido entero. `readme.spec.ts` y `readme-limits.spec.ts`, el editor de README; `readme-diff.spec.ts` y `readme-diff-limits.spec.ts`, la unión y las diferencias. `diagrams.spec.ts` y `diagrams-limits.spec.ts`, el lienzo; `diagrams-screen.spec.ts` y `diagrams-screen-limits.spec.ts`, la pantalla de diagramas. `bundle.spec.ts` falla si el JavaScript inicial de `/` pasa de 200 kB o si llegan a la portada `fflate`, el generador de Markdown, `markdown-it`, DOMPurify, `diff`, dagre o los textos de una pantalla que se carga tarde.
 - Los dos `tsconfig` de la web llevan `skipLibCheck`, por los tipos de `web-tree-sitter`. No afecta a la pureza del motor.
 
 Dos configuraciones de TypeScript, ambas con `types: ["node"]` y `lib` con DOM:
@@ -826,7 +826,7 @@ Los requisitos están en `docs/specs/fase-1/1.8-subir-revisar-y-analizar.md`.
 | `/proyecto` mientras analiza (`analysis.tsx`) | Fase, archivo y cuántos van. Cancelar. Si falla, reintentar. |
 | `/proyecto#vista=referencia` (`reference.tsx`) | Referencia y ficha. Se abre al terminar un análisis. |
 | `/proyecto#vista=readme` (`features/readme/readme-screen.tsx`) | El README por secciones (ver «Editor de README»). |
-| `/proyecto#vista=diagramas` (`features/diagrams/diagrams-screen.tsx`) | El diagrama de dependencias y su tabla (ver «Lienzo de diagramas»). |
+| `/proyecto#vista=diagramas` (`features/diagrams/diagrams-screen.tsx`) | Los cinco diagramas, sus filtros, su tabla y sus descargas (ver «Pantalla de diagramas»). |
 | `/proyecto#vista=resumen` (`summary.tsx`) | Archivos por lenguaje, símbolos, endpoints, relaciones, porcentaje documentado y avisos. |
 | `/proyecto#vista=exportar` (`export.tsx`) | Qué lleva el zip y su descarga (ver «Exportar y copiar»). |
 | `/privacidad` (`privacy.tsx`) | Qué se queda y qué sale (ver «Privacidad»). |
@@ -834,7 +834,7 @@ Los requisitos están en `docs/specs/fase-1/1.8-subir-revisar-y-analizar.md`.
 - `input/sources.ts`: con `showDirectoryPicker` o al soltar, recorre la carpeta sin entrar en lo que descarta `omittedFolderReason`. Con `webkitdirectory`, lo descarta después. Se para en 20.000 archivos. El motor se importa al usarlo, para que no llegue a la portada.
 - El ejemplo es `/sample/taller.zip`. Se descarga una vez.
 - Los textos de los códigos del motor (fallos, saltos, avisos y topes) están en `es-project.ts`; los de entrada y del worker, en `es.ts`.
-- De los esquemas, la web solo tiene los textos del aviso `schema-unsupported` y de los topes `entities` y `entity-fields`. Todavía no enseña las tablas.
+- Las tablas de los esquemas se ven en el diagrama de entidades (ver «Pantalla de diagramas»).
 
 ### Textos
 | Archivo de `src/texts` | Qué lleva |
@@ -863,6 +863,7 @@ Los requisitos están en `docs/specs/fase-1/1.8-subir-revisar-y-analizar.md`.
 ### Fragmento
 `navigation/fragment.ts` es el único sitio que lo lee y lo escribe, y donde se registran las vistas (`VIEWS`). Cambia de vista con `history.pushState`, no con `location.hash`: Next ignora las entradas sin su estado y deja pintada la página anterior.
 - Forma: `#vista=referencia&modulo=<ruta>&simbolo=<id>&linea=<n>&proyecto=<uuid>`. `proyecto` es el guardado abierto: va al final y es un número al azar.
+- En `#vista=diagramas` lleva además `tipo`, `carpeta`, `simbolo`, `nivel` y `sentido` (ver «Parámetros e historial»).
 - Está roto si pasa de 8.000 caracteres, si `modulo` o `simbolo` van vacíos o si `linea` no es un número válido. La pantalla dice además que está roto si el símbolo, el archivo o la línea no existen.
 - La posición de cada entrada del historial la guarda y la devuelve la aplicación.
 - Cada entrada lleva un número en `history.state` (`glosaEntry`). Al recargar se sigue desde el número de la entrada actual, no desde cero. Si no, se repetían números y «Atrás» perdía lo apuntado. Al volver a una entrada posterior, la cuenta sube hasta ella.
@@ -981,13 +982,81 @@ Los requisitos y los límites conocidos están en `docs/specs/fase-2/2.3-editor-
 - **Títulos:** se desplazan `headingOffset` niveles, sin saltos y como mucho `h6`. Las anclas van en `data-anchor`, no en `id`, con nombres como los de GitHub. Los repetidos se numeran (`uso-1`) en todo el README visible.
 - **Tablas y código:** van en un bloque que se desplaza y admite foco. La alineación sale como `align`, porque la CSP no admite `style`.
 
-## Lienzo de diagramas
-Los requisitos están en `docs/specs/fase-2/2.8-lienzo.md`. El motor no cambia. La vista `#vista=diagramas` enseña solo el diagrama de dependencias, sin archivos de prueba ni paquetes externos. El tipo, los filtros, abrir y cerrar grupos y exportar están planeados (2.9). Hoy, al pedir abrir o cerrar un grupo, se avisa de que no está disponible.
+## Pantalla de diagramas
+Los requisitos están en `docs/specs/fase-2/2.9-pantalla-de-diagramas.md`. El motor no cambia.
 
 | Archivo de `features/diagrams` | Qué hace |
 |---|---|
-| `diagrams-screen.tsx` | La pantalla: preparar, colocar, cancelar, errores y cambio entre dibujo y tabla. |
-| `session.ts` | Prepara el grafo (`buildGraph`) y lo recuerda por proyecto, con su colocación. |
+| `diagrams-screen.tsx` | La pantalla: preparar, colocar, cancelar, errores, grupos, ciclo elegido y cambio entre dibujo y tabla. |
+| `type-nav.tsx` | Los cinco tipos, cada uno con su frase. |
+| `params.ts` | Lee y escribe los parámetros del fragmento. |
+| `filters.tsx` | Los filtros de cada tipo. En estrecho empiezan plegados y dicen cuántos hay puestos. |
+| `function-picker.tsx`, `functions.ts` | El buscador de la función de partida y las cinco propuestas. |
+| `lists.tsx` | La lista de carpetas, para abrirlas y cerrarlas, y la de ciclos. |
+| `empty.ts` | Qué se dice si sale vacío o sin líneas, y qué filtro quitar. |
+| `export-panel.tsx`, `png.ts`, `file-name.ts` | SVG, PNG, Mermaid y el nombre del archivo. |
+| `keep-focus.ts` | El rescate del foco. |
+| `session.ts` | Prepara el grafo (`buildGraph`) y recuerda peticiones, filtros y grupos. |
+
+### Los cinco tipos
+Dependencias (el de entrada), clases, llamadas, entidades y arquitectura.
+
+| Tipo | Filtros |
+|---|---|
+| Dependencias | Carpeta, pruebas y paquetes externos. |
+| Clases | Carpeta, pruebas y solo clases con relaciones. |
+| Llamadas | Función, profundidad de 1 a 4, sentido, llamadas posibles y pruebas. |
+| Entidades | Carpeta y pruebas. |
+| Arquitectura | Pruebas. |
+
+- En llamadas, sin función elegida no se pide nada: se proponen las cinco con más relaciones. El buscador enseña 8. La lista de funciones se prepara en la página, por tandas de 2.000.
+- La ficha de una función, método o constructor enlaza con «Ver sus llamadas en un diagrama».
+- La función de partida lleva doble borde y lo dice la leyenda.
+- Los grupos se abren y cierran desde el lienzo, el teclado y la lista de carpetas. «Volver al agrupado automático» lo deshace. La arquitectura no lo admite.
+- En dependencias salen los ciclos, de mayor a menor. Elegir uno lo destaca y lo centra. Con carpeta, distingue «ninguno pasa por ella» de «no hay».
+- Los textos de vacío solo afirman lo que se ha mirado: con una carpeta o sin las pruebas, lo dicen.
+- El dibujo anterior se queda a la vista, atenuado, hasta que llega el nuevo.
+
+### Parámetros e historial
+| Parámetro | Valores | Si falta | Historial |
+|---|---|---|---|
+| `tipo` | `clases`, `llamadas`, `entidades`, `arquitectura` | dependencias | Añade entrada |
+| `simbolo` | la función de partida (solo llamadas) | ninguna | Añade entrada |
+| `carpeta` | una carpeta (dependencias, clases y entidades) | todo el proyecto | Sustituye |
+| `nivel` | de 1 a 4 (llamadas) | 2 | Sustituye |
+| `sentido` | `llama`, `la-llaman` (llamadas) | ambos | Sustituye |
+
+Un valor desconocido se dice y se usa el de por defecto.
+
+### En memoria
+- Las casillas (pruebas, externos, solo con relaciones y llamadas posibles) no van en el enlace: recargar las pierde.
+- Se guardan por entrada del historial, con los grupos tocados a mano y si se veía la tabla. Una entrada nueva hereda las casillas, sin grupos ni tabla.
+- De cada proyecto se recuerda un diagrama por petición, con su colocación, hasta 8 (`MAX_KEPT`). Sobra el que más tiempo lleva sin usarse.
+
+### Preparar el grafo
+- Hasta 20.000 módulos, símbolos y relaciones en total (`LARGE_MODEL`), se prepara en la página.
+- Con más, lo prepara el worker de colocación (ver «Colocación»), también los ciclos.
+- El worker recibe una copia recortada del modelo (`worker/diagram-model.ts`), en trozos de 4.000 (`PART_SIZE`), soltando el hilo entre uno y otro. Lleva módulos, símbolos, relaciones, archivos, endpoints, entidades y los datos de Docker. De módulos, símbolos y archivos solo van algunos campos: sin comentarios ni parámetros.
+- La copia se manda una vez y sirve para las peticiones siguientes.
+- Se suelta al cambiar de proyecto o dejar de verlo (`forgetDiagram`, desde `project/store.ts`). También se pierde si el worker se termina.
+
+### Llevárselo
+- SVG, PNG y Mermaid de lo que se ve, con sus filtros y grupos. Mermaid, además, se copia. Sin colocación solo hay Mermaid.
+- SVG y PNG salen en el tema elegido, claro de entrada.
+- El PNG no pasa por un `<img>`, que la CSP prohíbe: `png.ts` lee el SVG del motor y lo pinta en un `canvas`. La CSP no cambia.
+- El PNG sale al doble, sin pasar de 8.192 px de lado ni de 32 millones de píxeles. Si hay que bajarlo, se dice.
+- Si el SVG trae algo que `paint` no sabe pintar (`unpaintable`), o el navegador no puede, no se descarga un PNG incompleto: falla y ofrece el SVG.
+- El archivo se llama `<proyecto>-<tipo>.<extensión>`, válido en Windows.
+- Pedir dos veces seguidas lo mismo da un solo archivo (`AGAIN_AFTER_MS`, 1 s).
+
+### Rescate del foco
+`useKeepFocus` lo comparten la pantalla, el buscador de funciones y el panel de descargas. Si desaparece lo que tenía el foco, pasa a la marca `data-focus-home` de la zona (`data-focus-region`) más cercana y, si no, al título.
+
+## Lienzo de diagramas
+Los requisitos están en `docs/specs/fase-2/2.8-lienzo.md`.
+
+| Archivo de `features/diagrams` | Qué hace |
+|---|---|
 | `diagram-table.tsx` | La tabla. |
 | `nodes.ts` | Lo que el lienzo y la tabla dicen igual de una caja: a dónde lleva y en qué carpeta está. |
 | `canvas/diagram-canvas.tsx` | El lienzo: `<svg>`, controles, foco, teclado, leyenda y ayuda. |
@@ -998,7 +1067,7 @@ Los requisitos están en `docs/specs/fase-2/2.8-lienzo.md`. El motor no cambia. 
 | `canvas/memory.ts` | Lo que se ve en cada entrada del historial. |
 | `canvas/load.ts` | La descarga aparte del lienzo. |
 
-El grafo se prepara con `buildDiagram` en el hilo principal y la colocación la hace un worker (ver «Colocación»). El lienzo se descarga al abrir un proyecto, para que esté sin red.
+La colocación la hace un worker (ver «Colocación»). El lienzo se descarga al abrir un proyecto, para que esté sin red.
 
 ### Qué pinta la escena y qué pone el lienzo
 - De `diagramScene` salen cajas, textos, grupos, líneas, puntas, trazos y leyenda. Cada caja se recorta como en el SVG exportado.
@@ -1026,10 +1095,10 @@ El grafo se prepara con `buildDiagram` en el hilo principal y la colocación la 
 - Aparte, las cajas sin relaciones y, si las cajas llevan filas, lo que hay dentro. De 100 en 100.
 
 ### Lo que se recuerda
-Solo en memoria, no en la URL.
-- Por proyecto: el grafo y el resultado de colocarlo, también si falló o se canceló.
+Solo en memoria, no en la URL. Además de lo de «En memoria»:
+- Con cada diagrama, el resultado de colocarlo, también si falló o se canceló.
 - Por colocación y entrada del historial: caja, tamaño, centro y si tenía el foco.
-- Por entrada del historial: si se veía la tabla y cuántas filas se habían desplegado.
+- Por entrada del historial: cuántas filas de la tabla se habían desplegado.
 
 ## Guardado
 Los requisitos de esta sección y las dos siguientes están en `docs/specs/fase-1/1.11-buscador-cobertura-y-guardado.md`.
@@ -1119,10 +1188,11 @@ Está en `apps/web/src/worker`. Habla el protocolo del motor. Un supervisor lo v
 
 | Archivo | Qué hace |
 |---|---|
-| `supervisor.ts` | Hilo principal. `open`, `analyze`, `restore`, `cancel`, `progress`, `highlight`, `exportDocs`, `cancelExport`, `layout`, `cancelLayout` y `prepareLayout`. Sin React; worker y reloj inyectados. |
+| `supervisor.ts` | Hilo principal. `open`, `analyze`, `restore`, `cancel`, `progress`, `highlight`, `exportDocs`, `cancelExport`, `layout`, `cancelLayout`, `diagram`, `cancelDiagram`, `forgetDiagram` y `prepareLayout`. Sin React; worker y reloj inyectados. |
+| `diagram-model.ts` | La copia recortada del modelo y los mensajes de los diagramas, que son de la web y no del protocolo del motor. |
 | `browser.ts` | El supervisor con el `Worker` y los temporizadores del navegador. |
 | `engine.worker.ts` | Entrada del worker. Crea el único `createCodeParser` y el único `createHighlighter`, con el mismo host. |
-| `handler.ts` | Lo que hace con cada mensaje: `openInput` para el inventario, `analyzeProject` para analizar, `highlight` para los tonos, `exportProject` para el zip (mensaje `export`), `layoutDiagram` para colocar (mensaje `layout`) y `readStoredProject` para abrir un guardado (mensaje `open`). |
+| `handler.ts` | Lo que hace con cada mensaje: `openInput` para el inventario, `analyzeProject` para analizar, `highlight` para los tonos, `exportProject` para el zip (mensaje `export`), `layoutDiagram` para colocar (mensaje `layout`) y `readStoredProject` para abrir un guardado (mensaje `open`), y `buildDiagram` y `cyclesOf` para los grafos grandes (mensajes `diagram*`). |
 | `read-ahead.ts` | Lectura adelantada de carpetas. |
 | `grammar-host.ts` | Pide los `.wasm` a `/grammars` en el mismo origen. |
 
@@ -1163,13 +1233,15 @@ Termina el worker y crea otro al momento. Abrir o analizar cancela lo anterior.
 - Vigilante: 5 s, más 30 s la primera vez de cada gramática en ese worker. Si vence, o si el archivo rompe el runtime, se termina el worker.
 
 ### Colocación
-El supervisor lleva un segundo worker, con el mismo script, solo para el mensaje `layout`.
+El supervisor lleva un segundo worker, con el mismo script, para el mensaje `layout` y los grafos de proyectos grandes.
 - **Por qué aparte:** un diagrama lento no corta un análisis, una exportación ni los tonos.
 - **Cuándo se crea:** al abrir un proyecto (`warmUp` llama a `prepareLayout`), para que sirva sin red. Si no existe al pedir una colocación, se crea entonces.
 - **Uno cada vez:** pedir otro cancela el anterior.
 - **Tope de 5 s** (`layoutTimeMs`): `layoutDiagram` es síncrono y solo se corta terminando el worker. Al vencer, se termina, se crea otro y el resultado es `layout-timeout`. El proyecto sigue abierto.
 - **Cancelar:** contesta `cancelled` al momento y no termina el worker: sin red, el siguiente podría no arrancar. El cancelado acaba con el plazo que le quedaba y el siguiente espera. Si ya hay uno cancelado sin terminar y se cancela otro, el worker se termina y se crea otro.
 - **Fallos:** un error del worker o una respuesta `failure` dan `internal`. También si no contesta en 15 s (`bootTimeMs`) antes de empezar a contar los 5 s.
+- **Con un grafo delante:** los 5 s de la colocación empiezan cuando el worker acaba de prepararlo. Mientras, el plazo es de 60 s (`stepTimeMs`).
+- **Plazo de un grafo:** 75 s (`bootTimeMs` más `stepTimeMs`). Si vence o falla, la pantalla ofrece reintentar.
 
 ## Barreras de pureza
 El motor no debe importar React, Next ni módulos de Node, ni usar red ni DOM. Hay dos barreras.

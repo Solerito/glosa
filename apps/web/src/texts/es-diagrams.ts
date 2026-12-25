@@ -2,6 +2,7 @@
 import type { DiagramGraph } from "@glosa/engine";
 
 type NodeType = DiagramGraph["nodes"][number]["type"];
+type Kind = DiagramGraph["kind"];
 
 const counted = (count: number, one: string) =>
   `${count.toLocaleString("es")} ${one}${count === 1 ? "" : "s"}`;
@@ -9,13 +10,81 @@ const counted = (count: number, one: string) =>
 export const diagramTexts = {
   metaTitle: "Diagramas · Glosa",
   title: "Diagramas",
-  lead: "Qué módulo importa a cuál. No salen los archivos de prueba ni los paquetes externos.",
-  label: "Diagrama de dependencias",
+  typeNav: "Tipo de diagrama",
+  typeNames: {
+    dependencies: "Dependencias",
+    classes: "Clases",
+    calls: "Llamadas",
+    entities: "Entidades",
+    architecture: "Arquitectura",
+  } satisfies Record<Kind, string>,
+  glosses: {
+    dependencies: "Qué módulo importa a cuál.",
+    classes: "Qué clase hereda o implementa a cuál, con sus miembros.",
+    calls: "Qué llama una función y quién la llama.",
+    entities: "Las tablas de Prisma y SQL, y cómo se relacionan.",
+    architecture: "Las partes del proyecto y los servicios de Docker.",
+  } satisfies Record<Kind, string>,
+  labels: {
+    dependencies: "Diagrama de dependencias",
+    classes: "Diagrama de clases",
+    calls: "Diagrama de llamadas",
+    entities: "Diagrama de entidades",
+    architecture: "Diagrama de arquitectura",
+  } satisfies Record<Kind, string>,
+  broken: "El enlace no se entiende: se enseña el diagrama por defecto.",
+  ignored: {
+    type: "El enlace pide un tipo de diagrama que no existe: se enseña el de dependencias.",
+    folder: "La carpeta del enlace no está en este diagrama: se enseña todo el proyecto.",
+    depth: "La profundidad del enlace no vale: se usa 2.",
+    way: "El sentido del enlace no vale: se usan los dos.",
+  },
+
+  filters: "Filtros",
+  filtersSet: (count: number) =>
+    count === 0 ? "Filtros: ninguno puesto" : `Filtros: ${counted(count, "puesto")}`,
+  folder: "Carpeta",
+  wholeProject: "Todo el proyecto",
+  tests: "Incluir archivos de prueba",
+  external: "Enseñar paquetes externos",
+  related: "Solo clases con relaciones",
+  depth: "Profundidad",
+  way: "Sentido",
+  ways: {
+    both: "Quién la llama y a quién llama",
+    callees: "A quién llama",
+    callers: "Quién la llama",
+  },
+
+  pickFunction: "Función de la que partir",
+  pickOther: "Cambiar de función",
+  preparingFunctions: "Preparando la lista de funciones…",
+  noFunctions: "No hay funciones ni métodos que dibujar.",
+  functionsFailed: "No se ha podido preparar la lista de funciones.",
+  matches: (count: number, shown: string, most: number) =>
+    count === 0
+      ? "Ninguna función coincide."
+      : `${shown} ${count === 1 ? "coincide" : "coinciden"}${count > most ? `; salen las ${most} primeras` : ""}.`,
+  matchList: "Funciones que coinciden",
+  noMatchSeen: "Ninguna función coincide, sin contar las pruebas.",
+  testFunctions: "Las funciones y los métodos están en archivos de prueba, y ahora no salen.",
+  static: "estático",
+  proposed: "Las que más relaciones tienen",
+  chosen: "Llamadas de",
+  missingFunction: "La función de este enlace no está en el proyecto. Elige otra.",
+  notAFunction: "El enlace no apunta a una función ni a un método. Elige uno.",
+  testFunction: "La función está en un archivo de prueba, y ahora no salen.",
+
   summary: (nodes: number, edges: number) =>
     `${counted(nodes, "caja")} y ${counted(edges, "línea")}.`,
   nothingHidden: "Nada se oculta por tamaño.",
   hidden: (nodes: number, edges: number) =>
     `Se ocultan ${counted(nodes, "caja")} y ${counted(edges, "línea")}.`,
+  seeHidden: "Para verlo, abre un grupo o elige una carpeta.",
+  seeHiddenCalls: "Para verlo, abre un grupo, baja la profundidad o elige un solo sentido.",
+  seeHiddenArchitecture:
+    "La arquitectura no se puede abrir: hay demasiadas partes para una sola vista.",
+  updating: "Preparando el diagrama nuevo…",
   preparing: "Preparando el diagrama…",
   placing: "Colocando el diagrama…",
   placingLabel: "Colocación del diagrama",
@@ -29,9 +98,81 @@ export const diagramTexts = {
   retry: "Reintentar",
   empty:
     "No hay módulos que dibujar. Hace falta al menos un archivo de TypeScript o JavaScript que se haya podido leer y que no sea de pruebas.",
+  emptyFolder: "En esta carpeta no hay nada de este diagrama.",
+  nothing: "No hay nada que dibujar con estos filtros.",
+  onlyTestsInFolder: "En esta carpeta solo hay archivos de prueba, y ahora no salen.",
+  testTables: (folder: boolean) =>
+    `Las tablas ${folder ? "de esta carpeta" : "del proyecto"} están en archivos de prueba, y ahora no salen.`,
+  testClasses: (folder: boolean) =>
+    `Las clases, interfaces, estructuras y enumeraciones ${folder ? "de esta carpeta" : "del proyecto"} están en archivos de prueba, y ahora no salen.`,
+  testsNotSeen: "Las pruebas no se han mirado.",
+  testsAndExamplesNotSeen: "Las carpetas de pruebas y de ejemplos no se han mirado.",
+  noImports: "Ningún archivo importa otro.",
+  noImportsInFolder: "Ningún archivo de esta carpeta importa otro de ella.",
+  noClasses: "No hay clases, interfaces, estructuras ni enumeraciones.",
+  noClassesInFolder: "En esta carpeta no hay clases, interfaces, estructuras ni enumeraciones.",
+  noRelatedClasses: "Ninguna clase hereda ni implementa otra.",
+  noRelatedInFolder: "Ninguna clase de esta carpeta hereda ni implementa otra de ella.",
+  lonely: {
+    both: "Nada la llama ni ella llama a nada del proyecto, con estos filtros.",
+    callers: "Nada del proyecto la llama, con estos filtros.",
+    callees: "No llama a nada del proyecto, con estos filtros.",
+  },
+  noSchema: "No hay Prisma ni SQL.",
+  noTables:
+    "No se ha sacado ninguna tabla de los archivos de Prisma o SQL. Si guardaste este proyecto con una versión anterior de Glosa, vuelve a analizarlo.",
+  noArchitecture: "No hay código ni servicios de Docker que dibujar.",
+  removeFolder: "Quitar la carpeta",
+  includeTests: "Incluir archivos de prueba",
+  showAllClasses: "Enseñar todas las clases",
+  includePossible: "Incluir llamadas posibles",
+  bothWays: "Ver las dos direcciones",
   asTable: "Ver como tabla",
   asDrawing: "Ver el dibujo",
-  groupsLater: "Abrir y cerrar carpetas todavía no está disponible.",
+  folders: (count: number) =>
+    `Carpetas que se pueden abrir o cerrar: ${count.toLocaleString("es")}`,
+  open: "Abrir",
+  close: "Cerrar",
+  regroup: "Volver al agrupado automático",
+
+  cycles: "Ciclos de imports",
+  noCycles: (tests: boolean) =>
+    `${tests ? "Sin contar las pruebas, no" : "No"} hay ciclos: ningún módulo acaba importándose a sí mismo.`,
+  noCyclesInFolder: (count: number, tests: boolean) =>
+    `Ningún ciclo pasa por esta carpeta; en el proyecto hay ${count.toLocaleString("es")}${tests ? ", sin contar las pruebas" : ""}.`,
+  possibleNotCounted: "Los imports posibles no cuentan para los ciclos.",
+  cyclesNote: (count: number, folder: boolean) =>
+    `${counted(count, "ciclo")}${folder ? ` ${count === 1 ? "pasa" : "pasan"} por esta carpeta` : ""}, de mayor a menor. Elige uno para destacarlo en el dibujo.`,
+  cycleOf: (count: number) => `Ciclo de ${counted(count, "módulo")}:`,
+  andMore: (count: string) => `y ${count} más`,
+  showAll: "Dejar de destacar",
+
+  ambiguous: {
+    dependencies:
+      "Las líneas discontinuas son posibles: un import puede apuntar a más de un archivo y el análisis no sabe a cuál.",
+    classes:
+      "Las líneas discontinuas son posibles: hay varios tipos con ese nombre y el análisis no sabe de cuál se hereda.",
+    calls:
+      "Las líneas discontinuas son llamadas posibles: el análisis no mira los tipos, así que obj.save(), con varias clases que tengan save, apunta a todas.",
+    architecture:
+      "Las líneas discontinuas son posibles: el análisis no sabe con seguridad a qué archivo apunta el import.",
+  } satisfies Record<Exclude<Kind, "entities">, string>,
+
+  takeAway: "Llevarse el diagrama",
+  imageTheme: "Tema de la imagen",
+  themes: { light: "Claro", dark: "Oscuro" },
+  downloadSvg: "Descargar SVG",
+  downloadPng: "Descargar PNG",
+  downloadMermaid: "Descargar Mermaid",
+  copyMermaid: "Copiar Mermaid",
+  copiedMermaid: "Mermaid copiado.",
+  saved: (file: string) => `Descargado: ${file}.`,
+  drawingPng: "Haciendo el PNG…",
+  reduced: (scale: string, width: string, height: string) =>
+    `A doble tamaño no cabe: se ha hecho a ${scale} veces, ${width} × ${height} píxeles.`,
+  pngFailed: "El navegador no ha podido hacer el PNG. El SVG sale a cualquier tamaño.",
+  svgFailed: "No se ha podido escribir el SVG.",
+  mermaidFailed: "No se ha podido escribir el Mermaid.",
 
   zoomIn: "Ampliar",
   zoomOut: "Alejar",
@@ -48,6 +189,9 @@ export const diagramTexts = {
   /** En el orden en que se lee la caja: así el nombre contiene lo que se ve. */
   box: (name: string, group: string, into: number, out: number, inCycle: boolean) =>
     `${name}.${group && ` ${group}.`} Entran ${into}, salen ${out}.${inCycle ? " En un ciclo." : ""}`,
+  origin: "Función de partida.",
+  whole: "Sin cortar:",
+  originKey: "Doble borde: la función de partida.",
   folderName: (name: string) => `Carpeta ${name}`,
   inFolder: "En la carpeta",
   inOtherGroup: "En el grupo",

@@ -2,12 +2,20 @@
  * El proyecto abierto. Vive fuera de React porque dura más que una página: se abre en `/` y se ve en
  * `/proyecto`.
  */
-import type { DiagramGraph, Inventory, ProjectInput, StoredProject } from "@glosa/engine";
+import type {
+  DiagramGraph,
+  DiagramRequest,
+  Inventory,
+  ProjectInput,
+  ProjectModel,
+  StoredProject,
+} from "@glosa/engine";
 import { InputError, type InputErrorCode } from "../input/sources";
 import { setProjectId } from "../navigation/fragment";
 import type { ProjectStorage, SaveFailure } from "../storage/projects";
 import {
   type ClientErrorCode,
+  type DiagramOutcome,
   type ExportCount,
   grammarKey,
   type HighlightJob,
@@ -119,8 +127,15 @@ export function createProjectStore(
   /** De qué proyecto es `exported`. */
   let exportOf: StoredProject | null = null;
   let exports = 0;
+  /** El proyecto cuyo modelo se ha mandado al worker de los diagramas. */
+  let diagramOf: ProjectModel | null = null;
   const listeners = new Set<() => void>();
   const saveListeners = new Set<() => void>();
+
+  function forgetDiagram() {
+    diagramOf = null;
+    supervisor?.forgetDiagram();
+  }
 
   function emit() {
     for (const listener of listeners) listener();
@@ -135,6 +150,8 @@ export function createProjectStore(
       exported = NO_EXPORT;
       supervisor?.cancelExport();
     }
+    // El modelo del anterior no se queda ocupando memoria.
+    if (diagramOf && (!("project" in next) || next.project.model !== diagramOf)) forgetDiagram();
     // Antes de pintar, para que los enlaces ya lo lleven.
     setProjectId("id" in next ? next.id : null);
     emit();
@@ -300,6 +317,7 @@ export function createProjectStore(
       }
       if (!gone(state)) return;
       save = null;
+      forgetDiagram();
       if (state.status === "done") set({ ...state, id: null });
       else {
         // Una restauración en marcha se corta: si acaba, resucita lo borrado.
@@ -402,6 +420,18 @@ export function createProjectStore(
     },
     cancelLayout() {
       supervisor?.cancelLayout();
+    },
+    diagram(
+      model: ProjectModel,
+      request: DiagramRequest,
+      cycles: boolean,
+    ): Promise<DiagramOutcome> {
+      supervisor ??= createSupervisor();
+      diagramOf = model;
+      return supervisor.diagram(model, request, cycles);
+    },
+    cancelDiagram() {
+      supervisor?.cancelDiagram();
     },
 
     cancel() {
