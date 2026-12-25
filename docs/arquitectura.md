@@ -1,6 +1,6 @@
 # Arquitectura
 
-Describe lo que hay hoy (hasta la tarea 2.6). Lo planeado está en `PLAN.md`. Desplegado en <https://glosa-liard.vercel.app>; ver `docs/despliegue.md`.
+Describe lo que hay hoy (hasta la tarea 2.7). Lo planeado está en `PLAN.md`. Desplegado en <https://glosa-liard.vercel.app>; ver `docs/despliegue.md`.
 
 ## Monorepo
 - Gestor: pnpm 12.30.1. `pnpm-workspace.yaml` declara `packages/*` y `apps/*`; hoy existen `packages/engine` y `apps/web`.
@@ -22,6 +22,7 @@ Describe lo que hay hoy (hasta la tarea 2.6). Lo planeado está en `PLAN.md`. De
 - La exportación: `exportProject`, `ExportResult`, `createSectionRenderer` y `MarkdownSection` (ver «Markdown»).
 - El README: `buildReadme`, `renderReadme`, `mergeReadme`, `renderMerge` y los tipos `ReadmeTemplate`, `ReadmeSectionId`, `ReadmeSection`, `ReadmeDocument`, `ReadmeChoice` y `ReadmeMergeEntry` (ver «Generador de README»). La web usa las cuatro funciones (ver «Editor de README»).
 - Los grafos: `buildDiagram`, `cyclesOf`, `MAX_DIAGRAM_NODES` y los tipos `DiagramRequest` y `DiagramScope` (ver «Grafos»). La web todavía no los usa.
+- La colocación y los formatos: `layoutDiagram`, `diagramScene`, `renderSvg`, `renderMermaid`, `fitLabel` y los tipos `DiagramScene*` (ver «Colocación y formatos»). La web todavía no los usa.
 - Los tipos del protocolo y de los adaptadores.
 
 Carpetas y archivos:
@@ -33,12 +34,13 @@ Carpetas y archivos:
 - `src/analysis`: `coverage.ts` (ver «Cobertura»), `facts/` (ver «Hechos del proyecto») y `schemas/` (ver «Esquemas de base de datos»).
 - `src/security`: tapa claves en textos (ver «Secretos»).
 - `src/analyze.ts`: une las piezas (ver «`analyzeProject`»).
-- `src/generators`: `reference/` (ver «Referencia»), `export/` (ver «Markdown»), `readme/` (ver «Generador de README»), `diagrams/` (ver «Grafos»), `markdown.ts` (escape y tablas, común a `export/` y `readme/`) y `texts.ts`, textos en español de los documentos. Los del README están en `readme/texts.ts`.
+- `src/generators`: `reference/` (ver «Referencia»), `export/` (ver «Markdown»), `readme/` (ver «Generador de README»), `diagrams/` (ver «Grafos» y «Colocación y formatos»), `markdown.ts` (escape y tablas, común a `export/` y `readme/`) y `texts.ts`, textos en español de los documentos. Los del README están en `readme/texts.ts`.
 - `src/parsing`: `code-parser.ts`, `highlighter.ts`, `runtime.ts`, `grammar-loader.ts` y `grammar-host.ts`.
 - `src`: código del motor. Su `tsconfig.json` hereda la base y añade `skipLibCheck`.
 - `test`: pruebas con Vitest. Su `tsconfig.json` añade `types: ["node"]` y `skipLibCheck`.
 - `vitest.config.ts` lleva `fsModuleCache: false`: con la caché, los archivos nuevos no se prueban y no avisa. Lleva también `server.deps.inline: ["web-tree-sitter"]`, para que `vi.resetModules` arranque un runtime nuevo.
-- Dependencias: `web-tree-sitter` 0.27.3, `zod` 4.6.7, `fflate` 0.8.4 (solo en `generators/export`), `smol-toml` 1.9.1 y `yaml` 2.9.1 (solo en `analysis/`), y `markdown-it` 15.2.0 (solo en `generators/readme`).
+- Dependencias: `web-tree-sitter` 0.27.3, `zod` 4.6.7, `fflate` 0.8.4 (solo en `generators/export`), `smol-toml` 1.9.1 y `yaml` 2.9.1 (solo en `analysis/`), `markdown-it` 15.2.0 (solo en `generators/readme`) y `@dagrejs/dagre` 3.1.5 (solo en `generators/diagrams`).
+- `package.json` declara `sideEffects`, para que el empaquetador de la web pueda quitar lo que no se usa. La única excepción es `src/model/schema.ts`, que configura `zod` al importarse (ver «`zod` sin JIT»): si se quitara, saltaría la CSP. `test/side-effects.test.ts` comprueba que ningún otro módulo de `src` hace nada al importarse.
 
 ## `analyzeProject`
 `analyze.ts` lleva una entrada ya abierta (`openInput`) hasta un `StoredProject`. Los requisitos están en `docs/specs/fase-1/1.6-referencia-y-markdown.md`. La web lo llama desde su worker.
@@ -198,7 +200,7 @@ Está en `generators/readme`. No importa `fflate`. Los requisitos y los límites
 `scan.ts` usa solo su lectura de bloques, con las tablas activadas, para encontrar títulos y lo que queda abierto. No pinta HTML. Se crea al unir el primer README, no al importar el motor. Dentro de citas anidadas no sigue leyendo, por tiempo.
 
 ## Grafos
-Están en `generators/diagrams` y solo importan `model/`. Los requisitos están en `docs/specs/fase-2/2.5-grafos.md` y, el de entidades, en `docs/specs/fase-2/2.6-entidad-relacion.md`. La web todavía no los usa. La colocación y el dibujo están planeados (2.7 a 2.9).
+Están en `generators/diagrams`. De fuera de `generators` solo importan `model/` y, para colocar, `@dagrejs/dagre`. Los requisitos están en `docs/specs/fase-2/2.5-grafos.md` y, el de entidades, en `docs/specs/fase-2/2.6-entidad-relacion.md`. La web todavía no los usa. El lienzo y la pantalla están planeados (2.8 y 2.9).
 
 `buildDiagram(model, request)` devuelve un `DiagramGraph`. No cambia el modelo y la misma petición da lo mismo. `cyclesOf(model, tests)` da los ciclos de imports, de mayor a menor.
 
@@ -259,6 +261,48 @@ Las líneas no tienen tope propio.
 
 ### `key-map.ts`
 Por encima de 16.383 caracteres, V8 usa la longitud como hash. En un `Map`, miles de rutas así e igual de largas chocan todas, y buscar se vuelve cuadrático. `KeyMap` busca las claves largas a trozos.
+
+## Colocación y formatos
+Del `DiagramGraph` salen las posiciones (`DiagramLayout`), un SVG y un Mermaid. Los requisitos y los límites conocidos están en `docs/specs/fase-2/2.7-colocacion-y-formatos.md`. La web todavía no usa nada de esto.
+
+| Archivo de `generators/diagrams` | Qué hace |
+|---|---|
+| `label.ts` | Cuenta celdas y corta textos por en medio con `…`. `fitLabel` deja 48 celdas. |
+| `box.ts` | Lo que se escribe en cada caja y línea, y lo que ocupa. |
+| `nesting.ts` | Qué grupo va dentro de cuál, por la ruta de su `id`. |
+| `layout.ts` | `layoutDiagram`: posiciones y tamaños. |
+| `route.ts` | Desvía una línea para que no cruce cajas. |
+| `scene.ts` | `diagramScene`: todo lo que se pinta. |
+| `svg.ts` | `renderSvg`. |
+| `mermaid.ts` | `renderMermaid`. |
+
+El motor no mide letras: cuenta celdas de una monoespaciada, y por exceso.
+
+### Cómo se coloca
+- Cada grupo abierto se coloca por separado con dagre, de dentro afuera. En el de fuera es una caja más. Así dos grupos no se pisan. No se usa el modo `compound` de dagre, que lanza con diagramas grandes.
+- Los diagramas de clases van de abajo arriba; los demás, de izquierda a derecha.
+- Una línea se coloca donde se juntan sus dos cajas y luego llega hasta ellas. Si cruza una caja, `route.ts` la rodea, con 16 desvíos por línea como mucho.
+- Una línea de una caja a sí misma sale por arriba y vuelve.
+- dagre coloca 1.000 líneas como mucho (`MAX_ROUTED_EDGES`), repartidas por todo el grafo. Las demás van rectas y pueden pasar por detrás de una caja. Sin el tope, 22.350 líneas agotaban 2 GB de memoria.
+- Una línea hacia una caja que no está no se pinta.
+
+### `diagramScene`
+Devuelve cajas con sus textos, grupos, líneas con su recorrido, puntas, trazo y texto, leyenda y tamaño total, sin colores ni marcado. Existe para que el SVG y el lienzo de la 2.8 (planeado) pinten lo mismo sin repetir las decisiones.
+
+### SVG
+- `renderSvg(graph, layout, { theme, title })` da un documento autónomo: sin nada de fuera, sin estilos y sin identificadores.
+- Tema claro u oscuro, con fondo propio. Letra `monospace`.
+- Lleva `title` y `desc`. Cada caja lleva además un `title` con sus textos sin cortar.
+- Lo que no cabe en su caja se recorta.
+- Todo texto del proyecto va escapado y sin los caracteres que XML prohíbe.
+
+### Mermaid
+- `flowchart` para dependencias, llamadas y arquitectura, `classDiagram` para clases y `erDiagram` para entidades.
+- Los identificadores son propios (`n1`, `n2`…). De cada texto solo quedan tal cual letras, números y unos pocos signos; el resto va como `#código;`. También la palabra `direction` seguida de un sentido, que Mermaid tomaría por una orden.
+- Los grupos solo salen en `flowchart`. Lo omitido va en un comentario `%%`.
+- Mermaid no lee más de 50.000 caracteres (`LIMIT`). Si no cabe, primero se quitan las filas y después se acortan los nombres a 16 celdas. Si aun así no cabe, sale entero con un aviso. Nunca se quitan cajas ni líneas.
+- Desde 500 líneas (`MANY_LINES`) avisa: las versiones anteriores a Mermaid 13 no lo pintan.
+- Las pruebas lo leen con `mermaid` 13.0.0, que es dependencia de desarrollo y no puede entrar en `src`.
 
 ## Modelo
 Los tipos y sus requisitos están en `docs/specs/fase-1/1.1-modelo-y-contratos.md` y en el código de `packages/engine/src/model`.
@@ -1085,6 +1129,7 @@ El motor no debe importar React, Next ni módulos de Node, ni usar red ni DOM. H
 | `analysis` | `model`, `smol-toml`, `yaml` |
 | `generators/export` | `model`, `generators`, `fflate` |
 | `generators/readme` | `model`, `generators`, `markdown-it` |
+| `generators/diagrams` | `model`, `generators`, `@dagrejs/dagre` |
 | `adapters` | `model`, `parsing` |
 | `linking` | `model` y `adapters/types` |
 | `explain` | `model`, `security`, `zod` |
@@ -1105,7 +1150,7 @@ En `pnpm-workspace.yaml`:
 - `strictDepBuilds`, `dangerouslyAllowAllBuilds: false` y `allowBuilds` con las cuatro gramáticas en `false`: ningún script de instalación ni compilación. Las gramáticas traen `node-gyp-build` para un enlace nativo que no se usa; solo se leen sus `.wasm`.
 - `autoInstallPeers: false` y `saveExact: true`: versiones exactas, sin peers automáticos.
 
-Dependencias del motor: `web-tree-sitter` 0.27.3, `zod` 4.6.7, `fflate` 0.8.4, `smol-toml` 1.9.1, `yaml` 2.9.1 y `markdown-it` 15.2.0. Dependencias de desarrollo del motor: `fast-check` 5.0.1, `typescript` 7.1.2, `vitest` 5.1.2, `vite` 8.4.4, `@types/node` 24.19.5 y las gramáticas `tree-sitter-typescript` 0.23.2, `tree-sitter-javascript` 0.25.0, `tree-sitter-python` 0.25.0 y `tree-sitter-c-sharp` 0.25.0. Biome 2.6.11 va en la raíz.
+Dependencias del motor: `web-tree-sitter` 0.27.3, `zod` 4.6.7, `fflate` 0.8.4, `smol-toml` 1.9.1, `yaml` 2.9.1, `markdown-it` 15.2.0 y `@dagrejs/dagre` 3.1.5. Dependencias de desarrollo del motor: `mermaid` 13.0.0, `fast-check` 5.0.1, `typescript` 7.1.2, `vitest` 5.1.2, `vite` 8.4.4, `@types/node` 24.19.5 y las gramáticas `tree-sitter-typescript` 0.23.2, `tree-sitter-javascript` 0.25.0, `tree-sitter-python` 0.25.0 y `tree-sitter-c-sharp` 0.25.0. Biome 2.6.11 va en la raíz.
 
 La web lleva además `markdown-it` 15.2.0 y `dompurify` 3.5.2 para la vista previa, y `diff` 9.0.0 para la comparación. Añade, para pruebas, `@testing-library/dom` 10.4.2, `@testing-library/react` 16.3.3, `@testing-library/user-event` 14.6.15, `happy-dom` 21.0.4 y `fast-check` 5.0.1. También `@axe-core/playwright` 4.14.1, `@playwright/test` y `playwright-core` 1.66.1, `@types/react` 19.3.4 y `@types/react-dom` 19.3.0. `@types/react`, `@types/react-dom` y `playwright-core` están fuera del `PLAN.md` 3.1 original, anotados después y pendientes del visto bueno de Unai.
 

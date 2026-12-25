@@ -9,6 +9,21 @@ export {
 } from "./analyze";
 export { buildDiagram } from "./generators/diagrams/build";
 export { cyclesOf } from "./generators/diagrams/cycles";
+export { fitLabel } from "./generators/diagrams/label";
+export { layoutDiagram } from "./generators/diagrams/layout";
+export { renderMermaid } from "./generators/diagrams/mermaid";
+export {
+  type DiagramScene,
+  type DiagramSceneBox,
+  type DiagramSceneEdge,
+  type DiagramSceneGroup,
+  type DiagramSceneHead,
+  type DiagramSceneKey,
+  type DiagramSceneRect,
+  type DiagramSceneText,
+  diagramScene,
+} from "./generators/diagrams/scene";
+export { renderSvg } from "./generators/diagrams/svg";
 export {
   type DiagramRequest,
   type DiagramScope,
