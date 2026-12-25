@@ -1,7 +1,8 @@
 // Los hechos del proyecto (2.1): elige los archivos que cuentan, pasa cada uno a su lector y junta
 // lo que dicen. No sabe qué hay dentro de ningún manifiesto.
+import { LANGUAGE_NAMES } from "../../model/conventions";
 import type { Diagnostic, FilePath, FileRecord, ProjectFacts } from "../../model/project";
-import { LANGUAGE_NAMES, languageClaim, MANAGERS } from "./known";
+import { languageClaim, MANAGERS } from "./known";
 import {
   byDepth,
   counts,

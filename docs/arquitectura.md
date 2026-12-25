@@ -1,6 +1,6 @@
 # Arquitectura
 
-Describe lo que hay hoy (hasta la tarea 2.4). Lo planeado está en `PLAN.md`. Desplegado en <https://glosa-liard.vercel.app>; ver `docs/despliegue.md`.
+Describe lo que hay hoy (hasta la tarea 2.5). Lo planeado está en `PLAN.md`. Desplegado en <https://glosa-liard.vercel.app>; ver `docs/despliegue.md`.
 
 ## Monorepo
 - Gestor: pnpm 12.30.1. `pnpm-workspace.yaml` declara `packages/*` y `apps/*`; hoy existen `packages/engine` y `apps/web`.
@@ -21,6 +21,7 @@ Describe lo que hay hoy (hasta la tarea 2.4). Lo planeado está en `PLAN.md`. De
 - La referencia: `buildReference` y los tipos `Reference`, `ReferenceModule`, `ReferenceSymbol`, `ReferenceLink`, `ReferenceCalls` y `ReferenceEndpoint` (ver «Referencia»).
 - La exportación: `exportProject`, `ExportResult`, `createSectionRenderer` y `MarkdownSection` (ver «Markdown»).
 - El README: `buildReadme`, `renderReadme`, `mergeReadme`, `renderMerge` y los tipos `ReadmeTemplate`, `ReadmeSectionId`, `ReadmeSection`, `ReadmeDocument`, `ReadmeChoice` y `ReadmeMergeEntry` (ver «Generador de README»). La web usa las cuatro funciones (ver «Editor de README»).
+- Los grafos: `buildDiagram`, `cyclesOf`, `MAX_DIAGRAM_NODES` y los tipos `DiagramRequest` y `DiagramScope` (ver «Grafos»). La web todavía no los usa.
 - Los tipos del protocolo y de los adaptadores.
 
 Carpetas y archivos:
@@ -32,7 +33,7 @@ Carpetas y archivos:
 - `src/analysis`: `coverage.ts` (ver «Cobertura») y `facts/` (ver «Hechos del proyecto»).
 - `src/security`: tapa claves en textos (ver «Secretos»).
 - `src/analyze.ts`: une las piezas (ver «`analyzeProject`»).
-- `src/generators`: `reference/` (ver «Referencia»), `export/` (ver «Markdown»), `readme/` (ver «Generador de README»), `markdown.ts` (escape y tablas, común a `export/` y `readme/`) y `texts.ts`, textos en español de los documentos. Los del README están en `readme/texts.ts`.
+- `src/generators`: `reference/` (ver «Referencia»), `export/` (ver «Markdown»), `readme/` (ver «Generador de README»), `diagrams/` (ver «Grafos»), `markdown.ts` (escape y tablas, común a `export/` y `readme/`) y `texts.ts`, textos en español de los documentos. Los del README están en `readme/texts.ts`.
 - `src/parsing`: `code-parser.ts`, `highlighter.ts`, `runtime.ts`, `grammar-loader.ts` y `grammar-host.ts`.
 - `src`: código del motor. Su `tsconfig.json` hereda la base y añade `skipLibCheck`.
 - `test`: pruebas con Vitest. Su `tsconfig.json` añade `types: ["node"]` y `skipLibCheck`.
@@ -149,6 +150,67 @@ Está en `generators/readme`. No importa `fflate`. Los requisitos y los límites
 ### `markdown-it`
 `scan.ts` usa solo su lectura de bloques, con las tablas activadas, para encontrar títulos y lo que queda abierto. No pinta HTML. Se crea al unir el primer README, no al importar el motor. Dentro de citas anidadas no sigue leyendo, por tiempo.
 
+## Grafos
+Están en `generators/diagrams` y solo importan `model/`. Los requisitos están en `docs/specs/fase-2/2.5-grafos.md`. La web todavía no los usa. La colocación y el dibujo están planeados (2.7 a 2.9).
+
+`buildDiagram(model, request)` devuelve un `DiagramGraph`. No cambia el modelo y la misma petición da lo mismo. `cyclesOf(model, tests)` da los ciclos de imports, de mayor a menor.
+
+| Archivo | Qué hace |
+|---|---|
+| `build.ts` | `buildDiagram`: reparte según `request.kind`. |
+| `dependencies.ts`, `classes.ts`, `calls.ts`, `architecture.ts` | Un grafo cada uno: ponen sus cajas y sus líneas. |
+| `graph.ts` | Lo común: junta líneas, cierra carpetas, recorta y cuenta lo que no se ve. |
+| `folder-tree.ts` | Las carpetas que hacen de grupo. |
+| `cycles.ts` | Componentes fuertemente conexos (Tarjan, sin recursión) y `cyclesOf`. |
+| `scope.ts` | Qué módulos entran: carpeta pedida y archivos de prueba. |
+| `externals.ts` | El nombre del paquete de un import de fuera. |
+| `key-map.ts` | Un `Map` para textos muy largos. |
+| `types.ts`, `texts.ts` | Peticiones, tope y las palabras en español. |
+
+### Qué es cada grafo
+| `kind` | Cajas | Líneas |
+|---|---|---|
+| `dependencies` | Módulos y, con `external`, paquetes. | Imports resueltos. `inCycle` marca las de un ciclo. |
+| `classes` | Clases, interfaces, `struct`, `record` y enumeraciones, con sus miembros. Con `related`, solo las que tienen relación. | `extends` e `implements`. |
+| `calls` | Lo alcanzado desde `from`, con `depth` de 1 a 4, según `direction`. | Llamadas e instanciaciones. Con `possible: false`, sin las `ambiguous`. |
+| `architecture` | Partes del proyecto y, en un grupo aparte, servicios de Docker. | Imports entre partes, con cuántos son. |
+
+- Sin `tests`, los archivos de prueba no entran. `dependencies` y `classes` se pueden limitar a una carpeta.
+- Ciclos: se calculan antes de agrupar, con los imports que no son `ambiguous`. Los ciclos entre partes no se marcan.
+- Llamadas: las sobrecargas son una caja. Quien instancia una clase cuenta como quien llama a su constructor.
+- Arquitectura: una parte es cada carpeta con manifiesto de proyecto y código. Si no hay más de una, cada carpeta de primer nivel con código (o de `src`, si todo está ahí). Sin `tests`, las carpetas de ejemplos y de datos de prueba no entran. Cada parte lleva en `rows` lenguajes, módulos, endpoints y tablas; lo que está a cero no sale. `entities` está vacío, así que hoy no salen tablas.
+
+### Contrato de cajas y líneas
+`DiagramGraph` está en `model/output.ts`.
+- Caja (`nodes`): `id`, `label`, `rows`, `groupId`, `ref`, `weight`, `type` y `path` (o `null`).
+- Grupo (`groups`): `id`, `label` y `collapsed`. Un grupo cerrado sale además en `nodes`, con el mismo `id` y `type: "folder"`.
+- Línea (`edges`): une dos cajas presentes. Lleva `kind`, `confidence`, `inCycle` y `weight` (cuántas relaciones representa). Las repetidas se juntan y queda la certeza más segura. Una relación `ambiguous` da una línea a cada destino.
+- Las etiquetas (`label`) no se recortan.
+
+### Tope y grupos
+- Nunca hay más de 150 cajas a la vista (`MAX_DIAGRAM_NODES`), contando los grupos cerrados.
+- Si no caben, se cierran las carpetas más hondas primero. Una caja cerrada lleva en `weight` cuántas cajas tiene dentro.
+- `groups` de la petición abre o cierra un grupo por su `id`. Si lo abierto no cabe, se cierran otros; si aún no cabe, se recorta, primero por distancia y por conexiones.
+- Las llamadas no cierran carpetas solas: se quedan las más cercanas al origen, y el origen está siempre.
+- La arquitectura solo agrupa por carpeta si hay más de 150 partes, y no admite abrir ni cerrar.
+
+### `omitted`
+- `omitted.nodes`: cajas que cumplen los filtros y no se ven como caja propia, también las de dentro de un grupo cerrado. A la vista más ocultas es el total.
+- `omitted.edges`: líneas sin línea propia. Una línea junta, que toca un grupo cerrado, se ve pero no cuenta como propia.
+
+### Topes propios
+| Constante | Valor |
+|---|---|
+| `MAX_DIAGRAM_NODES` (`types.ts`) | 150 cajas |
+| `MAX_KEPT_CLOSED` (`graph.ts`) | 100 huecos guardados a carpetas cerradas al recortar |
+| `MAX_MEMBERS` (`classes.ts`) | 12 miembros por caja; después, cuántos faltan |
+| `MAX_ROW` (`classes.ts`) | 80 caracteres por miembro |
+
+Las líneas no tienen tope propio.
+
+### `key-map.ts`
+Por encima de 16.383 caracteres, V8 usa la longitud como hash. En un `Map`, miles de rutas así e igual de largas chocan todas, y buscar se vuelve cuadrático. `KeyMap` busca las claves largas a trozos.
+
 ## Modelo
 Los tipos y sus requisitos están en `docs/specs/fase-1/1.1-modelo-y-contratos.md` y en el código de `packages/engine/src/model`.
 
@@ -158,7 +220,7 @@ Los tipos y sus requisitos están en `docs/specs/fase-1/1.1-modelo-y-contratos.m
 | `input.ts` | La entrada (`ProjectInput`, `BinarySource`) y el inventario previo al análisis. |
 | `output.ts` | `StoredProject` (modelo y texto de los archivos), `SourceStore`, comentarios, grafos, colocación y opciones de exportación. |
 | `ids.ts` | `moduleId` y `symbolId`. |
-| `conventions.ts` | Convenciones comunes del análisis y los generadores: carpetas de ejemplo, de prueba y ocultas, archivos de ejemplo de `.env` y gestores de Node. |
+| `conventions.ts` | Convenciones comunes del análisis y los generadores: carpetas de ejemplo, de prueba y ocultas, archivos de ejemplo de `.env`, gestores de Node y nombres de los lenguajes. |
 | `paths.ts` | `isSafePath`: qué ruta es relativa y segura. |
 | `schema.ts` | Esquema de `zod` del proyecto guardado. |
 | `references.ts` | Comprobaciones entre datos que el esquema no ve. |

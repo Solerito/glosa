@@ -1,5 +1,5 @@
 // R1: los tipos que no pasan por ningún esquema, campo por campo, copiados de la especificación
-// 1.1 y de PLAN.md 4.3. No se ejecuta: basta con `typecheck`.
+// 1.1 y de PLAN.md 4.3, con lo que les añaden las posteriores. No se ejecuta: basta con `typecheck`.
 import type {
   BinarySource,
   CancelSignal,
@@ -45,6 +45,7 @@ import type {
   Span,
   StoredProject,
   SymbolId,
+  SymbolKind,
   SymbolNode,
   SyntaxTree,
 } from "../src";
@@ -167,6 +168,9 @@ interface SpecDiagramGraph {
     groupId: string | null;
     ref: ModuleId | SymbolId | null;
     weight: number;
+    /** Desde la 2.5. */
+    type: SymbolKind | "module" | "package" | "folder" | "part" | "service" | "entity";
+    path: FilePath | null;
   }[];
   groups: { id: string; label: string; collapsed: boolean }[];
   edges: {
@@ -176,6 +180,8 @@ interface SpecDiagramGraph {
     kind: string;
     confidence: Confidence;
     inCycle: boolean;
+    /** Desde la 2.5. */
+    weight: number;
   }[];
   omitted: { nodes: number; edges: number };
 }

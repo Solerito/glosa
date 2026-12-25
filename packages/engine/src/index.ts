@@ -7,6 +7,13 @@ export {
   type AnalyzeResult,
   analyzeProject,
 } from "./analyze";
+export { buildDiagram } from "./generators/diagrams/build";
+export { cyclesOf } from "./generators/diagrams/cycles";
+export {
+  type DiagramRequest,
+  type DiagramScope,
+  MAX_DIAGRAM_NODES,
+} from "./generators/diagrams/types";
 export { type ExportResult, exportProject } from "./generators/export/export";
 export { createSectionRenderer, type MarkdownSection } from "./generators/export/section";
 export { buildReadme, renderReadme } from "./generators/readme/build";
