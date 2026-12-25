@@ -1,6 +1,6 @@
 # Arquitectura
 
-Describe lo que hay hoy (hasta la tarea 3.5). Lo planeado está en `PLAN.md`. Desplegado en <https://glosa-liard.vercel.app>; ver `docs/despliegue.md`.
+Describe lo que hay hoy (hasta la tarea 3.6). Lo planeado está en `PLAN.md`. Desplegado en <https://glosa-liard.vercel.app>; ver `docs/despliegue.md`.
 
 ## Monorepo
 - Gestor: pnpm 12.30.1. `pnpm-workspace.yaml` declara `packages/*` y `apps/*`; hoy existen `packages/engine` y `apps/web`.
@@ -38,7 +38,7 @@ Carpetas y archivos:
 - `src/parsing`: `code-parser.ts`, `highlighter.ts`, `runtime.ts`, `grammar-loader.ts` y `grammar-host.ts`.
 - `src`: código del motor. Su `tsconfig.json` hereda la base y añade `skipLibCheck`.
 - `test`: pruebas con Vitest. Su `tsconfig.json` añade `types: ["node"]` y `skipLibCheck`.
-- `vitest.config.ts` lleva `fsModuleCache: false`: con la caché, los archivos nuevos no se prueban y no avisa. Lleva también `server.deps.inline: ["web-tree-sitter"]`, para que `vi.resetModules` arranque un runtime nuevo.
+- `vitest.config.ts` lleva `fsModuleCache: false`: con la caché, los archivos nuevos no se prueban y no avisa. Lleva también `server.deps.inline: ["web-tree-sitter"]`, para que `vi.resetModules` arranque un runtime nuevo. Tiene dos proyectos: `motor` y `tiempos`. El segundo (`test/secrets-time.test.ts` y `test/secrets-break-time.test.ts`) se ejecuta al final y de una en una. `test/timing.ts` se queda con la mejor de hasta tres medidas; el límite es 1 s y, en la CI, 3 s.
 - Dependencias: `web-tree-sitter` 0.27.3, `zod` 4.6.7, `fflate` 0.8.4 (solo en `generators/export`), `smol-toml` 1.9.1 (en `analysis/` y `adapters/python`), `yaml` 2.9.1 (solo en `analysis/`), `markdown-it` 15.2.0 (solo en `generators/readme`) y `@dagrejs/dagre` 3.1.5 (solo en `generators/diagrams`).
 - `package.json` declara `sideEffects`, para que el empaquetador de la web pueda quitar lo que no se usa. La única excepción es `src/model/schema.ts`, que configura `zod` al importarse (ver «`zod` sin JIT»): si se quitara, saltaría la CSP. `test/side-effects.test.ts` comprueba que ningún otro módulo de `src` hace nada al importarse.
 
@@ -68,8 +68,9 @@ El progreso tiene las fases `read`, `load`, `parse`, `link` y `generate`. `read`
 `avoid.files` no se leen. Los archivos de una gramática de `avoid.grammars` se leen y no se analizan. Si `hash` u `onProgress` rechazan o lanzan, el error no se captura: `analyzeProject` rechaza.
 
 ### Claves
-- Antes de analizar, `hideSecrets` hace una copia del código con cada carácter de una clave cambiado por una marca (`ꙮ`). Mide lo mismo y no mueve líneas, así que las posiciones valen. Lo que se recorte de ella ya va tapado.
-- El adaptador solo ve esa copia, y recibe además `has`, que dice si una ruta está en el inventario (solo lo usa Python). Después, `maskHidden` cambia las marcas por `***` y `redactSecrets` vuelve a mirar los textos.
+- Antes de analizar, `hideSecrets` hace una copia del código con cada carácter de una clave cambiado por una marca (`ꙮ`). Las barras invertidas y los saltos de línea se quedan. Mide lo mismo y no mueve líneas, así que las posiciones valen. Lo que se recorte de ella ya va tapado.
+- En una clave partida, solo el primer trozo lleva `ꙮ`. Los demás llevan `ꙭ`, para no contarla dos veces. Si el código original ya trae alguna de las dos, se usa otra pareja (`marksFor`, en `security/finding.ts`).
+- El adaptador solo ve esa copia, y recibe además `has`, que dice si una ruta está en el inventario (solo lo usa Python). Después, `maskHidden` cambia las marcas por `***` y `redactSecrets` vuelve a mirar los textos. Una clave partida cuenta como una.
 - Se tapan símbolos, comentarios, módulos, destinos externos, rutas de endpoints, nombres y tipos de las tablas, diagnósticos, nombre y origen del proyecto. Por archivo con algo tapado sale `secret-redacted` con `params.count`.
 - No se tapan `sources`, las rutas de archivos ni los identificadores (`id`, `moduleId` y `parentId`).
 - En los archivos de un adaptador con `extendedSecrets` (hoy solo C#) se buscan además sus formas de clave (ver «Secretos»). En el resto de archivos, en el nombre y origen del proyecto y en el nombre de paquete externo, no.
@@ -834,18 +835,33 @@ Topes principales: 1.000 endpoints y 1.000 montajes por archivo, 50.000 combinac
 - `missing` va de más a menos importancia, con sus motivos. `byModule` cuenta por módulo.
 
 ## Secretos
-`src/security` cambia claves por `***` y conserva el resto. Lo aplica `analyzeProject` (ver «Claves»).
+`src/security` cambia claves por `***` y conserva el resto. Lo aplica `analyzeProject` (ver «Claves»). Los requisitos están en `docs/specs/fase-1/1.5-endpoints-cobertura-y-secretos.md` y `docs/specs/fase-3/3.6-tapado-de-claves.md`.
 
 | Archivo | Qué hace |
 |---|---|
 | `redact.ts` | `redactSecrets(text)`: devuelve `text` y `count`. Junta lo hallado y repite, como mucho 4 pasadas. `hideSecrets` y `maskHidden`, para el código que se analiza. |
 | `formats.ts` | Claves reconocibles por su forma, y contraseñas en URL y cadenas de conexión. |
+| `split.ts` | Claves de formato conocido partidas en trozos sumados o pegados, se llamen como se llamen. |
 | `pem.ts` | Claves privadas PEM. En un archivo entero, una sin cerrar se tapa hasta la primera línea que no lo parece. |
-| `assignments.ts` | Texto fijo asignado a un nombre de contraseña, secreto, token o clave de API. |
-| `finding.ts` | Lo común: la marca `***` y los valores de relleno. |
+| `assignments.ts` | Busca los nombres de clave y los valores sin comillas. Lo demás que vale un nombre lo lee `values.ts`. |
+| `values.ts` | Lee el valor que sigue a un nombre: listas, objetos, condicionales, funciones, trozos sumados o unidos y llamadas. |
+| `literals.ts` | Un texto entre comillas: dónde empieza, dónde acaba y qué parte es fija. |
+| `zones.ts` | Si un punto está dentro de una cadena o de un comentario. |
+| `context.ts` | Si una cadena es la ruta de un endpoint o un nombre (de módulo, índice, método…). |
+| `judge.ts` | Qué es una clave y qué no. |
+| `names.ts` | Cómo se llama una clave. |
+| `positional.ts` | Contraseñas sin nombre en una lista cerrada de sitios: `auth=(…)`, `HTTPBasicAuth`, `NetworkCredential` y `auth: […]`. |
+| `random.ts` | Textos de 32 caracteres o más con pinta de clave, aunque su nombre no diga nada. En el código, solo entre comillas. |
+| `commands.ts` | Claves en órdenes y peticiones: `-e` y `--env`, cabeceras, parámetros de una URL, `Authorization: Basic` y `curl -u`. En un archivo entero, solo en cadenas y comentarios. |
+| `floor.ts` | El suelo: las reglas de asignación de antes de la 3.6. |
+| `finding.ts` | Lo común: la marca `***`, las marcas de `hideSecrets`, los grupos de una clave partida y los valores de relleno. |
 | `symbols.ts` | `redactSymbol` y `redactDoc`. No modifican lo que reciben. |
 
-`assignments.ts` entiende también las formas de Python:
+Dos ideas mandan:
+- **Ante la duda, se tapa.** `values.ts` consume los signos que no entiende y sigue leyendo.
+- **El suelo (`floor.ts`).** Las reglas de asignación anteriores a la 3.6 se aplican siempre, y el lector nuevo solo puede añadir. Parecen repetidas con `assignments.ts`, pero no se quitan: el lector nuevo puede perderse donde ellas leen bien, y volvería a verse una clave que antes se tapaba. `floor.ts` usa `isSecret` de `judge.ts`, así que un cambio ahí también le afecta. `test/secrets-floor.test.ts` lo compara con una copia congelada de las reglas anteriores (`test/frozen/`).
+
+`assignments.ts` y `floor.ts` entienden también las formas de Python:
 - Tipos anotados, como `Optional[str]`, `str | None` o `"Secret"`.
 - Cadenas con prefijo (`b"…"`, `rf"…"`) y de tres comillas.
 - Valores envueltos, como `SecretStr(…)`, `Field(..., default=…)` o `Column(String(50), default=…)`.
@@ -860,7 +876,18 @@ Con `extended`, además, las formas de C#. El motor lo activa solo en los archiv
 
 `redactSecrets` y `hideSecrets` llevan `extended` activado si no se dice otra cosa. El aviso de clave del editor de README de la web lo usa así.
 
-No tapa todo. Las claves partidas y sumadas (`"a" + "clave"`) pueden quedar a la vista. Quedan sin tapar las claves en listas o tuplas (`auth=("admin", "…")`), en la segunda rama de un condicional, en una `lambda` y en prosa. El resto, en los límites conocidos de las especificaciones.
+No tapa todo. Sin un formato conocido o la pinta de R12, queda a la vista:
+- Lo que se compara (`password == "…"`).
+- La clave como argumento de una llamada cualquiera: `setPassword("…")`, `headers.set("x-api-key", "…")`, `HTTPDigestAuth` o, en C#, `new("u", "…")` sin el tipo.
+- Un nombre acabado en número (`password2`).
+- Listas y bloques de YAML en varias líneas, contraseñas con espacios sin comillas y cadenas de conexión separadas por espacios.
+- `mysql -p`, `docker login -p`, `--password` y listas de argumentos.
+- XML, tablas de Markdown y prosa.
+- Un texto al azar de menos de 32 caracteres sin nombre de clave, y una dirección con el token en la ruta.
+- Un valor de solo letras con una palabra como `secret` (`"dev-secret"`), por la regla de la 1.5.
+- Una lista cuyo primer valor empieza por un signo de cierre, tras una comilla suelta.
+
+Y tapa de más `'secrets': 'secrets#…'`, y la cadena de la línea siguiente si la anterior acaba en un operador.
 
 ## Hechos del proyecto
 `extractFacts` (`analysis/facts/facts.ts`) recibe los archivos del modelo, el texto de lo leído y una función que tapa claves. Devuelve `ProjectFacts` y sus diagnósticos. Lo llama `analyzeProject`. Los requisitos y los límites conocidos están en `docs/specs/fase-2/2.1-hechos-del-proyecto.md`. La web no tiene una pantalla de hechos: enseña los dos avisos, los usa en el README generado y busca con `existingReadme` el README que ya había.
