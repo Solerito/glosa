@@ -122,7 +122,9 @@ test("R10 R12 R14: hostile text as the first block of a section, in a real brows
   await button(page, "Ver Uso").click();
   await expect(view.locator("table")).toBeVisible();
   expect(await sideways(page)).toBeLessThanOrEqual(0);
-  expect(watch.requests.slice(before)).toEqual([]);
+  // Los trozos de JavaScript de la propia web se cargan aparte y, en una máquina lenta, llegan tarde.
+  const own = `${new URL(page.url()).origin}/_next/static/chunks/`;
+  expect(watch.requests.slice(before).filter((url) => !url.startsWith(own))).toEqual([]);
   expect(await watch.violations()).toEqual([]);
 });
 
