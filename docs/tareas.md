@@ -779,17 +779,17 @@ Solo lo puede hacer él.
   - Marcas de Sphinx, reintento de las gramáticas que llegan mal, aviso cuando no se ha podido leer el código, README sin manifiesto de scripts y dos pruebas de arquitectura nuevas.
   - En la web, los textos nombran los cuatro lenguajes y el buscador pone el nombre entero antes que el que solo acaba así. Capturas en `docs/capturas/3.5/`.
   - Detalle en `docs/arquitectura.md`.
-- Comprobado: `pnpm check`, `typecheck`, `test` (5032 pruebas en el motor y 700 en la web), `build` y `e2e` (976 pasan y 260 se saltan) en Windows, con Playwright a 2 workers. La portada sigue por debajo de 200 kB de JavaScript. La CI, en el pull request.
-- A mano, en Brave: el ejemplo, un proyecto público de Python (`pallets/click`) y otro de C# (`ardalis/Specification`, 1.942 símbolos), sin errores en la consola. Ahí se vio que el código entre acentos dobles, el normal en Python, se pintaba con acentos sueltos y a veces unía dos trozos: corregido en `comment.ts`, con prueba. El ejemplo se abre y se analiza en 0,6 s en un Chromium sin caché, con el servidor en el mismo equipo (R2).
+- Comprobado: `pnpm check`, `typecheck`, `test` (5032 pruebas en el motor y 700 en la web), `build` y `e2e` (979 pasan y 260 se saltan) en Windows, con Playwright a 2 workers. La portada sigue por debajo de 200 kB de JavaScript. La CI, en el pull request.
+- A mano, en Brave: el ejemplo, un proyecto público de Python (`pallets/click`) y otro de C# (`ardalis/Specification`, 1.942 símbolos), sin errores en la consola. Ahí se vio que el código entre acentos dobles, el normal en Python, se pintaba con acentos sueltos y a veces unía dos trozos: corregido en `comment.ts`, con prueba. El ejemplo se abre y se analiza en 0,6 s en un Chromium sin caché, con el servidor en el mismo equipo (R2). La web publicada sirve `csharp.wasm` comprimida con Brotli.
 - Hallazgos corregidos, en una ronda, ninguno grave:
   - Medio (`probador`): una gramática que llegaba mal no se volvía a pedir.
   - Medio (`guardian`), en este documento: decía que las claves de formato conocido se tapan siempre.
   - Leves: un carácter interno en el nombre de un parámetro, marcas de Sphinx poco comunes, código sin leer que parecía un proyecto vacío, huecos en la prueba de los generadores y la nota de las llamadas seguras.
+- La CI destapó un fallo anterior: al volver atrás enseguida a una dirección escrita a mano, Next recargaba la página y se perdía el proyecto abierto. Corregido en `navigation/fragment.ts`, con una prueba que fallaba siempre.
 - Tras la ronda no hubo otra pasada de `probador` ni de `guardian`.
 - Sin comprobar:
   - `app/main.py` del ejemplo no se ha ejecutado (sin FastAPI instalado).
   - Su servicio de C# se ha probado con .NET 8, no con el 10 que pide.
-  - La compresión de `csharp.wasm` en Vercel.
 - Pendiente, sin tarea:
   - Con seis archivos que tumban la gramática se llega al tope de reinicios y el análisis no termina.
   - En un proyecto solo de Python, la instalación dice que ha mirado en `package.json`.

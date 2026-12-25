@@ -1195,7 +1195,7 @@ Los requisitos están en `docs/specs/fase-1/1.8-subir-revisar-y-analizar.md`.
 - Solo se guarda el proyecto analizado (ver «Guardado»). Al recargar, `/proyecto` lo abre por el identificador del fragmento.
 
 ### Fragmento
-`navigation/fragment.ts` es el único sitio que lo lee y lo escribe, y donde se registran las vistas (`VIEWS`). Cambia de vista con `history.pushState`, no con `location.hash`: Next ignora las entradas sin su estado y deja pintada la página anterior.
+`navigation/fragment.ts` es el único sitio que lo lee y lo escribe, y donde se registran las vistas (`VIEWS`). Cambia de vista con `history.pushState`, no con `location.hash`: Next ignora las entradas sin su estado y deja pintada la página anterior. Una dirección escrita a mano llega sin estado: se le copia el de la anterior antes de numerarla, porque si se vuelve a ella sin él, Next recarga la página y se pierde el proyecto abierto.
 - Forma: `#vista=referencia&modulo=<ruta>&simbolo=<id>&linea=<n>&proyecto=<uuid>`. `proyecto` es el guardado abierto: va al final y es un número al azar.
 - En `#vista=diagramas` lleva además `tipo`, `carpeta`, `simbolo`, `nivel` y `sentido` (ver «Parámetros e historial»).
 - Está roto si pasa de 8.000 caracteres, si `modulo` o `simbolo` van vacíos o si `linea` no es un número válido. La pantalla dice además que está roto si el símbolo, el archivo o la línea no existen.
