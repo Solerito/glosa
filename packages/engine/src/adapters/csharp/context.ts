@@ -38,7 +38,7 @@ export interface Draft extends Fields, Qualified {
 
 export class Context {
   readonly drafts: Draft[] = [];
-  readonly limits = new Set<"symbols" | "depth">();
+  readonly limits = new Set<"symbols" | "depth" | "references" | "endpoints">();
   private namesObsolete: boolean | null = null;
   /** Los comentarios ya leídos, por dónde empieza lo que documentan. */
   private readonly comments = new Map<number, DocComment | null>();

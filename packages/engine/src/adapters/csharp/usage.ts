@@ -1,0 +1,1050 @@
+// La segunda pasada por el árbol (3.4): `using`, herencia, llamadas, tipos que se nombran y lo que
+// declara rutas. Desde una pila y en orden, sin recursión: un nombre se declara antes de usarse.
+import type { ModuleId, Span, SymbolId } from "../../model/project";
+import type { CancelSignal } from "../../parsing/code-parser";
+import { CHECK_EVERY } from "../shared/names";
+import { type SyntaxNode, spanOf } from "../shared/source";
+import type {
+  RawImport,
+  RawReference,
+  ScopedAction,
+  ScopedController,
+  ScopedModule,
+  ScopedOpen,
+  TypeRef,
+  TypeUse,
+} from "../types";
+import { actionOf, attributesOf, controllerOf, MVC } from "./attributes";
+import { isBuiltinMethod } from "./builtins";
+import { childOf } from "./callable";
+import type { Context, Draft } from "./context";
+import type { Namespaces } from "./declarations";
+import {
+  createLocal,
+  createScope,
+  declareLocal,
+  findLocal,
+  isTypeParameter,
+  type Local,
+  type Scope,
+} from "./locals";
+import { argumentNodes, BUILDER_TYPES, Minimal, type Router } from "./minimal";
+import {
+  argumentsOf,
+  childrenOf,
+  MAX_PARTS,
+  nameOf,
+  simpleName,
+  textOf,
+  typeRefOf,
+  unwrap,
+} from "./nodes";
+import { templateOf } from "./strings";
+
+/** Imports y referencias de un archivo, entre todos, y tipos nombrados (R28 de la 1.4). */
+export const MAX_REFERENCES = 10_000;
+
+export interface Usage {
+  imports: RawImport[];
+  references: RawReference[];
+  scoped: ScopedModule;
+  complete: boolean;
+  routesComplete: boolean;
+}
+
+interface Frame {
+  node: SyntaxNode;
+  scope: Scope;
+  /** El símbolo más interno. */
+  owner: Draft | null;
+  /** El tipo en el que se está. */
+  type: Draft | null;
+  space: string;
+  /** El tipo escrito delante, para un `new()`. */
+  expected: TypeRef | null;
+  /** Lo que va delante del `?.` en el que se está. */
+  condition: SyntaxNode | null;
+  /** En las sentencias de primer nivel, fuera de toda función. */
+  isTop: boolean;
+}
+
+interface Receiver {
+  receiver: RawReference["receiver"];
+  through: string[];
+  /** De una variable `var`: si se le asigna otra cosa, no es seguro. */
+  local?: Local;
+}
+
+interface Found {
+  reference: RawReference;
+  local: Local | undefined;
+}
+
+const TYPE_DECLARATIONS: ReadonlySet<string> = new Set([
+  "class_declaration",
+  "interface_declaration",
+  "struct_declaration",
+  "record_declaration",
+  "enum_declaration",
+  "delegate_declaration",
+]);
+const FUNCTIONS: ReadonlySet<string> = new Set([
+  "method_declaration",
+  "constructor_declaration",
+  "operator_declaration",
+  "conversion_operator_declaration",
+  "destructor_declaration",
+  "local_function_statement",
+]);
+const BLOCKS: ReadonlySet<string> = new Set([
+  "block",
+  "for_statement",
+  "using_statement",
+  "catch_clause",
+  "switch_section",
+  "switch_expression_arm",
+]);
+
+/** Lo que puede haber dentro de un hueco de una cadena y decir algo. */
+const IN_STRINGS = [
+  "invocation_expression",
+  "object_creation_expression",
+  "member_access_expression",
+  "cast_expression",
+  "typeof_expression",
+];
+
+/** Lo que dice algo: en un trozo roto enorme sin nada de esto, no se entra. */
+const RELEVANT = [
+  ...IN_STRINGS,
+  "using_directive",
+  "base_list",
+  "variable_declaration",
+  "parameter",
+  "attribute",
+  "class_declaration",
+  "method_declaration",
+];
+/** Hojas en las que no hay nada que mirar: puede haber cientos de miles. */
+const INERT: ReadonlySet<string> = new Set([
+  "identifier",
+  "predefined_type",
+  "interpolation_start",
+  "interpolation_brace",
+  "string_content",
+]);
+
+const NONE: Receiver["receiver"] = { kind: "none" };
+/** `string`, `int[]`…: un tipo que no es del proyecto, y no uno que no se sabe cuál es. */
+const OUTSIDE: TypeRef = { name: "?", arity: 0 };
+const EXPRESSION: Receiver = { receiver: { kind: "expression" }, through: [] };
+
+class Walk {
+  private readonly source: string;
+  private readonly moduleId: ModuleId;
+  private readonly ids: ReadonlyMap<Draft, SymbolId>;
+  private readonly namespaces: Namespaces;
+  private readonly minimal: Minimal;
+  private readonly stack: Frame[] = [];
+  private readonly endpointLambdas = new Set<number>();
+  private readonly bySpan = new Map<string, Draft>();
+  private readonly byName = new Map<number, Draft>();
+  private readonly imports: RawImport[] = [];
+  private readonly found: Found[] = [];
+  private readonly seen = new Set<string>();
+  private readonly types: TypeUse[] = [];
+  private readonly seenTypes = new Set<string>();
+  private readonly spaces: ScopedModule["spaces"] = [];
+  private readonly opens: ScopedOpen[] = [];
+  private readonly members: ScopedModule["members"] = [];
+  private readonly extensions: SymbolId[] = [];
+  private readonly constants: ScopedModule["routes"]["constants"] = [];
+  private readonly controllers: ScopedController[] = [];
+  private readonly actions: ScopedAction[] = [];
+  /** Los tipos que pueden atender rutas, o heredar de uno que las atienda. */
+  private readonly routable = new Set<Draft>();
+  private complete = true;
+
+  constructor(
+    context: Context,
+    moduleId: ModuleId,
+    ids: ReadonlyMap<Draft, SymbolId>,
+    namespaces: Namespaces,
+  ) {
+    this.source = context.source;
+    this.moduleId = moduleId;
+    this.ids = ids;
+    this.namespaces = namespaces;
+    this.minimal = new Minimal(context.source);
+    for (const draft of context.drafts) {
+      const key = `${draft.span.startOffset}:${draft.span.endOffset}`;
+      if (!this.bySpan.has(key)) this.bySpan.set(key, draft);
+      const name = draft.nameSpan.startOffset;
+      if (!this.byName.has(name)) this.byName.set(name, draft);
+    }
+  }
+
+  run(root: SyntaxNode, signal: CancelSignal): Usage {
+    const module: Frame = {
+      node: root,
+      scope: createScope(null),
+      owner: null,
+      type: null,
+      space: "",
+      expected: null,
+      condition: null,
+      isTop: true,
+    };
+    this.stack.push(module);
+    let visited = 0;
+    for (let frame = this.stack.pop(); frame; frame = this.stack.pop()) {
+      visited += 1;
+      if (visited % CHECK_EVERY === 0 && signal.aborted) break;
+      this.visit(frame);
+    }
+    const references = this.found.map(({ reference, local }) =>
+      local?.isInferred && local.isReassigned ? { ...reference, isDoubtful: true } : reference,
+    );
+    return {
+      imports: this.imports,
+      references,
+      scoped: {
+        space: "",
+        declared: [...new Set(this.namespaces.names.values())],
+        spaces: this.spaces,
+        opens: this.opens,
+        types: this.types,
+        members: this.members,
+        extensions: this.extensions,
+        routes: {
+          constants: this.constants,
+          controllers: this.controllers,
+          actions: this.actions,
+          routes: this.minimal.routes,
+          mounts: this.minimal.mounts,
+        },
+      },
+      complete: this.complete,
+      routesComplete: this.minimal.complete,
+    };
+  }
+
+  private idOf(draft: Draft | null): ModuleId | SymbolId {
+    return (draft && this.ids.get(draft)) ?? this.moduleId;
+  }
+
+  private draftAt(node: SyntaxNode): Draft | null {
+    return this.bySpan.get(`${node.startIndex}:${node.endIndex}`) ?? null;
+  }
+
+  /** Los hijos, en orden: la pila los saca del primero al último. */
+  private push(frame: Frame, nodes: readonly SyntaxNode[], with_: Partial<Frame> = {}): void {
+    for (let at = nodes.length - 1; at >= 0; at -= 1) {
+      const node = nodes[at] as SyntaxNode;
+      if (INERT.has(node.type)) continue;
+      this.stack.push({ ...frame, expected: null, ...with_, node });
+    }
+  }
+
+  private visit(frame: Frame): void {
+    const { node } = frame;
+    const { type } = node;
+    this.minimal.from = this.idOf(frame.owner);
+    if (type === "using_directive") {
+      this.using(frame);
+      return;
+    }
+    if (TYPE_DECLARATIONS.has(type)) {
+      this.typeDeclaration(frame);
+      return;
+    }
+    if (FUNCTIONS.has(type)) {
+      this.function(frame);
+      return;
+    }
+    switch (type) {
+      // Una cadena sin llamadas ni miembros en sus huecos no tiene nada que mirar.
+      case "interpolated_string_expression":
+        if (node.descendantsOfType(IN_STRINGS).length === 0) return;
+        break;
+      case "ERROR":
+        if (node.namedChildCount > 1000 && node.descendantsOfType(RELEVANT).length === 0) return;
+        break;
+      case "compilation_unit":
+      case "declaration_list":
+        this.declarations(frame);
+        return;
+      case "namespace_declaration":
+      case "file_scoped_namespace_declaration": {
+        const space = this.namespaces.names.get(node.id) ?? frame.space;
+        const name = node.childForFieldName("name");
+        const rest = childrenOf(node).filter((child) => child.id !== name?.id);
+        this.push(frame, rest, { space, isTop: false });
+        return;
+      }
+      case "attribute": {
+        const ref = typeRefOf(this.source, node.childForFieldName("name"));
+        if (ref) this.addType(frame, ref, { isAttribute: true });
+        break;
+      }
+      case "property_declaration":
+      case "indexer_declaration":
+      case "event_declaration":
+        this.property(frame);
+        return;
+      case "field_declaration":
+      case "event_field_declaration":
+        this.field(frame);
+        return;
+      case "variable_declaration":
+        this.variables(frame);
+        return;
+      case "lambda_expression":
+      case "anonymous_method_expression":
+        this.lambda(frame);
+        return;
+      case "foreach_statement": {
+        const scope = createScope(frame.scope);
+        const declared = node.childForFieldName("type");
+        const left = node.childForFieldName("left");
+        const ref = this.useType(frame, declared);
+        if (left?.type === "identifier") {
+          declareLocal(scope, nameOf(this.source, left), createLocal(ref));
+        }
+        this.push(
+          frame,
+          childrenOf(node).filter((child) => child.id !== declared?.id),
+          { scope },
+        );
+        return;
+      }
+      case "declaration_pattern":
+      case "declaration_expression":
+      case "recursive_pattern":
+      case "catch_declaration": {
+        const ref = this.useType(frame, node.childForFieldName("type"));
+        const name = node.childForFieldName("name");
+        if (name) {
+          const local = createLocal(ref, ref === null);
+          declareLocal(frame.scope, nameOf(this.source, name), local);
+        }
+        break;
+      }
+      case "parenthesized_variable_designation":
+      case "var_pattern":
+      case "from_clause":
+      case "let_clause":
+      case "join_clause":
+      case "query_continuation":
+        for (const child of childrenOf(node)) {
+          const named = node.childForFieldName("name");
+          const isName = type.endsWith("_clause") || type === "query_continuation";
+          if (child.type !== "identifier" || (isName && named && named.id !== child.id)) continue;
+          declareLocal(frame.scope, nameOf(this.source, child), createLocal(null));
+          if (isName) break;
+        }
+        break;
+      case "assignment_expression":
+        this.assignment(frame);
+        break;
+      case "invocation_expression":
+        this.invocation(frame);
+        break;
+      case "object_creation_expression": {
+        const ref = this.useType(frame, node.childForFieldName("type"));
+        if (ref) this.creation(frame, ref);
+        break;
+      }
+      case "implicit_object_creation_expression":
+        if (frame.expected) this.creation(frame, frame.expected);
+        break;
+      case "conditional_access_expression": {
+        const condition = node.childForFieldName("condition");
+        const [first, ...rest] = childrenOf(node);
+        if (first) this.push(frame, rest, { condition });
+        if (first) this.push(frame, [first]);
+        return;
+      }
+      case "member_access_expression": {
+        const target = node.childForFieldName("expression");
+        if (target?.type === "identifier" || target?.type === "generic_name") {
+          const simple = simpleName(this.source, target);
+          if (simple && !findLocal(frame.scope, simple.name)) {
+            this.addType(frame, simple, { isChain: true });
+          }
+        }
+        break;
+      }
+      case "cast_expression":
+      case "typeof_expression":
+      case "default_expression":
+      case "array_type":
+      case "stack_alloc_array_creation_expression":
+        this.useType(frame, node.childForFieldName("type"));
+        break;
+      case "as_expression":
+        this.useType(frame, node.childForFieldName("right"));
+        break;
+      case "type_argument_list":
+        for (const child of childrenOf(node)) this.useType(frame, child);
+        break;
+      case "type_parameter_constraint":
+        this.useType(frame, node.childForFieldName("type"));
+        break;
+      case "global_statement":
+        this.push(frame, childrenOf(node));
+        return;
+      default:
+    }
+    const scope = BLOCKS.has(type) ? createScope(frame.scope) : frame.scope;
+    const children = childrenOf(node);
+    // Una función local tapa lo de fuera en todo su bloque, también antes de declararse.
+    if (type === "block") {
+      for (const child of children) {
+        if (child.type !== "local_function_statement") continue;
+        const name = child.childForFieldName("name");
+        if (name) declareLocal(scope, nameOf(this.source, name), createLocal(null));
+      }
+    }
+    this.push(frame, children, { scope, expected: frame.expected });
+  }
+
+  /** Los de un espacio de nombres de archivo valen para lo que le sigue. */
+  private declarations(frame: Frame): void {
+    let { space } = frame;
+    const children = childrenOf(frame.node).map((node) => {
+      if (node.type === "file_scoped_namespace_declaration") {
+        space = this.namespaces.names.get(node.id) ?? space;
+      }
+      return { node, space };
+    });
+    for (let at = children.length - 1; at >= 0; at -= 1) {
+      const child = children[at] as (typeof children)[number];
+      this.stack.push({ ...frame, ...child, expected: null });
+    }
+  }
+
+  private using(frame: Frame): void {
+    const { node } = frame;
+    const words = new Set(node.children.map((child) => child.type));
+    const parts = childrenOf(node);
+    const written = parts.at(-1);
+    const alias = words.has("=") && parts.length > 1 ? parts[0] : undefined;
+    const ref = written ? typeRefOf(this.source, written) : null;
+    if (!ref) return;
+    const name = ref.name.replace(/^global::/, "");
+    const isStatic = words.has("static");
+    const aliasName = alias ? nameOf(this.source, alias) : null;
+    const open = { name, alias: aliasName, isStatic };
+    this.opens.push({ ...open, isGlobal: words.has("global"), within: frame.space });
+    if (this.imports.length >= MAX_REFERENCES) {
+      this.complete = false;
+      return;
+    }
+    const span = spanOf(node);
+    this.imports.push({ specifier: name, kind: "static", typeOnly: false, names: [], span });
+    // `using static` y un alias nombran un tipo.
+    if (isStatic || aliasName !== null) this.addType(frame, ref, {});
+  }
+
+  private addType(frame: Frame, ref: TypeRef, flags: Partial<TypeUse>): void {
+    const root = ref.name.split(".", 1)[0] as string;
+    if (isTypeParameter(frame.scope, root)) return;
+    const owner = frame.type ?? frame.owner;
+    const key = [
+      frame.space,
+      owner ? this.ids.get(owner) : "",
+      ref.name,
+      ref.arity,
+      flags.isChain === true,
+      flags.isAttribute === true,
+    ].join(" ");
+    if (this.seenTypes.has(key)) return;
+    if (this.types.length >= MAX_REFERENCES) {
+      this.complete = false;
+      return;
+    }
+    this.seenTypes.add(key);
+    const { name, arity } = ref;
+    const span = spanOf(frame.node);
+    this.types.push({ name, arity, from: this.idOf(frame.owner), span, ...flags });
+  }
+
+  /** Apunta los tipos que se nombran en lo escrito y devuelve el de fuera, si es uno. */
+  private useType(frame: Frame, written: SyntaxNode | null): TypeRef | null {
+    let node = written;
+    while (node?.type === "nullable_type" || node?.type === "ref_type") {
+      node = node.childForFieldName("type");
+    }
+    if (!node) return null;
+    if (node.type === "array_type" || node.type === "pointer_type") {
+      this.useType({ ...frame, node }, node.childForFieldName("type"));
+      return OUTSIDE;
+    }
+    if (node.type === "predefined_type") {
+      return textOf(this.source, node) === "object" ? null : OUTSIDE;
+    }
+    if (node.type === "tuple_type") {
+      this.push(frame, childrenOf(node));
+      return null;
+    }
+    const ref = typeRefOf(this.source, node);
+    if (!ref) return null;
+    this.addType({ ...frame, node }, ref, {});
+    // Los argumentos genéricos, que pueden ir en cualquier tramo del nombre.
+    const lists = node.descendantsOfType("type_argument_list");
+    for (const list of lists.slice(0, 32)) {
+      for (const child of childrenOf(list as SyntaxNode).slice(0, 16)) {
+        const inner = typeRefOf(this.source, child);
+        if (inner) this.addType({ ...frame, node: child }, inner, {});
+      }
+    }
+    const root = ref.name.split(".", 1)[0] as string;
+    return isTypeParameter(frame.scope, root) ? null : ref;
+  }
+
+  private add(
+    frame: Frame,
+    reference: Omit<RawReference, "from" | "span" | "builtinName">,
+    span: Span,
+    local?: Local,
+  ): void {
+    const from = this.idOf(frame.owner);
+    const { kind, name, receiver, args, arity, through } = reference;
+    const owned = receiver.kind === "name" || receiver.kind === "type" ? receiver.name : "";
+    const path = through?.join(".") ?? "";
+    const key = [from, kind, receiver.kind, owned, path, name, args, arity].join(" ");
+    if (this.seen.has(key)) return;
+    if (this.found.length + this.imports.length >= MAX_REFERENCES) {
+      this.complete = false;
+      return;
+    }
+    this.seen.add(key);
+    const builtinName = isBuiltinMethod(name);
+    this.found.push({ reference: { ...reference, from, span, builtinName }, local });
+  }
+
+  private creation(frame: Frame, ref: TypeRef): void {
+    const root = ref.name.split(".", 1)[0] as string;
+    if (isTypeParameter(frame.scope, root)) return;
+    const args = argumentsOf(frame.node.childForFieldName("arguments")).length;
+    const reference = { kind: "instantiates", name: ref.name, receiver: NONE } as const;
+    this.add(frame, { ...reference, arity: ref.arity, args }, spanOf(frame.node));
+  }
+
+  /** De dónde sale lo que va delante de un método. `null`: de fuera, o no se busca. */
+  private receiverOf(frame: Frame, expression: SyntaxNode): Receiver | null {
+    const through: string[] = [];
+    let node: SyntaxNode | null = unwrap(expression);
+    let condition = frame.condition;
+    while (node) {
+      if (through.length >= MAX_PARTS) return null;
+      if (node.type === "member_access_expression") {
+        const name = node.childForFieldName("name");
+        const simple = name ? simpleName(this.source, name) : null;
+        if (!simple) return EXPRESSION;
+        through.push(simple.name);
+        node = unwrap(node.childForFieldName("expression"));
+      } else if (node.type === "member_binding_expression" && condition) {
+        const name = node.childForFieldName("name");
+        const simple = name ? simpleName(this.source, name) : null;
+        if (!simple) return EXPRESSION;
+        through.push(simple.name);
+        node = unwrap(condition);
+        condition = null;
+      } else break;
+    }
+    if (!node) return EXPRESSION;
+    through.reverse();
+    const typed = (ref: TypeRef | null, local?: Local): Receiver => {
+      if (!ref) return EXPRESSION;
+      const receiver = { kind: "type", name: ref.name } as const;
+      return { receiver, through, ...(local && { local }) };
+    };
+    switch (node.type) {
+      case "identifier":
+      case "generic_name": {
+        const simple = simpleName(this.source, node);
+        if (!simple) return null;
+        const { name } = simple;
+        if (isTypeParameter(frame.scope, name)) return null;
+        const local = findLocal(frame.scope, name);
+        if (local) return typed(local.type, local);
+        if (frame.scope.isBlind) return null;
+        const full = [name, ...through].join(".");
+        return { receiver: { kind: "name", name: full }, through: [] };
+      }
+      case "alias_qualified_name": {
+        const ref = typeRefOf(this.source, node);
+        if (!ref) return null;
+        const full = [ref.name, ...through].join(".");
+        return { receiver: { kind: "name", name: full }, through: [] };
+      }
+      case "this":
+        return { receiver: { kind: "self" }, through };
+      case "base":
+        return { receiver: { kind: "super" }, through };
+      case "predefined_type":
+        return null;
+      case "object_creation_expression":
+        return typed(typeRefOf(this.source, node.childForFieldName("type")));
+      case "cast_expression":
+        return typed(typeRefOf(this.source, node.childForFieldName("type")));
+      case "as_expression":
+        return typed(typeRefOf(this.source, node.childForFieldName("right")));
+      default:
+        return EXPRESSION;
+    }
+  }
+
+  /** Lo que se llama: su nombre y de quién es. `null`: no se busca. */
+  private callee(frame: Frame, called: SyntaxNode): (Receiver & TypeRef) | null {
+    if (called.type === "identifier" || called.type === "generic_name") {
+      const simple = simpleName(this.source, called);
+      if (!simple || frame.scope.isBlind) return null;
+      // Una variable, un parámetro o una función local: no es un método de nadie.
+      if (findLocal(frame.scope, simple.name) || simple.name === "nameof") return null;
+      return { ...simple, receiver: NONE, through: [] };
+    }
+    const isMember = called.type === "member_access_expression";
+    if (!isMember && called.type !== "member_binding_expression") return null;
+    const name = called.childForFieldName("name");
+    const simple = name ? simpleName(this.source, name) : null;
+    const target = isMember ? called.childForFieldName("expression") : frame.condition;
+    if (!simple || !target) return null;
+    const inner = isMember ? frame : { ...frame, condition: null };
+    const receiver = this.receiverOf(inner, target);
+    return receiver && { ...simple, ...receiver };
+  }
+
+  /** La referencia a un método que se nombra o se llama. */
+  private referenceTo(frame: Frame, called: SyntaxNode, node: SyntaxNode): RawReference | null {
+    const callee = this.callee(frame, called);
+    if (!callee) return null;
+    const { name, receiver, through } = callee;
+    return {
+      kind: "calls",
+      from: this.idOf(frame.owner),
+      name,
+      receiver,
+      span: spanOf(node),
+      builtinName: isBuiltinMethod(name),
+      ...(through.length > 0 && { through }),
+    };
+  }
+
+  private invocation(frame: Frame): void {
+    const { node, scope } = frame;
+    const called = node.childForFieldName("function");
+    if (!called) return;
+    const callee = this.callee(frame, called);
+    const args = argumentNodes(node);
+    const call = this.minimal.callOf(node);
+    const router = call ? this.minimal.routerOf(call.target, scope) : undefined;
+    if (call && router !== undefined) {
+      const handler = (value: SyntaxNode) => this.referenceTo(frame, value, value);
+      if (this.minimal.route(call, router, handler, spanOf(node))) return;
+      // Lo que recibe la lambda de `UseEndpoints` es la propia aplicación.
+      if (router === null && call.name === "UseEndpoints") {
+        for (const value of args.slice(0, 16)) this.endpointLambdas.add(value.id);
+      }
+    }
+    if (!callee) return;
+    const { name, arity, receiver, through, local } = callee;
+    const reference = {
+      kind: "calls",
+      name,
+      receiver,
+      args: args.length,
+      ...(arity > 0 && { arity }),
+      ...(through.length > 0 && { through }),
+    } as const;
+    this.add(frame, reference, spanOf(node), local);
+    if (receiver.kind === "name") {
+      const chain = { name: receiver.name, arity: 0 };
+      if (chain.name.includes(".")) this.addType(frame, chain, { isChain: true });
+    }
+    // Los de ASP.NET sobre un sitio de rutas no entregan nada a nadie.
+    if (router !== undefined && Minimal.isOwn(name)) return;
+    // Quien recibe un sitio de rutas puede declarar las suyas en él.
+    let passed: Router = router;
+    for (const value of args.slice(0, 16)) {
+      if (passed !== undefined) break;
+      passed = this.minimal.routerOf(value, scope);
+    }
+    const written = passed === undefined ? null : this.referenceTo(frame, called, node);
+    if (written && passed !== undefined) {
+      this.minimal.mount(passed, { ...written, args: args.length });
+    }
+  }
+
+  private assignment(frame: Frame): void {
+    const left = frame.node.childForFieldName("left");
+    if (left?.type !== "identifier") return;
+    const local = findLocal(frame.scope, textOf(this.source, left));
+    if (!local) return;
+    const right = unwrap(frame.node.childForFieldName("right"));
+    const ref =
+      right?.type === "object_creation_expression"
+        ? typeRefOf(this.source, right.childForFieldName("type"))
+        : null;
+    if (!ref || ref.name !== local.type?.name) local.isReassigned = true;
+    if (local.router !== undefined) {
+      const router = this.minimal.routerOf(right, frame.scope);
+      local.router = this.minimal.doubt(router === undefined ? local.router : router, frame.node);
+    }
+  }
+
+  /** El tipo que se ve en lo que se le da a un `var`. */
+  private typeOfValue(value: SyntaxNode | null): TypeRef | null {
+    const node = unwrap(value);
+    if (node?.type === "object_creation_expression" || node?.type === "cast_expression") {
+      return typeRefOf(this.source, node.childForFieldName("type"));
+    }
+    if (node?.type === "as_expression") {
+      return typeRefOf(this.source, node.childForFieldName("right"));
+    }
+    return null;
+  }
+
+  private variables(frame: Frame, member?: Draft | null): void {
+    const { node } = frame;
+    const written = node.childForFieldName("type");
+    const isInferred = written?.type === "implicit_type";
+    const declared = isInferred ? null : this.useType(frame, written);
+    const inner: Frame[] = [];
+    for (const declarator of childrenOf(node)) {
+      if (declarator.type !== "variable_declarator") continue;
+      const name = declarator.childForFieldName("name");
+      if (!name) continue;
+      const rest = childrenOf(declarator).filter((child) => child.id !== name.id);
+      const value = rest.at(-1) ?? null;
+      if (member === undefined) {
+        const type = isInferred ? this.typeOfValue(value) : declared;
+        const root = type?.name.split(".", 1)[0] as string;
+        const known = type && !isTypeParameter(frame.scope, root) ? type : null;
+        const local = createLocal(known, isInferred);
+        local.router =
+          declared && BUILDER_TYPES.has(declared.name)
+            ? (this.minimal.routerOf(value, frame.scope) ?? undefined)
+            : this.minimal.routerOf(value, frame.scope);
+        local.isHostBuilder =
+          known?.name === "WebApplicationBuilder" || this.minimal.isHost(unwrap(value));
+        declareLocal(frame.scope, nameOf(this.source, name), local);
+      }
+      const owner = member === undefined ? frame.owner : (this.byName.get(name.startIndex) ?? null);
+      for (const child of rest) {
+        inner.push({ ...frame, node: child, owner: owner ?? frame.owner, expected: declared });
+      }
+    }
+    for (let at = inner.length - 1; at >= 0; at -= 1) this.stack.push(inner[at] as Frame);
+  }
+
+  private field(frame: Frame): void {
+    const { node } = frame;
+    const declaration = childOf(node, "variable_declaration");
+    if (!declaration) return;
+    const written = declaration.childForFieldName("type");
+    const ref = this.typeRefIn(frame, written);
+    const modifiers = node.children
+      .filter((child) => child.type === "modifier")
+      .map((child) => textOf(this.source, child));
+    const isConstant =
+      modifiers.includes("const") ||
+      (modifiers.includes("static") && modifiers.includes("readonly"));
+    const text = written ? textOf(this.source, written).replace(/\?$/, "") : "";
+    for (const declarator of childrenOf(declaration)) {
+      if (declarator.type !== "variable_declarator") continue;
+      const name = declarator.childForFieldName("name");
+      const draft = name && this.byName.get(name.startIndex);
+      const symbol = draft && this.ids.get(draft);
+      if (!name || !symbol) continue;
+      if (ref) this.members.push({ symbol, type: ref });
+      const value = childrenOf(declarator)
+        .filter((child) => child.id !== name.id)
+        .at(-1);
+      if (value && isConstant && (text === "string" || text === "String")) {
+        this.constants.push({ symbol, pieces: templateOf(this.source, value).pieces });
+      }
+    }
+    const rest = childrenOf(node).filter((child) => child.id !== declaration.id);
+    this.variables({ ...frame, node: declaration }, this.draftAt(node));
+    this.push(frame, rest);
+  }
+
+  private typeRefIn(frame: Frame, written: SyntaxNode | null): TypeRef | null {
+    const ref = typeRefOf(this.source, written);
+    const root = ref?.name.split(".", 1)[0] as string;
+    return ref && !isTypeParameter(frame.scope, root) ? ref : null;
+  }
+
+  private property(frame: Frame): void {
+    const { node } = frame;
+    const written = node.childForFieldName("type");
+    const draft = this.draftAt(node);
+    const owner = draft ?? frame.owner;
+    const ref = this.useType({ ...frame, owner }, written);
+    const symbol = draft && this.ids.get(draft);
+    if (symbol && ref) this.members.push({ symbol, type: ref });
+    const scope = createScope(frame.scope);
+    declareLocal(scope, "value", createLocal(ref));
+    // Los de un indexador.
+    const index = childOf(node, "bracketed_parameter_list");
+    for (const parameter of index ? childrenOf(index) : []) {
+      const name = parameter.childForFieldName("name");
+      if (!name) continue;
+      const type = this.useType(frame, parameter.childForFieldName("type"));
+      declareLocal(scope, nameOf(this.source, name), createLocal(type));
+    }
+    const value = node.childForFieldName("value");
+    const rest = childrenOf(node).filter(
+      (child) => child.id !== written?.id && child.type !== "identifier",
+    );
+    const inner: Frame = { ...frame, owner, scope, isTop: false };
+    for (let at = rest.length - 1; at >= 0; at -= 1) {
+      const child = rest[at] as SyntaxNode;
+      // Un `=> new()` o un `= new()` dan lo que dice el tipo.
+      const isValue = child.id === value?.id || child.type === "arrow_expression_clause";
+      this.stack.push({ ...inner, node: child, expected: isValue ? ref : null });
+    }
+  }
+
+  private lambda(frame: Frame): void {
+    const { node } = frame;
+    const scope = createScope(frame.scope);
+    const parameters = node.childForFieldName("parameters");
+    if (parameters?.type === "implicit_parameter") {
+      declareLocal(scope, nameOf(this.source, parameters), createLocal(null));
+    } else if (parameters) {
+      for (const parameter of childrenOf(parameters)) {
+        const name = parameter.childForFieldName("name");
+        if (!name) continue;
+        const ref = this.useType(frame, parameter.childForFieldName("type"));
+        declareLocal(scope, nameOf(this.source, name), createLocal(ref));
+      }
+    }
+    if (this.endpointLambdas.has(node.id)) {
+      for (const local of scope.names.values()) local.router = null;
+    }
+    const rest = childrenOf(node).filter((child) => child.id !== parameters?.id);
+    this.push(frame, rest, { scope });
+  }
+
+  private typeParametersInto(scope: Scope, node: SyntaxNode): void {
+    const list = childOf(node, "type_parameter_list");
+    for (const parameter of list ? childrenOf(list) : []) {
+      const name = parameter.childForFieldName("name");
+      if (name) scope.typeParameters.add(textOf(this.source, name));
+    }
+  }
+
+  private function(frame: Frame): void {
+    const { node } = frame;
+    const draft = this.draftAt(node);
+    const owner = draft ?? frame.owner;
+    const scope = createScope(frame.scope);
+    this.typeParametersInto(scope, node);
+    const inner: Frame = { ...frame, scope, owner, isTop: false, condition: null };
+    const returns = node.childForFieldName("returns") ?? node.childForFieldName("type");
+    const returned = this.useType(inner, returns);
+    const list = node.childForFieldName("parameters") ?? childOf(node, "parameter_list");
+    const parameters = list ? childrenOf(list).filter((one) => one.type === "parameter") : [];
+    let builders = 0;
+    for (const parameter of parameters) {
+      const name = parameter.childForFieldName("name");
+      if (!name) continue;
+      const ref = this.useType(inner, parameter.childForFieldName("type"));
+      const local = createLocal(ref);
+      local.isHostBuilder = ref?.name === "WebApplicationBuilder";
+      const id = draft && this.ids.get(draft);
+      if (ref && BUILDER_TYPES.has(ref.name)) {
+        if (ref.name === "WebApplication") local.router = null;
+        else if (id) {
+          // La `/` de delante: es de este archivo y no se busca por su nombre.
+          local.router = builders === 0 ? `/f${id}` : `/f${id}/${builders}`;
+          builders += 1;
+        }
+      }
+      declareLocal(scope, nameOf(this.source, name), local);
+    }
+    if (node.type === "method_declaration" && draft) this.method(inner, draft, parameters);
+    const body = node.childForFieldName("body");
+    const rest = childrenOf(node).filter((child) => child.id !== returns?.id);
+    for (let at = rest.length - 1; at >= 0; at -= 1) {
+      const child = rest[at] as SyntaxNode;
+      if (child.type === "identifier" || child.type === "parameter_list") continue;
+      const isValue = child.id === body?.id && child.type === "arrow_expression_clause";
+      this.stack.push({ ...inner, node: child, expected: isValue ? returned : null });
+    }
+    // Los atributos de los parámetros y sus valores por defecto.
+    for (const parameter of parameters) {
+      const attributes = childrenOf(parameter).filter((one) => one.type === "attribute_list");
+      this.push(inner, attributes);
+    }
+    if (node.type === "constructor_declaration") {
+      const initializer = childOf(node, "constructor_initializer");
+      if (initializer) this.initializer(inner, initializer);
+    }
+  }
+
+  /** `: base(…)` y `: this(…)`. */
+  private initializer(frame: Frame, node: SyntaxNode): void {
+    const word = node.children.find((child) => child.type === "base" || child.type === "this");
+    if (!word) return;
+    const kind = word.type === "base" ? "super" : "self";
+    const args = argumentsOf(childOf(node, "argument_list")).length;
+    const reference = { kind: "calls", name: ".ctor", receiver: { kind }, args } as const;
+    this.add(frame, reference, spanOf(node));
+  }
+
+  /** De un método de una clase: si es de extensión y lo que dice de sus rutas. */
+  private method(frame: Frame, draft: Draft, parameters: readonly SyntaxNode[]): void {
+    const symbol = this.ids.get(draft);
+    const [first] = parameters;
+    if (!symbol || !frame.type) return;
+    const isExtension = first?.children.some(
+      (child) => child.type === "modifier" && textOf(this.source, child) === "this",
+    );
+    if (isExtension) this.extensions.push(symbol);
+    if (!this.routable.has(frame.type) || draft.visibility !== "public") return;
+    if (draft.modifiers.includes("static") || draft.typeParameters.length > 0) return;
+    if (draft.kind === "method") {
+      const action = actionOf(this.source, draft.name, attributesOf(this.source, frame.node));
+      this.actions.push({ symbol, span: draft.span, ...action });
+    }
+  }
+
+  private typeDeclaration(frame: Frame): void {
+    const { node } = frame;
+    const draft = this.draftAt(node);
+    const symbol = draft && this.ids.get(draft);
+    const scope = createScope(frame.scope);
+    this.typeParametersInto(scope, node);
+    if (draft && symbol && !draft.parent) this.spaces.push({ symbol, space: frame.space });
+    const inner: Frame = {
+      ...frame,
+      scope,
+      owner: draft ?? frame.owner,
+      type: draft ?? frame.type,
+      isTop: false,
+    };
+    const body = node.childForFieldName("body");
+    const list = node.type === "delegate_declaration" ? null : childOf(node, "parameter_list");
+    const primary = list && this.bySpan.get(this.primaryKey(node, list));
+    if (list) this.primaryParameters(inner, list, body, primary ?? null);
+    const bases = childOf(node, "base_list");
+    if (bases && draft && node.type !== "enum_declaration") {
+      this.heritage(inner, bases, primary ?? draft);
+    }
+    if (draft && symbol && (draft.kind === "class" || draft.kind === "record")) {
+      this.controller(inner, draft, symbol, bases);
+    }
+    const name = node.childForFieldName("name");
+    const rest = childrenOf(node).filter(
+      (child) =>
+        child.id !== name?.id &&
+        child.type !== "base_list" &&
+        child.type !== "parameter_list" &&
+        child.type !== "type_parameter_list",
+    );
+    if (node.type === "delegate_declaration") {
+      this.useType(inner, node.childForFieldName("type"));
+    }
+    this.push(inner, rest);
+  }
+
+  private primaryKey(node: SyntaxNode, list: SyntaxNode): string {
+    return `${node.childForFieldName("name")?.startIndex}:${list.endIndex}`;
+  }
+
+  /**
+   * Los de `class A(Repo repo)` se ven en toda la clase, salvo que un miembro se llame igual. Los de
+   * un `record` son además sus propiedades.
+   */
+  private primaryParameters(
+    frame: Frame,
+    list: SyntaxNode,
+    body: SyntaxNode | null,
+    primary: Draft | null,
+  ): void {
+    const declared = new Set<string>();
+    for (const member of body ? childrenOf(body) : []) {
+      const isField = member.type === "field_declaration";
+      const holder = isField ? childOf(member, "variable_declaration") : null;
+      for (const one of holder ? childrenOf(holder) : [member]) {
+        const name = one.childForFieldName("name");
+        if (name) declared.add(textOf(this.source, name));
+      }
+    }
+    const isRecord = frame.node.type === "record_declaration";
+    for (const parameter of childrenOf(list)) {
+      if (parameter.type !== "parameter") continue;
+      const name = parameter.childForFieldName("name");
+      if (!name) continue;
+      const owner = primary ?? frame.owner;
+      const ref = this.useType({ ...frame, owner }, parameter.childForFieldName("type"));
+      if (isRecord) {
+        const draft = this.draftAt(parameter);
+        const symbol = draft && this.ids.get(draft);
+        if (symbol && ref) this.members.push({ symbol, type: ref });
+      } else if (!declared.has(textOf(this.source, name))) {
+        declareLocal(frame.scope, nameOf(this.source, name), createLocal(ref));
+      }
+    }
+  }
+
+  private heritage(frame: Frame, list: SyntaxNode, caller: Draft): void {
+    const isInterface = frame.node.type === "interface_declaration";
+    const isStruct = frame.node.type === "struct_declaration";
+    for (const base of childrenOf(list)) {
+      if (base.type === "argument_list") {
+        const args = argumentsOf(base).length;
+        const receiver = { kind: "super" } as const;
+        const reference = { kind: "calls", name: ".ctor", receiver, args } as const;
+        this.add({ ...frame, owner: caller }, reference, spanOf(base));
+        this.push({ ...frame, owner: caller }, childrenOf(base));
+        continue;
+      }
+      const written =
+        base.type === "primary_constructor_base_type" ? base.childForFieldName("type") : base;
+      const ref = this.useType(frame, written);
+      if (!ref) continue;
+      const last = ref.name.slice(ref.name.lastIndexOf(".") + 1);
+      const looksLikeInterface = /^I\p{Lu}/u.test(last);
+      const kind = !isInterface && (looksLikeInterface || isStruct) ? "implements" : "extends";
+      const reference = { kind, name: ref.name, receiver: NONE, arity: ref.arity } as const;
+      this.add(frame, reference, spanOf(base));
+    }
+  }
+
+  private controller(frame: Frame, draft: Draft, symbol: SymbolId, bases: SyntaxNode | null): void {
+    const attributes = attributesOf(this.source, frame.node);
+    const isPartial = draft.modifiers.includes("partial");
+    if (!bases && attributes.length === 0 && !isPartial) return;
+    this.routable.add(draft);
+    const found = controllerOf(this.source, attributes);
+    let hasFrameworkBase = false;
+    for (const base of bases ? childrenOf(bases) : []) {
+      const ref = typeRefOf(this.source, base);
+      const match = ref && /^(?:(.*)\.)?(ControllerBase|Controller)$/.exec(ref.name);
+      if (!match || ref.arity > 0) continue;
+      const qualifier = match[1]?.replace(/^global::/, "");
+      if (qualifier !== undefined && qualifier !== MVC) continue;
+      hasFrameworkBase = true;
+      found.guards.push(match[2] as string);
+      found.isQualified ||= qualifier === MVC;
+    }
+    this.controllers.push({ symbol, hasFrameworkBase, ...found });
+  }
+}
+
+export function readUsage(
+  context: Context,
+  root: SyntaxNode,
+  moduleId: ModuleId,
+  ids: ReadonlyMap<Draft, SymbolId>,
+  namespaces: Namespaces,
+  signal: CancelSignal,
+): Usage {
+  return new Walk(context, moduleId, ids, namespaces).run(root, signal);
+}

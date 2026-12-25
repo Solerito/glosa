@@ -13,6 +13,8 @@ import type {
 import type { Endpoint, Span, SymbolId } from "../model/project";
 import type { Names } from "./names";
 import type { References } from "./references";
+import type { Scoped } from "./scoped";
+import { ScopedRoutes } from "./scoped-routes";
 import { Steps } from "./steps";
 import { type Group, isClass, type ModuleTable, type Tables } from "./tables";
 
@@ -87,6 +89,7 @@ export class Routes {
   private readonly tables: Tables;
   private readonly names: Names;
   private readonly references: References;
+  private readonly scoped: Scoped | null;
   private readonly steps: Steps;
   /** Los prefijos llevan su propia cuenta: se miden por lo que ocupan. */
   private readonly work = new Steps();
@@ -100,10 +103,17 @@ export class Routes {
   /** Los de todo un marco, sin repetidos. */
   private readonly globals = new Map<string, Map<string, Prefix>>();
 
-  constructor(tables: Tables, names: Names, references: References, steps: Steps) {
+  constructor(
+    tables: Tables,
+    names: Names,
+    references: References,
+    steps: Steps,
+    scoped: Scoped | null = null,
+  ) {
     this.tables = tables;
     this.names = names;
     this.references = references;
+    this.scoped = scoped;
     this.steps = steps;
   }
 
@@ -212,6 +222,15 @@ export class Routes {
     const isRouter = owner && symbol && this.routers.get(owner)?.get(symbol.name)?.framework;
     const isNot = symbol ? symbol.callable || isRouter : this.isFromPackage(table, prefixFrom);
     return prefix === "/" && isNot ? { path: prefix, isExact: true } : written;
+  }
+
+  /** Un enrutador de un módulo por su nombre. */
+  local(table: ModuleTable, name: string): Router {
+    return this.own(table, name);
+  }
+
+  attach(child: Router, parent: Router | null, path: string, isExact: boolean): void {
+    child.mounts.push({ parent, path, isExact, replaces: false });
   }
 
   private declared(id: SymbolId): Router | null {
@@ -332,9 +351,53 @@ export class Routes {
     return found.size === 1 && first ? first : { path: "/", isComplete: false };
   }
 
+  /** Las de un módulo que ve los tipos por su espacio de nombres. */
+  private scopedEndpoints(
+    table: ModuleTable,
+    scoped: ScopedRoutes,
+    add: (endpoint: Endpoint) => boolean,
+  ): void {
+    scoped.controllersOf(table, add);
+    for (const written of table.extraction.scoped?.routes.routes ?? []) {
+      const found = scoped.route(table, written);
+      if (!found) continue;
+      const { isExact, path, ...endpoint } = found;
+      const name = written.router;
+      for (const prefix of name === null ? APP : this.prefixes(this.own(table, name))) {
+        const full = join(prefix.path, path);
+        const isComplete = prefix.isComplete && full.isWhole;
+        const confidence = isComplete && isExact ? "exact" : "inferred";
+        if (!add({ ...endpoint, path: full.path, confidence })) return;
+      }
+    }
+  }
+
   private endpoints(): Endpoint[] {
     const endpoints: Endpoint[] = [];
+    const isScoped = this.tables.modules.some(({ extraction }) => extraction.scoped);
+    const scoped =
+      isScoped && this.scoped
+        ? new ScopedRoutes(this.tables, this.names, this.scoped, this, this.steps)
+        : null;
+    const seen = new Set<string>();
+    const add = (endpoint: Endpoint): boolean => {
+      const { method, path, handlerId, at } = endpoint;
+      const key = JSON.stringify([method, path, handlerId, at.path, at.span.startOffset]);
+      if (seen.has(key)) return true;
+      if (endpoints.length >= MAX_ENDPOINTS) {
+        this.truncated = true;
+        return false;
+      }
+      seen.add(key);
+      endpoints.push(endpoint);
+      return true;
+    };
     for (const table of this.tables.modules) {
+      if (scoped && table.extraction.scoped) {
+        this.scopedEndpoints(table, scoped, add);
+        this.truncated ||= scoped.missing;
+        continue;
+      }
       const written = [...table.extraction.endpoints].sort(
         (a, b) => a.at.span.startOffset - b.at.span.startOffset,
       );

@@ -2,7 +2,7 @@
 
 El detalle de cada tarea (archivos, dependencias, criterios y verificación) está en la sección 10 de `PLAN.md`.
 
-**Siguiente: 3.4.** Primero su especificación, aprobada por Unai.
+**Siguiente: 3.4, a medias.** Construida y revisada; faltan las correcciones. Ver «A medias».
 
 Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `implementador-web`.
 
@@ -46,7 +46,7 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
 - **3.1** Python: símbolos (M). Depende de: 1.6. Estado: `hecha`
 - **3.2** Python: relaciones y endpoints (M). Depende de: 3.1. Estado: `hecha`
 - **3.3** C#: símbolos (M). Depende de: 1.6. Estado: `hecha`
-- **3.4** C#: relaciones y endpoints (M). Depende de: 3.3. Estado: `pendiente`
+- **3.4** C#: relaciones y endpoints (M). Depende de: 3.3. Estado: `en curso`
 - **3.5** Lenguajes en la web (W, con una entrega previa de M). Depende de: 3.2 y 3.4. Estado: `pendiente`
 
 ## Fase 4: explicaciones y comentarios
@@ -65,6 +65,46 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
 - **5.4** Accesibilidad y móvil (W). Depende de: 4.5 y 5.2. Estado: `pendiente`
 - **5.5** Auditoría de seguridad (guardian, arregla quien toque). Depende de: 5.4. Estado: `pendiente`
 - **5.6** Glosa documenta Glosa y versión 1.0 (W y documentador). Depende de: 5.5. Estado: `pendiente`
+
+## A medias
+### 3.4 C#: relaciones y endpoints
+Rama `tarea/3.4-csharp-relaciones`, con un commit «wip:» y sin pull request. `probador` y `guardian` la revisaron una vez. **No está para fusionar: hay rutas falsas que salen como seguras.** Falta la ronda 1 de correcciones, `pnpm verify`, documentarla y mirarla en el navegador.
+
+**`guardian`** (rutas desde `packages/engine/src/`)
+Graves:
+G1. `analyze.ts:208` (`withoutRoutes`): no vacía `scoped.routes`: las rutas de los archivos de prueba en C# se publican `exact`, y un `MapGroup` de una prueba pone prefijo a rutas de producción. `TEST_FOLDERS` no reconoce carpetas `X.Tests/`, lo habitual en .NET.
+G2. `linking/scoped.ts:483-484` y `459`: `Clase.F()` desde dentro de una clase con constructor se pierde: el constructor está en `members` con el nombre de la clase. Caso: `class Money { public Money(int v){} public static Money Zero()=>null; public void M(){ Money.Zero(); } }`.
+G3. `linking/scoped-routes.ts:82-87`, `98`, `110`, `123`: un tipo del dominio llamado `Route` anula `[Route]` y salen rutas falsas `exact` (`/:id` en vez de `/api/Orders/:id`). La guarda solo vale si el tipo es `XAttribute` o hereda de `Attribute`.
+G4. `adapters/csharp/usage.ts:495` (`useType`): cuadrático con genéricos anidados en una llamada: `F<A<A<…>>>()`, 12 KB, 5,4 s. Recorrer solo los tramos del propio nombre. No se ha visto un tope de tiempo sobre `extract`.
+Medios:
+M1. `linking/scoped-routes.ts:143-162` (`mount`): no mira `found.confidence`: un prefijo que llega por el nombre del método sale `exact`.
+M2. `linking/scoped-routes.ts:19-21`, `107-109`, `284`, `332`: el enlazador nombra ASP.NET (`"aspnet"`, `ControllerBase`, `[controller]`…). Lo tiene que aportar el adaptador.
+M3. Faltan pruebas de G1 a G4.
+Leves:
+L1. `scoped.ts:461-475` (`through`): dos tipos `Config` abiertos y `Config.Current.Load()` sale `exact`.
+L2. `csharp/strings.ts:68-71` y `scoped-routes.ts:177-183`: un parámetro que tapa a una constante de clase usa la constante; se ignora `doubtful`.
+L3. `scoped-routes.ts:307-312`: con `[Route("[controller]/[action]")]` salen `OnActionExecuting` y `ToString` como rutas.
+L4. `csharp/usage.ts:212`: `scoped.space` es siempre `""`: sobra.
+L5. `linking/link.ts:134-145`: la herencia depende del orden de las rutas (`class Child : Holder.Inner`, con `Inner` heredado).
+L6. `csharp/projects.ts:183`: imports por paquetes no gasta `Steps`.
+
+**`probador`**: 19 pruebas en rojo en `test/csharp-relations-break.test.ts`; tienen que pasar sin cambiarlas.
+Graves:
+P1. Una constante local o un parámetro que tapa a la constante de la clase en `MapGet` da la ruta de la clase, segura (amplía L2).
+P2. `[action]` sobre `ListAsync` da `/ListAsync`; ASP.NET quita `Async`.
+P3. Publican rutas que no existen: clase con `[NonController]`, controlador anidado en otra clase, `override ToString()` y `GetHashCode()`, y `[NonAction]` en la base con `override`.
+Medios:
+P4. R3: `nameof(T)`, `is T`, `case T:`, `is A or B`, `void IRepo.L()` y el tipo de una tupla dentro de un genérico no unen los archivos.
+P5. Es G4: con 8.000 niveles, 19,3 s.
+P6. R10: el parámetro `Repo` del constructor principal de una parte `partial` no tapa al tipo `Repo` en otra parte.
+P7. R9: `Result` y `Result<T> : Result`, los dos con `Ok`: `Result.Ok(1)` sale `ambiguous`.
+Leves:
+P8. `using Id = int;` y `Id.New()` enlaza con una clase `Id`. P9. La base de `Repo<T>` se toma como base de `Repo`. P10. Un `override` con `[HttpPost("p")]` pierde el `[HttpGet("q")]` heredado.
+
+**Dudas de `probador`, resueltas**
+- Un `using` dentro del namespace gana a los namespaces que lo contienen, como en C#.
+- `[HttpGet(nameof(Get))]`: el valor se conoce, así que es `exact`.
+- Una lambda con un parámetro `RouteGroupBuilder` no publica sus rutas: límite conocido.
 
 ## Para Unai
 Solo lo puede hacer él.

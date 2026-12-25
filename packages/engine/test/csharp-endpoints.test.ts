@@ -1,0 +1,229 @@
+// Las rutas de ASP.NET (R13 a R18 de la 3.4).
+import { describe, expect, it } from "vitest";
+import { link } from "./linking-helpers";
+
+const run = async (files: Record<string, string>) => {
+  const { endpoints, diagnostics } = await link(files);
+  const lines = endpoints.map(
+    (endpoint) =>
+      `${endpoint.method} ${endpoint.path} ${endpoint.confidence} ${endpoint.handlerId?.replace(/^s:[^#]*#/, "").replace(/~0$/, "") ?? "-"}`,
+  );
+  const missing = diagnostics.some(({ params }) => params.limit === "endpoints");
+  return { lines, missing, endpoints };
+};
+
+const lines = async (source: string) => (await run({ "a.cs": source })).lines;
+
+const mvc = "using Microsoft.AspNetCore.Mvc;\n";
+
+describe("controladores (R13 y R14)", () => {
+  it("la ruta de la clase y la del método, con los marcadores", async () => {
+    const source = `${mvc}
+[ApiController, Route("api/[controller]")]
+public class UsersController : ControllerBase {
+  [HttpGet] public void List() {}
+  [HttpGet("{id:int}")] public void Get(int id) {}
+  [HttpPost("[action]")] public void Create() {}
+  [HttpPut, Route("{id?}")] public void Put() {}
+  [HttpDelete("/all/{id=1}")] public void Wipe() {}
+  [HttpPatch("~/root/{**rest}")] public void Patch() {}
+  [AcceptVerbs("GET", "HEAD", Route = "v/{*r}")] public void Verbs() {}
+  [Route("any")] public void Any() {}
+  [HttpGet("no"), NonAction] public void No() {}
+  [HttpGet] private void Hidden() {}
+  public void Helper() {}
+}`;
+    expect(await lines(source)).toEqual([
+      "GET /api/Users exact UsersController.List",
+      "GET /api/Users/:id exact UsersController.Get",
+      "POST /api/Users/Create exact UsersController.Create",
+      "PUT /api/Users/:id exact UsersController.Put",
+      "DELETE /all/:id exact UsersController.Wipe",
+      "PATCH /root/*rest exact UsersController.Patch",
+      "GET /api/Users/v/*r exact UsersController.Verbs",
+      "HEAD /api/Users/v/*r exact UsersController.Verbs",
+      "ANY /api/Users/any exact UsersController.Any",
+    ]);
+  });
+
+  it("varias plantillas, varias rutas; [area] y [ActionName]", async () => {
+    const source = `${mvc}
+[Area("admin"), Route("[area]/a"), Route("b")]
+public class XController : Controller {
+  [HttpGet("[action]"), ActionName("other")] public void One() {}
+}`;
+    expect(await lines(source)).toEqual([
+      "GET /admin/a/other exact XController.One",
+      "GET /b/other exact XController.One",
+    ]);
+  });
+
+  it("heredado de otro controlador del proyecto, abstracto, con su ruta y sus acciones", async () => {
+    const files = {
+      "base.cs": `${mvc}namespace N;
+[ApiController, Route("api/[controller]")]
+public abstract class CrudController : ControllerBase {
+  [HttpGet] public virtual void List() {}
+  [HttpDelete("{id}")] public void Delete(int id) {}
+}`,
+      "books.cs":
+        "namespace N;\npublic class BooksController : CrudController { public override void List() {} }",
+    };
+    expect((await run(files)).lines).toEqual([
+      "GET /api/Books exact BooksController.List",
+      "DELETE /api/Books/:id exact CrudController.Delete",
+    ]);
+  });
+
+  it("sin [Route] en ningún sitio no sale nada y se avisa (R15)", async () => {
+    const source = `${mvc}public class HomeController : Controller { public void Index() {} [HttpPost] public void Save() {} }`;
+    const found = await run({ "a.cs": source });
+    expect(found.lines).toEqual([]);
+    expect(found.missing).toBe(true);
+  });
+
+  it("sin [Route] de clase, la plantilla del método vale", async () => {
+    const source = `${mvc}[ApiController] public class A : ControllerBase { [HttpGet("ping")] public void Ping() {} }`;
+    expect(await lines(source)).toEqual(["GET /ping exact A.Ping"]);
+  });
+
+  it("lo que no se lee sale inferred, nunca inventado", async () => {
+    const source = `${mvc}
+static class Paths { public const string Base = "api/" + Version; public const string Version = "v1"; }
+[Route(Paths.Base)]
+public class AController : ControllerBase {
+  [HttpGet(Unknown.Path)] public void A() {}
+  [HttpGet(nameof(B))] public void B() {}
+  [HttpGet($"x/{Paths.Version}")] public void C() {}
+  [AcceptVerbs(Verb)] public void D() {}
+}`;
+    expect(await lines(source)).toEqual([
+      "GET /api/v1/{Unknown.Path} inferred AController.A",
+      "GET /api/v1/{nameof(B)} inferred AController.B",
+      "GET /api/v1/x/v1 exact AController.C",
+      "ANY /api/v1 inferred AController.D",
+    ]);
+  });
+
+  describe("falsos amigos", () => {
+    const body = `[Route("x")] public class A : ControllerBase { [HttpGet] public void F() {} }`;
+
+    it("sin el espacio de nombres del marco", async () => {
+      expect(await lines(`using Other.Web;\n${body}`)).toEqual([]);
+    });
+
+    it("atributos o base que son del proyecto", async () => {
+      const own = "class HttpGetAttribute : System.Attribute {}\n";
+      expect(await lines(`${mvc}${body}\n${own}`)).toEqual([]);
+      expect(await lines(`${mvc}${body}\nclass ControllerBase {}`)).toEqual([]);
+    });
+
+    it("con un using global o escrito entero, sí", async () => {
+      const files = {
+        "u.cs": "global using Microsoft.AspNetCore.Mvc;",
+        "a.cs": body,
+      };
+      expect((await run(files)).lines).toEqual(["GET /x exact A.F"]);
+      const full = `[Microsoft.AspNetCore.Mvc.Route("x")] public class A : Microsoft.AspNetCore.Mvc.ControllerBase { [Microsoft.AspNetCore.Mvc.HttpGet] public void F() {} }`;
+      expect(await lines(full)).toEqual(["GET /x exact A.F"]);
+    });
+  });
+
+  it("herencia en círculo termina", async () => {
+    const source = `${mvc}[Route("x")] class A : B { } class B : A { [HttpGet] public void F() {} }`;
+    expect(await lines(source)).toEqual([]);
+  });
+});
+
+describe("Minimal APIs (R16 y R18)", () => {
+  const app = "var builder = WebApplication.CreateBuilder(args);\nvar app = builder.Build();\n";
+
+  it("los verbos, MapMethods y MapGroup en varios niveles", async () => {
+    const source = `${app}
+app.MapGet("/a", () => 1);
+app.MapPost("/b/{id}", Create);
+app.MapMethods("/m", new[] { "PUT", "PATCH" }, () => 1);
+app.MapMethods("/n", verbs, () => 1);
+var api = app.MapGroup("/api").WithTags("x");
+var v1 = api.MapGroup("v1").RequireAuthorization();
+v1.MapDelete("/c", () => 1);
+app.MapGroup("/g").MapGet("/h", () => 1).WithName("h");
+app.Run();
+void Create() {}`;
+    expect(await lines(source)).toEqual([
+      "GET /a exact -",
+      "POST /b/:id exact Create",
+      "PUT /m exact -",
+      "PATCH /m exact -",
+      "ANY /n inferred -",
+      "DELETE /api/v1/c exact -",
+      "GET /g/h exact -",
+    ]);
+  });
+
+  it("en una función de otro archivo que recibe el sitio", async () => {
+    const files = {
+      "Program.cs": `using N;\n${app}var api = app.MapGroup("/api");\napi.MapGroup("/users").MapUsers();\nOrders.Map(app);\n`,
+      "u.cs": `namespace N;
+public static class Users {
+  public static RouteGroupBuilder MapUsers(this RouteGroupBuilder g) { g.MapGet("/{id}", One); return g; }
+  static void One() {}
+}
+public static class Orders {
+  public static void Map(IEndpointRouteBuilder routes) { routes.MapGet("/orders", () => 1); }
+  public static void Never(IEndpointRouteBuilder routes) { routes.MapGet("/never", () => 1); }
+}`,
+      "p.cs": "global using N;",
+    };
+    expect((await run(files)).lines).toEqual([
+      "GET /api/users/:id exact Users.One",
+      "GET /orders exact -",
+      "GET /never inferred -",
+    ]);
+  });
+
+  it("falsos amigos: HttpClient, un diccionario y un MapGet propio", async () => {
+    const source = `class Mapper { public void MapGet(string k, object v) {} }
+class A { void M(HttpClient http, Mapper m, IDictionary<string, int> d) {
+  http.GetAsync("/x"); m.MapGet("/y", 1); d.Add("/z", 1); Other().MapGet("/w", 1);
+} }`;
+    expect(await lines(source)).toEqual([]);
+  });
+
+  it("un WebApplication del proyecto no es el de ASP.NET", async () => {
+    const source = `class WebApplication { public void MapGet(string a, object b) {} }
+class A { void M(WebApplication app) => app.MapGet("/x", 1); }`;
+    expect(await lines(source)).toEqual([]);
+  });
+
+  it("builder que llega como parámetro", async () => {
+    const source = `static class S { public static void Run(WebApplicationBuilder builder) {
+  var app = builder.Build(); app.MapGet("/x", () => 1); } }`;
+    expect(await lines(source)).toEqual(["GET /x exact -"]);
+  });
+
+  it("con los argumentos por su nombre y en otro orden", async () => {
+    const source = `${app}app.MapGet(handler: () => 1, pattern: "/n");`;
+    expect(await lines(source)).toEqual(["GET /n exact -"]);
+  });
+
+  it("dentro de UseEndpoints, el sitio es la aplicación", async () => {
+    const source = `${app}app.UseEndpoints(e => { e.MapGet("/u", () => 1); });
+app.UseEndpoints((IEndpointRouteBuilder b) => b.MapPost("/v", () => 1));`;
+    expect(await lines(source)).toEqual(["GET /u exact -", "POST /v exact -"]);
+  });
+
+  it("un grupo al que se le asigna otro no es seguro", async () => {
+    const source = `${app}var g = app.MapGroup("a"); g.MapGet("/y", () => 1);
+g = app.MapGroup("b"); g.MapGet("/x", () => 1); g.MapGroup("c").MapGet("/z", () => 1);`;
+    expect(await lines(source)).toEqual([
+      "GET /a/y exact -",
+      "GET /b/x inferred -",
+      "GET /b/c/z inferred -",
+    ]);
+  });
+
+  it("app.Map reparte la aplicación en ramas: no es una ruta", async () => {
+    expect(await lines(`${app}app.Map("/admin", branch => branch.UseAuth());`)).toEqual([]);
+  });
+});

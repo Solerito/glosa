@@ -201,12 +201,15 @@ type OnlyPython =
   | "submodule"
   | "verbs";
 
+/** De la 3.4: solo los pone C#. */
+type OnlyCsharp = "args" | "arity" | "isAttribute" | "isChain" | "scoped" | "through";
+
 export type NoGaps = [
   Expect<Gaps<StoredProject>>,
   Expect<Gaps<EngineRequest>>,
   Expect<Gaps<EngineEvent>>,
   Expect<Gaps<Inventory>>,
-  Expect<Gaps<FileExtraction, OnlyPython>>,
+  Expect<Gaps<FileExtraction, OnlyPython | OnlyCsharp>>,
   Expect<Gaps<ExtractedSymbol>>,
   Expect<Gaps<DocDraft>>,
   Expect<Gaps<DocInsertion>>,

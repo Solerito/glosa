@@ -40,6 +40,7 @@ import type {
   RawMount,
   RawReference,
   RawRouter,
+  ScopedModule,
   SkipReason,
   SourceStore,
   Span,
@@ -153,6 +154,10 @@ interface SpecRawReference {
   builtinName: boolean;
   isDoubtful?: boolean;
   bringsNoVerbs?: boolean;
+  // De la 3.4: solo los pone C#.
+  arity?: number;
+  args?: number;
+  through?: string[];
 }
 interface SpecProjectIndex {
   has(path: FilePath): boolean;
@@ -287,6 +292,8 @@ interface SpecFileExtraction {
   diagnostics: Diagnostic[];
   open?: { passesStars: boolean; seesStatic: boolean; mayConstruct: boolean };
   verbs?: { symbol: SymbolId; methods: Endpoint["method"][]; isUnknown?: boolean }[];
+  /** De la 3.4: lo de los lenguajes que ven los tipos por su espacio de nombres. */
+  scoped?: ScopedModule;
 }
 interface SpecLanguageAdapter {
   id: LanguageId;

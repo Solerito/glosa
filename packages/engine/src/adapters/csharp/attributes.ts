@@ -1,0 +1,160 @@
+// Los atributos de una clase o de un método que dicen algo de sus rutas (R13 a R15).
+import type { Endpoint } from "../../model/project";
+import type { SyntaxNode } from "../shared/source";
+import type { RouteTemplate, ScopedAction } from "../types";
+import { childrenOf, nameOf, textOf, typeRefOf, unwrap } from "./nodes";
+import { isText, templateOf } from "./strings";
+
+/** Los de ASP.NET que se entienden en un método. */
+const MAX_ATTRIBUTES = 100;
+
+export const MVC = "Microsoft.AspNetCore.Mvc";
+
+export interface Attribute {
+  /** Sin espacio de nombres ni `Attribute`. */
+  name: string;
+  qualifier: string;
+  /** Su nombre tal como está escrito, entero. */
+  written: string;
+  node: SyntaxNode;
+  positional: SyntaxNode[];
+  named: Map<string, SyntaxNode>;
+}
+
+export function attributesOf(source: string, node: SyntaxNode): Attribute[] {
+  const found: Attribute[] = [];
+  for (const list of node.namedChildren) {
+    if (list.type !== "attribute_list") continue;
+    for (const attribute of list.namedChildren) {
+      if (attribute.type === "attribute_target_specifier") break;
+      if (attribute.type !== "attribute") continue;
+      const ref = typeRefOf(source, attribute.childForFieldName("name"));
+      if (!ref) continue;
+      const dot = ref.name.lastIndexOf(".");
+      const last = ref.name.slice(dot + 1);
+      const positional: SyntaxNode[] = [];
+      const named = new Map<string, SyntaxNode>();
+      const args = attribute.namedChildren.find((c) => c.type === "attribute_argument_list");
+      for (const argument of args ? childrenOf(args) : []) {
+        const parts = childrenOf(argument);
+        const value = parts.at(-1);
+        if (!value) continue;
+        const label = parts.length > 1 ? parts[0] : undefined;
+        if (label) named.set(textOf(source, label).slice(0, 40), value);
+        else positional.push(value);
+      }
+      const isSuffixed = last.endsWith("Attribute") && last.length > "Attribute".length;
+      found.push({
+        name: isSuffixed ? last.slice(0, -"Attribute".length) : last,
+        qualifier: dot < 0 ? "" : ref.name.slice(0, dot).replace(/^global::/, ""),
+        written: ref.name,
+        node: attribute,
+        positional,
+        named,
+      });
+      if (found.length >= MAX_ATTRIBUTES) return found;
+    }
+  }
+  return found;
+}
+
+/** Escrito sin más, o con el espacio de nombres del marco. */
+const isFramework = ({ qualifier }: Attribute) => qualifier === "" || qualifier === MVC;
+
+export const isQualified = (attribute: Attribute) => attribute.qualifier === MVC;
+
+export function routesOf(source: string, attributes: readonly Attribute[]): RouteTemplate[] {
+  return attributes
+    .filter((attribute) => attribute.name === "Route" && isFramework(attribute))
+    .flatMap(({ positional, named }) => {
+      const value = positional[0] ?? named.get("template");
+      return value ? [templateOf(source, value)] : [];
+    });
+}
+
+export function controllerOf(source: string, attributes: readonly Attribute[]) {
+  const ours = attributes.filter(isFramework);
+  const area = ours.find((attribute) => attribute.name === "Area")?.positional[0];
+  const written = area && isText(area) ? templateOf(source, area).raw : null;
+  const relevant = ours.filter(({ name }) => ["ApiController", "Route", "Area"].includes(name));
+  return {
+    isMarked: ours.some((attribute) => attribute.name === "ApiController"),
+    routes: routesOf(source, ours),
+    area: written,
+    guards: relevant.map(({ name }) => name),
+    isQualified: relevant.some(isQualified),
+  };
+}
+
+const VERBS: ReadonlyMap<string, Endpoint["method"]> = new Map([
+  ["HttpGet", "GET"],
+  ["HttpPost", "POST"],
+  ["HttpPut", "PUT"],
+  ["HttpPatch", "PATCH"],
+  ["HttpDelete", "DELETE"],
+  ["HttpHead", "HEAD"],
+  ["HttpOptions", "OPTIONS"],
+]);
+
+const METHODS: ReadonlySet<string> = new Set(VERBS.values());
+
+export const methodOf = (written: string): Endpoint["method"] | null => {
+  const upper = written.toUpperCase() as Endpoint["method"];
+  return METHODS.has(upper) ? upper : null;
+};
+
+/** El verbo de `"GET"`, `HttpMethods.Get` o `HttpMethod.Get.Method`; `null` si no se lee. */
+export function verbOf(source: string, node: SyntaxNode): Endpoint["method"] | null {
+  const inner = unwrap(node);
+  if (!inner) return null;
+  if (isText(inner)) {
+    const { pieces, raw } = templateOf(source, inner);
+    return pieces.some((piece) => "ref" in piece) ? null : methodOf(raw);
+  }
+  if (inner.type !== "member_access_expression" || inner.endIndex - inner.startIndex > 80) {
+    return null;
+  }
+  const found = /^(?:HttpMethods|HttpMethod|WebRequestMethods\.Http)\.(\w+)(?:\.Method)?$/.exec(
+    textOf(source, inner),
+  );
+  return found ? methodOf(found[1] as string) : null;
+}
+
+/** Los verbos, rutas y exclusiones de un método; los dos primeros vacíos si no dice nada. */
+export function actionOf(
+  source: string,
+  name: string,
+  attributes: readonly Attribute[],
+): Omit<ScopedAction, "symbol" | "span"> {
+  const ours = attributes.filter(isFramework);
+  const verbs: ScopedAction["verbs"] = [];
+  const routes = routesOf(source, ours);
+  let action = name;
+  let isExcluded = false;
+  const guards: string[] = [];
+  let qualified = false;
+  for (const attribute of ours) {
+    const { positional, named } = attribute;
+    const method = VERBS.get(attribute.name);
+    if (method) {
+      const value = positional[0] ?? named.get("template");
+      const template = value ? templateOf(source, value) : null;
+      verbs.push({ method, template, isUnknown: false });
+    } else if (attribute.name === "AcceptVerbs") {
+      const route = named.get("Route");
+      const template = route ? templateOf(source, route) : null;
+      for (const value of positional.slice(0, 16)) {
+        const found = verbOf(source, value);
+        verbs.push({ method: found ?? "ANY", template, isUnknown: found === null });
+      }
+    } else if (attribute.name === "NonAction") isExcluded = true;
+    else if (attribute.name === "ActionName") {
+      const value = positional[0];
+      if (value && isText(value)) action = templateOf(source, value).raw;
+      else if (value?.type === "identifier") action = nameOf(source, value) ?? action;
+    } else if (attribute.name !== "Route") continue;
+    guards.push(attribute.name);
+    qualified ||= isQualified(attribute);
+  }
+  return { name: action, verbs, routes, isExcluded, guards, isQualified: qualified };
+}

@@ -42,17 +42,150 @@ export interface ProjectFiles {
   has?: (path: FilePath) => boolean;
 }
 
-/**
- * Lo que va con un adaptador sin cambiar el contrato: cambiar el código antes de analizarlo, para lo
- * que su gramática no sabe leer. Mide lo mismo y no mueve las líneas; `extract` recibe el original.
- */
+/** Lo que va con un adaptador sin cambiar el contrato. */
 export interface ExtendedSecrets {
   /** En sus archivos se buscan además las formas de clave de C# (`security/`). */
   extendedSecrets?: boolean;
 }
 
+/**
+ * Cambiar el código antes de analizarlo, para lo que su gramática no sabe leer. Mide lo mismo y no
+ * mueve las líneas; `extract` recibe el original.
+ */
 export interface PreparesSource {
   prepare?: (source: string) => string;
+}
+
+/** Un lenguaje cuyos archivos se agrupan en proyectos que comparten lo que abren. */
+export interface HasUnits {
+  unitOf?: (path: FilePath, index: ProjectIndex) => ProjectUnit;
+}
+
+export interface ProjectUnit {
+  /** La carpeta del proyecto; vacía si es la raíz o ninguno. */
+  folder: string;
+  /** Lo que se abre en todos sus archivos sin estar escrito en ninguno. */
+  opens: readonly OpenName[];
+}
+
+export interface OpenName {
+  name: string;
+  alias: string | null;
+  /** Abre los miembros estáticos de un tipo. */
+  isStatic: boolean;
+}
+
+export interface ScopedOpen extends OpenName {
+  /** Vale para todos los archivos de su proyecto. */
+  isGlobal: boolean;
+  /** El espacio de nombres dentro del que se ha escrito; vacío, fuera de todos. */
+  within: string;
+}
+
+/** El nombre de un tipo tal como está escrito, quizá con puntos, y sus argumentos genéricos. */
+export interface TypeRef {
+  name: string;
+  arity: number;
+}
+
+export interface TypeUse extends TypeRef {
+  from: ModuleId | SymbolId;
+  span: Span;
+  /** `a.b.c`: algún principio puede ser un tipo, si `a` no es un miembro. */
+  isChain?: boolean;
+  /** De un atributo: puede llamarse con `Attribute` detrás. */
+  isAttribute?: boolean;
+}
+
+/**
+ * Para los lenguajes en los que un nombre se ve por el espacio de nombres donde está y no por el
+ * archivo que lo trae. El enlazador busca en ellos con sus propias reglas.
+ */
+export interface ScopedModule {
+  /** El de lo que se escribe fuera de todo tipo. */
+  space: string;
+  /** Todos los que declara, tengan o no tipos. */
+  declared: string[];
+  /** El de cada símbolo de primer nivel. */
+  spaces: { symbol: SymbolId; space: string }[];
+  opens: ScopedOpen[];
+  /** Los tipos que se nombran: de ellos salen las relaciones entre archivos. */
+  types: TypeUse[];
+  /** El tipo escrito de cada campo y propiedad. */
+  members: { symbol: SymbolId; type: TypeRef }[];
+  /** Los métodos que se llaman como si fueran de su primer parámetro. */
+  extensions: SymbolId[];
+  routes: ScopedRoutes;
+}
+
+/** Un trozo de una ruta: texto ya normalizado o el nombre de una constante. */
+export type PathPiece = { text: string } | { ref: string; code: string };
+
+export interface RouteTemplate {
+  pieces: PathPiece[];
+  raw: string;
+}
+
+/** Lo que dice de sí misma una clase que puede atender rutas. */
+export interface ScopedController {
+  symbol: SymbolId;
+  /** Un atributo la marca como controlador. */
+  isMarked: boolean;
+  /** Hereda, por su nombre, de la clase controlador del marco. */
+  hasFrameworkBase: boolean;
+  routes: RouteTemplate[];
+  area: string | null;
+  /** Lo que da por hecho que es del marco: si algo del proyecto se llama así, no vale. */
+  guards: string[];
+  /** Algo del marco se ha escrito con su espacio de nombres entero. */
+  isQualified: boolean;
+}
+
+export interface ScopedAction {
+  symbol: SymbolId;
+  /** Lo que sustituye a `[action]`. */
+  name: string;
+  verbs: { method: Endpoint["method"]; template: RouteTemplate | null; isUnknown: boolean }[];
+  routes: RouteTemplate[];
+  isExcluded: boolean;
+  guards: string[];
+  isQualified: boolean;
+  span: Span;
+}
+
+/** Una ruta declarada con una llamada, en un enrutador de este archivo. */
+export interface ScopedRoute {
+  /** `null`: la aplicación misma. */
+  router: string | null;
+  method: Endpoint["method"];
+  template: RouteTemplate;
+  handler: RawReference | null;
+  isExact: boolean;
+  /** Desde dónde se leen los nombres de la ruta. */
+  from: ModuleId | SymbolId;
+  /** Tipos que da por hechos que son del marco. */
+  guards: string[];
+  span: Span;
+}
+
+export interface ScopedMount {
+  /** Dónde se monta. `null`: en la aplicación. */
+  router: string | null;
+  /** Un enrutador de este archivo, o el del método al que se le entrega. */
+  child: { kind: "router"; name: string } | { kind: "call"; reference: RawReference };
+  template: RouteTemplate | null;
+  from: ModuleId | SymbolId;
+  /** Se le ha asignado otro sitio: el prefijo ya no es seguro. */
+  isDoubtful?: boolean;
+}
+
+export interface ScopedRoutes {
+  /** Las constantes de texto, que pueden ser una ruta. */
+  constants: { symbol: SymbolId; pieces: PathPiece[] }[];
+  controllers: ScopedController[];
+  actions: ScopedAction[];
+  routes: ScopedRoute[];
+  mounts: ScopedMount[];
 }
 
 export interface FileExtraction {
@@ -84,6 +217,7 @@ export interface FileExtraction {
   };
   /** Los verbos que contesta un símbolo cuando atiende como vista. */
   verbs?: RawVerbs[];
+  scoped?: ScopedModule;
 }
 
 export interface RawVerbs {
@@ -206,6 +340,12 @@ export interface RawReference {
   isDoubtful?: boolean;
   /** De una base de fuera: no trae verbos a una vista. */
   bringsNoVerbs?: boolean;
+  /** Cuántos argumentos genéricos lleva el nombre. */
+  arity?: number;
+  /** Cuántos argumentos se le pasan: sirve para elegir entre varios del mismo nombre. */
+  args?: number;
+  /** Los miembros por los que se pasa desde el receptor hasta lo que se llama. */
+  through?: string[];
 }
 
 export interface ProjectIndex {

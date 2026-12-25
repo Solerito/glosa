@@ -22,7 +22,11 @@ export async function prepare(files: Record<string, string>): Promise<LinkInput>
     if (isCode(path)) extractions.push(await extract(source, path));
   }
   const configs = Object.entries(files).filter(
-    ([path]) => path.endsWith(".json") || path.endsWith("pyproject.toml"),
+    ([path]) =>
+      path.endsWith(".json") ||
+      path.endsWith("pyproject.toml") ||
+      path.toLowerCase().endsWith(".csproj") ||
+      path.endsWith("Directory.Build.props"),
   );
   return {
     extractions,

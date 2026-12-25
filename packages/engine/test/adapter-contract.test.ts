@@ -164,7 +164,7 @@ describe.each(["ts-basic", "js-basic", "py-basic", "cs-basic"])(
   },
 );
 
-it.each(["ts-workspace", "ts-api", "py-workspace", "py-api"])(
+it.each(["ts-workspace", "ts-api", "py-workspace", "py-api", "cs-workspace", "cs-api"])(
   "expected.json de %s, enlazado",
   async (project) => {
     const described = await describeProject(readFolder(`projects/${project}`));
