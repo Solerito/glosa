@@ -1,7 +1,8 @@
-// C#: símbolos y comentarios XML (3.3). Las relaciones y los endpoints llegan con la 3.4.
+// C#: símbolos y comentarios XML (3.3), relaciones y endpoints (3.4).
 import type { SymbolAdapter } from "../registry";
 import { extractFile } from "./extract";
 import { prepare } from "./prepare";
+import { resolveImport, unitOf } from "./projects";
 
 export const csharp: SymbolAdapter = {
   id: "csharp",
@@ -11,5 +12,6 @@ export const csharp: SymbolAdapter = {
   grammarFor: () => "csharp",
   prepare,
   extract: extractFile,
-  resolveImport: () => ({ kind: "unresolved" }),
+  resolveImport,
+  unitOf,
 };

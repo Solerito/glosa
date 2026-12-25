@@ -77,6 +77,11 @@ export const OTHER_ROLES: [FileRole, string[]][] = [
 ];
 
 export const TEST_FOLDERS = new Set(["test", "tests", "__tests__", "spec", "e2e"]);
+/**
+ * Los proyectos de pruebas de .NET: `Tienda.Tests/`, `Tienda.ContractTests/`. Con la `T` mayúscula,
+ * o `.test` y `.tests` enteros: `Acme.Contest/` no lo es.
+ */
+export const TEST_FOLDER_SUFFIX = /\.(?:[A-Za-z0-9]*Tests?|tests?)$/;
 /** Estos sí distinguen mayúsculas: `latest.ts` no es una prueba y `FooTest.cs`, sí. */
 export const TEST_NAMES = [
   ...["*.test.*", "*.spec.*", "test_*", "*_test.*", "*Test.*", "*Tests.*", "conftest.py"],

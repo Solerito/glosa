@@ -1,6 +1,6 @@
 # Arquitectura
 
-Describe lo que hay hoy (hasta la tarea 3.3). Lo planeado está en `PLAN.md`. Desplegado en <https://glosa-liard.vercel.app>; ver `docs/despliegue.md`.
+Describe lo que hay hoy (hasta la tarea 3.4). Lo planeado está en `PLAN.md`. Desplegado en <https://glosa-liard.vercel.app>; ver `docs/despliegue.md`.
 
 ## Monorepo
 - Gestor: pnpm 12.30.1. `pnpm-workspace.yaml` declara `packages/*` y `apps/*`; hoy existen `packages/engine` y `apps/web`.
@@ -357,14 +357,15 @@ La CSP del worker no permite `eval`, y `zod` lo prueba para compilar sus esquema
   - `ProjectFiles` es un tipo aparte de `ExtractInput`, con `has`. Solo lo mira Python, para saber qué carpetas son paquetes.
   - `RawReference.builtinName`: el método se llama como uno de los tipos integrados (`map`, `get`…). Sin saber de quién es, el nombre no dice nada (R8 de la 1.4).
   - `ImportResolution` puede ser `modules`, `external`, `unresolved` o `exhausted`. `exhausted` significa que se agotó el tope antes de saberlo. `external` puede llevar `name`, para enseñar lo que no tiene paquete. `modules` sin ninguno es una carpeta sin archivo al que apuntar.
-  - Los campos opcionales que añadió la 3.2 están en «Campos opcionales del contrato», en «Enlazador».
+  - Los campos opcionales que añadieron la 3.2 y la 3.4 están en «Campos opcionales del contrato» y «Nombres por espacio de nombres: `scoped`», en «Enlazador».
+  - `HasUnits.unitOf` dice a qué proyecto pertenece un archivo y qué se abre en todos los de ese proyecto (solo C#).
   - `ProjectIndex.has` dice si un archivo está en el proyecto, e `isAnalyzed`, si además se analiza. Con eso se prefiere la fuente a lo compilado.
 
 ## Adaptadores
-Sacan de un árbol lo que declara y usa un archivo, y dicen a qué apunta cada import. Los requisitos están en `docs/specs/fase-1/1.3-adaptador-typescript-simbolos.md`, `docs/specs/fase-1/1.4-enlazador-y-relaciones.md`, `docs/specs/fase-3/3.1-python-simbolos.md`, `docs/specs/fase-3/3.2-python-relaciones-y-endpoints.md` y `docs/specs/fase-3/3.3-csharp-simbolos.md`.
+Sacan de un árbol lo que declara y usa un archivo, y dicen a qué apunta cada import. Los requisitos están en `docs/specs/fase-1/1.3-adaptador-typescript-simbolos.md`, `docs/specs/fase-1/1.4-enlazador-y-relaciones.md`, `docs/specs/fase-3/3.1-python-simbolos.md`, `docs/specs/fase-3/3.2-python-relaciones-y-endpoints.md`, `docs/specs/fase-3/3.3-csharp-simbolos.md` y `docs/specs/fase-3/3.4-csharp-relaciones-y-endpoints.md`.
 
 ### Registro
-- `registry.ts` define `SymbolAdapter`: `LanguageAdapter` sin `renderDoc` (planeado en la 4.4). Tiene `id`, `label`, `extensions`, `grammarFor`, `extract` y `resolveImport`. Admite además dos campos opcionales (`adapters/types.ts`): `prepare` (`PreparesSource`), que cambia el texto antes de analizarlo sin mover posiciones, y `extendedSecrets` (`ExtendedSecrets`).
+- `registry.ts` define `SymbolAdapter`: `LanguageAdapter` sin `renderDoc` (planeado en la 4.4). Tiene `id`, `label`, `extensions`, `grammarFor`, `extract` y `resolveImport`. Admite además dos campos opcionales (`adapters/types.ts`): `prepare` (`PreparesSource`), que cambia el texto antes de analizarlo sin mover posiciones, y `extendedSecrets` (`ExtendedSecrets`), y `unitOf` (`HasUnits`).
 - `languageAdapters` es la lista: `typescript`, `javascript`, `python` y `csharp`. Sirve como `SourceLanguage[]` en `openInput`. Añadir un lenguaje es añadir una línea.
 - `typescript` cubre `.ts`, `.tsx`, `.mts` y `.cts` (`.tsx` usa la gramática `tsx`). `javascript` cubre `.js`, `.jsx`, `.mjs` y `.cjs`.
 - Los dos comparten el código. Solo `javascript` entiende CommonJS y usa los tipos del JSDoc cuando el código no los escribe.
@@ -489,12 +490,20 @@ Solo cuenta lo que se ve que viene del marco. Lo de un objeto importado del proy
 Son las carpetas seguidas hacia arriba que tienen `__init__.py`, unidas con puntos (`app.api`). Sin ninguna, `null`. `analyzeProject` lo permite al pasar `has` con las rutas del inventario. No se miran más de 100 niveles. Un `__init__.py` se llama como su carpeta.
 
 ### C# (`adapters/csharp`)
-Hoy saca símbolos y comentarios XML. No saca `using`, llamadas, herencia ni endpoints (planeado en la 3.4): `resolveImport` responde siempre `unresolved` y no se le llega a preguntar.
+Saca símbolos, comentarios XML, `using`, herencia, llamadas, los tipos que se nombran y lo que declara rutas. Quién es cada nombre lo decide el enlazador (ver «Nombres por espacio de nombres: `scoped`»).
 
 | Archivo | Qué hace |
 |---|---|
 | `adapter.ts` | El adaptador. |
 | `extract.ts` | `extractFile`: une el resto, decide qué se exporta y calcula `hashText`. |
+| `usage.ts` | Segunda pasada por el árbol, sin recursión: `using`, herencia, llamadas, tipos nombrados y clases que pueden atender rutas. |
+| `locals.ts` | Variables y parámetros de cada ámbito, con su tipo escrito. |
+| `nodes.ts` | Lectura de nombres y tipos del árbol. |
+| `builtins.ts` | Los métodos de los tipos de .NET y de LINQ. |
+| `projects.ts` | Lee los `.csproj` y `Directory.Build.props`. `unitOf` y `resolveImport`. |
+| `attributes.ts` | Atributos de controladores y acciones. |
+| `minimal.ts` | Minimal APIs. |
+| `strings.ts` | Las cadenas que pueden ser una ruta. |
 | `prepare.ts` | Las directivas y marcas de conflicto, y qué líneas se borran antes de analizar. |
 | `scan.ts` | Una pasada con cursor y sin recursión: comentarios, atributos, errores, complejidad, `throw new` y `yield`. |
 | `declarations.ts` | Qué declara el archivo, desde una pila. |
@@ -542,11 +551,68 @@ Si no se juntan, sale lo que lea la gramática, sin aviso. Las marcas de conflic
 - `[Obsolete("…")]` rellena `deprecated`.
 - Cambiar un comentario XML no cambia `hashText`.
 
+#### Cómo se resuelven los nombres
+El adaptador apunta lo escrito. El enlazador (`linking/scoped.ts`) lo busca por este orden y gana lo primero que aparece:
+1. Los tipos anidados de la clase en la que se está y de las que la contienen, propios o heredados.
+2. El namespace del archivo y los que lo contienen, hasta el global, esté donde esté el archivo. En cada nivel: sus tipos, sus namespaces y los alias y `using` escritos dentro de él.
+3. Los alias del archivo y del proyecto.
+4. Lo abierto con `using` en el archivo o en todo el proyecto.
+
+- `using static A.B.C;` abre los miembros estáticos de `C`. `global::` busca desde el global.
+- Un `global using` vale para todos los archivos de su proyecto: los que cuelgan de la carpeta del `.csproj` más cercano. También valen los `<Using>` de ese `.csproj` y del `Directory.Build.props` más cercano.
+- Si un namespace está en dos proyectos, se prefieren los tipos del propio. Si quedan varios, la relación no es segura.
+- Las partes de un `partial` son un solo tipo: desde una se ven los miembros de las demás.
+
+#### De quién depende cada archivo
+- Hay `imports` hacia un archivo solo si se nombra uno de sus tipos (también en atributos, `typeof`, genéricos o `nameof`). Un `using` de un namespace del proyecto no une nada por sí solo.
+- Un `using` de fuera da un import externo, nunca `unresolved-import`. `System` no tiene paquete. El resto toma el `PackageReference` cuyo nombre es el comienzo más largo del namespace; si no hay, `null`.
+- Los `.csproj` y `Directory.Build.props` se leen como texto, a mano y con topes. Un valor con entidades o propiedades de MSBuild no se calcula: se descarta.
+
+#### Llamadas y herencia
+- Una base del proyecto es `implements` si es una interfaz y el tipo no lo es; si no, `extends`. Una de fuera es `inferred`, y se toma por interfaz si su nombre es `I` y mayúscula.
+- `new A()` y `new()` con el tipo escrito delante son `instantiates`. `base(…)` y `this(…)` llaman al constructor.
+- `F()` se busca en la clase, lo heredado, las clases que la contienen, las funciones de primer nivel y los `using static`.
+- `x.F()` se busca en el tipo escrito de `x`: campo, propiedad, parámetro, variable, `var x = new T()`, `foreach` con tipo o parámetro del constructor principal. Con una interfaz, va a su método.
+- El tipo que devuelve un método no se sigue: `Get().Run()` no es seguro.
+- Sin saber de quién es, se busca por el nombre, salvo los métodos de `builtins.ts`, y solo entre métodos de C#.
+- Un método de extensión del proyecto se encuentra por su nombre si su namespace está abierto.
+
+**Cuándo una llamada es segura (`exact`):** hay un solo destino y no hay ninguna duda. Con de 2 a 10 es `ambiguous`; con más de 10 se enlaza uno como `inferred`. Un método de extensión nunca es `exact`, y con más de 10 no da relación. Restan seguridad, entre otros:
+- dos tipos con el mismo nombre, también al pasar por sus miembros;
+- lo hallado en una base cuando en medio hay otra de fuera;
+- otra firma en una base que admite los mismos argumentos, sin `override`;
+- una variable `var` a la que se asigna otra cosa;
+- buscar solo por el nombre del método.
+
+#### Endpoints
+Los dos salen con `framework: "aspnet"`. Las rutas se normalizan: `{id:int}`, `{id?}` e `{id=1}` son `:id`; `{**ruta}`, `/*ruta`.
+
+**Controladores**
+- Clase `public`, no abstracta, no genérica y no anidada, con `[ApiController]` o que hereda de `ControllerBase` o `Controller`, también a través de otra del proyecto. `[NonController]` la quita.
+- Atributos y bases solo cuentan si se abre `Microsoft.AspNetCore.Mvc` o van escritos enteros, y si el proyecto no tiene algo propio que se llame igual.
+- Ruta: `[Route]` de la clase más la del método. Una del método que empieza por `/` o `~/` sustituye. `[controller]`, `[action]` y `[area]` se cambian por su nombre.
+- `[HttpGet]` y compañía y `[AcceptVerbs]` dan el método; con ruta y sin verbo, `ANY`.
+- No son acciones las de `[NonAction]`, los métodos estáticos o genéricos ni `ToString`, `GetHashCode`, `Equals` y los filtros de `Controller`.
+- Un método sin atributos solo sale si la ruta de la clase lleva `[action]`.
+- Sin `[Route]` en ningún sitio, la ruta es convencional: no se publica y sale `limit-reached`, `params.limit: "endpoints"`.
+- Las acciones y rutas se heredan entre archivos. Un `override` suma los verbos y rutas de su base. Si no se sabe a qué método sustituye, la ruta es `inferred`.
+- Como mucho, 64 rutas distintas por clase, con aviso.
+
+**Minimal APIs**
+- `MapGet`, `MapPost`, `MapPut`, `MapDelete`, `MapPatch`, `MapMethods` y `MapGroup` en varios niveles. `app.Map(...)` no cuenta.
+- Valen sobre la aplicación y sobre un parámetro `IEndpointRouteBuilder` o `RouteGroupBuilder` de un método, llamado desde cualquier archivo.
+- Un método que se pasa por su nombre es quien atiende, solo si es seguro.
+- Un prefijo que llega a un método hallado solo por su nombre deja la ruta `inferred`.
+- En `app.MapGroup("/c").MapUsers().MapOrders()`, las de la segunda salen `inferred` y sin `/c`.
+- Una lambda con un parámetro `RouteGroupBuilder` no publica sus rutas.
+
+Una constante del proyecto en una ruta se sustituye por su valor. Si no se conoce, la ruta es `inferred`.
+
 #### Archivos generados
 No se analizan `*.g.cs`, `*.designer.cs` ni `*.generated.cs` (`GENERATED_NAMES`, sin distinguir mayúsculas), ni lo de `obj/` (`OUTPUT_FOLDERS`). Las listas están en `input/rules.ts`.
 
 #### Límites
-Con 1 MB, un atributo con medio millón de argumentos o `$"{` repetido tumban la gramática. Ese archivo falla y el resto se analiza (comprobado en el motor, no en el worker de la web).
+Con 1 MB, un atributo con medio millón de argumentos o `$"{` repetido tumban la gramática. Hay archivos hechos a propósito que la tumban ya con 128 KB. Ese archivo falla y el resto se analiza (comprobado en el motor, no en el worker de la web). Los 2 s por archivo cubren la gramática, no la extracción. Más límites, al final de la especificación de la 3.4.
 
 ### Archivos de `adapters/typescript`
 | Archivo | Qué hace |
@@ -652,12 +718,14 @@ Está en `packages/engine/src/linking`. Une lo que cada archivo ha dado por sepa
 | `names.ts` | A qué lleva un nombre: exportaciones, imports, `namespace`, miembros y herencia. |
 | `references.ts` | A qué apunta cada llamada o herencia. |
 | `routes.ts` | Pone los prefijos a los endpoints y busca quién los atiende. |
+| `scoped.ts` | A qué lleva un nombre en los lenguajes con `scoped`. |
+| `scoped-routes.ts` | Sus rutas: controladores heredados, constantes y enrutadores entregados de un método a otro. |
 | `steps.ts` | El tope de trabajo. |
 
 ### Orden de `link.ts`
 1. Los imports de todos los módulos. Van primero por si luego se agota un tope.
-2. La herencia de todos, porque las llamadas la necesitan.
-3. Las reexportaciones: cada exportación con `from` recibe su `symbolId`.
+2. La herencia de todos, porque las llamadas la necesitan. Con `scoped`, una clase que necesita la herencia de otra va después, sea cual sea su archivo.
+3. Las reexportaciones (cada exportación con `from` recibe su `symbolId`) y los `imports` por tipos nombrados.
 4. Las referencias: llamadas, `new` y las relaciones de herencia.
 5. Los endpoints: prefijos y `handlerId` (`routes.ts`).
 6. Los avisos.
@@ -680,6 +748,25 @@ Están en `adapters/types.ts`. Los añadió la 3.2 para Python, sin nombrar ning
 | `endpoint.methodsFromHandler` | El método lo dice quien atiende: sale un endpoint por verbo. |
 | `endpoint.handler.isClass` | Quien atiende puede ser una clase. |
 | `RawMount.replaces` | El prefijo sustituye al propio del hijo en vez de sumarse. |
+
+### Nombres por espacio de nombres: `scoped`
+`FileExtraction.scoped` (`ScopedModule`) es para los lenguajes en los que un nombre se ve por su espacio de nombres y no por el archivo que lo trae. Hoy lo usa C#. El enlazador no lo nombra.
+
+| Campo | Para qué |
+|---|---|
+| `root` | El prefijo de un nombre escrito desde el global. |
+| `declared` | Los espacios de nombres que declara, tengan o no tipos. |
+| `spaces` | El de cada símbolo de primer nivel. |
+| `opens` | Lo que abre: nombre, alias, `isStatic`, `isGlobal` y dentro de qué espacio está escrito. |
+| `types` | Los tipos que se nombran: de ellos salen los `imports`. |
+| `members` | El tipo escrito de cada campo y propiedad. |
+| `captured` | Parámetros del constructor principal de un `partial`. |
+| `extensions` | Los métodos de extensión. |
+| `routes` | Constantes, controladores, acciones, rutas y montajes (`ScopedRoutes`). |
+
+Los datos del marco web los aporta el adaptador en `routes.framework`: su nombre, el espacio de nombres sin el que sus atributos no cuentan, el sufijo de las clases de atributo y los marcadores de una plantilla.
+
+`RawReference` gana además `arity`, `args`, `through` y `receiverArity`: genéricos, argumentos y miembros por los que se pasa.
 
 ### Resultado
 `linkProject` recibe las extracciones, los adaptadores, todas las rutas del inventario y el texto de manifiestos y configuración. No modifica lo que recibe. Devuelve `modules`, `relations`, `endpoints` (ya con los prefijos) y `diagnostics`: los del enlazado y, una vez, el aviso de que faltan rutas, aunque sea por el tope de un archivo.
@@ -708,7 +795,7 @@ Una llamada buscada por el nombre del método solo se une a métodos de su mismo
 El aviso `link-steps` sale también si `resolveImport` responde `exhausted`.
 
 ## Endpoints
-Rutas HTTP de Express, Fastify, NestJS, Next, FastAPI, Flask y Django. Los requisitos y los límites conocidos están en `docs/specs/fase-1/1.5-endpoints-cobertura-y-secretos.md` y `docs/specs/fase-3/3.2-python-relaciones-y-endpoints.md`. Los de Python se leen en `adapters/python/endpoints.ts` (ver «Python»).
+Rutas HTTP de Express, Fastify, NestJS, Next, FastAPI, Flask, Django y ASP.NET. Las de ASP.NET se explican en «C#». Los requisitos y los límites conocidos están en `docs/specs/fase-1/1.5-endpoints-cobertura-y-secretos.md` y `docs/specs/fase-3/3.2-python-relaciones-y-endpoints.md`. Los de Python se leen en `adapters/python/endpoints.ts` (ver «Python»).
 
 Primero, cada archivo. En TypeScript y JavaScript, en `adapters/typescript/endpoints`:
 
@@ -859,6 +946,14 @@ Las lecturas hacen cola y van de una en una. Así cada tope se aplica antes de e
 
 Los lenguajes llegan como dato (`SourceLanguage`): `input/` no conoce ninguno.
 
+### Archivos de prueba
+La regla vale para todos los lenguajes (`classify.ts`, listas en `rules.ts`). Es de prueba lo que cumple una de estas:
+- Está en una carpeta `test`, `tests`, `__tests__`, `spec` o `e2e`, sin distinguir mayúsculas.
+- Está en una carpeta acabada en `.test`, `.tests` o `.<algo>Test(s)` con la `T` mayúscula, como `Tienda.ContractTests/`. `Acme.Contest/` no cuenta.
+- Su nombre es de prueba (`*.test.*`, `*.spec.*`, `test_*`, `*_test.*`, `*Test.*`, `*Tests.*` o `conftest.py`) y no es un esquema.
+
+Las rutas de un archivo de prueba no se publican.
+
 ### Topes
 En `limits.ts` (1 MB son 1.048.576 bytes):
 
@@ -950,7 +1045,7 @@ Lee todo antes de escribir, para no dejar una copia a medias. Falla con un mensa
 
 `ts-workspace` es un proyecto con varios paquetes para probar el enlazador. `ts-api` prueba los endpoints: los cuatro marcos, montajes entre archivos y falsos amigos (`axios`, `Map`, `supertest`). Sus `expected.json` tienen otro formato, resumido en líneas (`files`, `exports`, `relations` y `diagnostics`, entre otros). El mismo script los reescribe.
 
-`cs-basic` lleva también su `expected.json`, pero ese script no lo reescribe.
+`cs-basic` lleva también su `expected.json`, y el mismo script lo reescribe. `cs-workspace` (dos `.csproj`, `global using`, un `partial` y una interfaz inyectada) y `cs-api` (controladores y Minimal APIs) prueban las relaciones y las rutas de C#, con el formato resumido.
 
 `facts` mezcla Node, Python y .NET para probar los hechos. Su `expected.json` lleva `facts`, con cada origen como `archivo:línea`, y `diagnostics`. El mismo script lo reescribe.
 

@@ -2,7 +2,7 @@
 import type { Page } from "@playwright/test";
 import { goToSection, heading } from "./app.ts";
 import { box, canvas, grid, muteLayout, openDiagram, openProject, SHOP, seen } from "./diagrams.ts";
-import { expect, test } from "./fixtures.ts";
+import { expect, settled, test } from "./fixtures.ts";
 
 const SLACK = process.env.CI ? 3 : 1;
 const percent = (page: Page) => page.locator("[data-percent]");
@@ -55,7 +55,7 @@ test("R16 R1: after cancelling offline, the new worker still places the diagram"
   await muteLayout(page);
   await openProject(page, SHOP);
   await expect(page.getByText("Guardado en este navegador.")).toBeVisible();
-  await page.waitForLoadState("networkidle");
+  await settled(page);
   await context.setOffline(true);
   await goToSection(page, "Diagramas");
   await page.getByRole("button", { name: "Cancelar" }).click();

@@ -1,0 +1,140 @@
+{
+  "files": {
+    "App/Program.cs": {
+      "imports": ["static Store.App.Services"],
+      "references": [
+        "- instantiates ItemRepository",
+        "- instantiates Shop",
+        "- instantiates Catalog",
+        "- calls (Shop).Run",
+        "- calls Console.WriteLine",
+        "- calls Label",
+        "- calls Describe"
+      ],
+      "functions": ["Describe 1"]
+    },
+    "App/Shop.cs": {
+      "imports": ["static Newtonsoft.Json.Linq", "static System.Decimal"],
+      "references": [
+        "Shop extends ShopBase",
+        "Shop implements IDisposable",
+        "Shop.Shop calls super..ctor",
+        "Shop.Run calls _catalog.Show",
+        "Shop.Run calls ?.Copy",
+        "Shop.Run calls _catalog.Add",
+        "Shop.Run calls Log",
+        "Shop.Run calls Label",
+        "Shop.Run calls super.Log",
+        "Shop.Run calls Kind.Sale.ToString"
+      ],
+      "functions": ["Shop.Shop 1", "Shop.Run 1", "Shop.Dispose 1"]
+    },
+    "App/ShopBase.cs": {
+      "imports": [],
+      "references": ["ShopBase.Log calls Console.WriteLine"],
+      "functions": ["ShopBase.ShopBase 1", "ShopBase.Log 1"]
+    },
+    "App/Usings.cs": {
+      "imports": ["static System", "static Store.Core.Text"],
+      "references": [],
+      "functions": []
+    },
+    "Core/Catalog.Validation.cs": {
+      "imports": ["static System"],
+      "references": [
+        "Catalog.Validate calls (?).IsBlank",
+        "Catalog.Validate instantiates ArgumentException",
+        "Catalog.Add calls _repository.Save"
+      ],
+      "functions": ["Catalog.Validate 2 throws ArgumentException", "Catalog.Add 1"]
+    },
+    "Core/Catalog.cs": {
+      "imports": [],
+      "references": ["Catalog.Show calls Validate", "Catalog.Show calls _repository.Find"],
+      "functions": ["Catalog.Catalog 1", "Catalog.Show 1"]
+    },
+    "Core/IItemRepository.cs": {
+      "imports": ["static System.Collections.Generic"],
+      "references": [],
+      "functions": ["IItemRepository.Find 1", "IItemRepository.Save 1"]
+    },
+    "Core/Item.cs": {
+      "imports": [],
+      "references": ["Item.Copy instantiates Item"],
+      "functions": ["Item.Copy 1"]
+    },
+    "Core/ItemRepository.cs": {
+      "imports": ["static System.Collections.Generic", "static Newtonsoft.Json"],
+      "references": [
+        "ItemRepository implements IItemRepository",
+        "ItemRepository._items instantiates List",
+        "ItemRepository.Find calls _items.Find",
+        "ItemRepository.Save calls _items.Add",
+        "ItemRepository.Save calls (Item).Copy"
+      ],
+      "functions": ["ItemRepository.Find 1", "ItemRepository.Save 1"]
+    },
+    "Core/Text.cs": {
+      "imports": [],
+      "references": ["Text.Label calls (?).Trim"],
+      "functions": ["Text.IsBlank 1", "Text.Label 1"]
+    }
+  },
+  "exports": {
+    "App/Program.cs": [],
+    "App/Shop.cs": ["Shop = App/Shop.cs#Shop"],
+    "App/ShopBase.cs": ["ShopBase = App/ShopBase.cs#ShopBase", "Kind = App/ShopBase.cs#Kind"],
+    "App/Usings.cs": [],
+    "Core/Catalog.Validation.cs": ["Catalog = Core/Catalog.Validation.cs#Catalog"],
+    "Core/Catalog.cs": ["Catalog = Core/Catalog.cs#Catalog"],
+    "Core/IItemRepository.cs": ["IItemRepository = Core/IItemRepository.cs#IItemRepository"],
+    "Core/Item.cs": ["Item = Core/Item.cs#Item"],
+    "Core/ItemRepository.cs": ["ItemRepository = Core/ItemRepository.cs#ItemRepository"],
+    "Core/Text.cs": ["Text = Core/Text.cs#Text"]
+  },
+  "relations": [
+    "App/Shop.cs imports <Newtonsoft.Json Newtonsoft.Json> (1:0)",
+    "App/Shop.cs imports <System.Decimal null> (2:0)",
+    "App/Usings.cs imports <System null> (1:0)",
+    "Core/Catalog.Validation.cs imports <System null> (1:0)",
+    "Core/IItemRepository.cs imports <System.Collections.Generic null> (1:0)",
+    "Core/ItemRepository.cs imports <System.Collections.Generic null> (1:0)",
+    "Core/ItemRepository.cs imports <Newtonsoft.Json null> (2:0)",
+    "App/Program.cs imports Core/ItemRepository.cs (3:21)",
+    "App/Program.cs imports App/Shop.cs (4:15)",
+    "App/Program.cs imports Core/Catalog.Validation.cs (4:24)",
+    "App/Program.cs imports Core/Catalog.cs (4:24)",
+    "App/Shop.cs imports App/ShopBase.cs (6:20)",
+    "App/Shop.cs imports Core/Catalog.Validation.cs (8:21)",
+    "App/Shop.cs imports Core/Catalog.cs (8:21)",
+    "App/Usings.cs imports Core/Text.cs (2:0)",
+    "Core/Catalog.Validation.cs imports Core/Item.cs (12:20)",
+    "Core/Catalog.cs imports Core/IItemRepository.cs (5:21)",
+    "Core/Catalog.cs imports Core/Item.cs (9:11)",
+    "Core/IItemRepository.cs imports Core/Item.cs (7:4)",
+    "Core/ItemRepository.cs imports Core/IItemRepository.cs (6:30)",
+    "Core/ItemRepository.cs imports Core/Item.cs (8:26)",
+    "App/Program.cs instantiates Core/ItemRepository.cs#ItemRepository (3:17)",
+    "App/Program.cs instantiates App/Shop.cs#Shop (4:11)",
+    "App/Program.cs instantiates Core/Catalog.Validation.cs#Catalog (4:20)",
+    "App/Program.cs calls App/Shop.cs#Shop.Run (5:0)",
+    "App/Program.cs calls Core/Text.cs#Text.Label (6:18)",
+    "App/Program.cs calls App/Program.cs#Describe (6:24)",
+    "App/Shop.cs#Shop extends App/ShopBase.cs#ShopBase (6:20)",
+    "App/Shop.cs#Shop implements <IDisposable null> inferred (6:30)",
+    "App/Shop.cs#Shop.Shop calls App/ShopBase.cs#ShopBase.ShopBase (10:33)",
+    "App/Shop.cs#Shop.Run calls Core/Catalog.cs#Catalog.Show (14:19)",
+    "App/Shop.cs#Shop.Run calls Core/Item.cs#Item.Copy inferred (15:19)",
+    "App/Shop.cs#Shop.Run calls Core/Catalog.Validation.cs#Catalog.Add (16:8)",
+    "App/Shop.cs#Shop.Run calls App/ShopBase.cs#ShopBase.Log (17:8)",
+    "App/Shop.cs#Shop.Run calls Core/Text.cs#Text.Label (17:12)",
+    "Core/Catalog.Validation.cs#Catalog.Validate calls Core/Text.cs#Text.IsBlank inferred (9:12)",
+    "Core/Catalog.Validation.cs#Catalog.Add calls Core/IItemRepository.cs#IItemRepository.Save (12:34)",
+    "Core/Catalog.cs#Catalog.Show calls Core/Catalog.Validation.cs#Catalog.Validate (11:8)",
+    "Core/Catalog.cs#Catalog.Show calls Core/IItemRepository.cs#IItemRepository.Find (12:15)",
+    "Core/Item.cs#Item.Copy instantiates Core/Item.cs#Item (8:26)",
+    "Core/ItemRepository.cs#ItemRepository implements Core/IItemRepository.cs#IItemRepository (6:30)",
+    "Core/ItemRepository.cs#ItemRepository.Save calls Core/Item.cs#Item.Copy (12:46)"
+  ],
+  "diagnostics": []
+}

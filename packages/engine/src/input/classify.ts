@@ -12,6 +12,7 @@ import {
   OTHER_ROLES,
   OUTPUT_FOLDERS,
   SECRET_NAMES,
+  TEST_FOLDER_SUFFIX,
   TEST_FOLDERS,
   TEST_NAMES,
 } from "./rules";
@@ -75,7 +76,9 @@ export function classifyFile(
     language: role === "source" ? language : null,
     // Un esquema no es una prueba por cómo se llame: sus tablas son del proyecto (R14 de la 2.6).
     isTest:
-      folders.some((folder) => TEST_FOLDERS.has(folder.toLowerCase())) ||
+      folders.some(
+        (folder) => TEST_FOLDERS.has(folder.toLowerCase()) || TEST_FOLDER_SUFFIX.test(folder),
+      ) ||
       (role !== "schema" && TEST_NAMES.some((pattern) => matchesName(name, pattern))),
     decision:
       first === undefined

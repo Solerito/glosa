@@ -6,9 +6,9 @@ import { existsSync, writeFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 
 /** De estos se guarda todo lo que da cada archivo. */
-const EXTRACTED = ["ts-basic", "js-basic", "py-basic"];
+const EXTRACTED = ["ts-basic", "js-basic", "py-basic", "cs-basic"];
 /** De estos, lo enlazado, en líneas. */
-const LINKED = ["ts-workspace", "ts-api", "py-workspace", "py-api"];
+const LINKED = ["ts-workspace", "ts-api", "py-workspace", "py-api", "cs-workspace", "cs-api"];
 /** De estos, los hechos del proyecto, con cada origen como `archivo:línea`. */
 const FACTS = ["facts"];
 const WIDTH = 100;

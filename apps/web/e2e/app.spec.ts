@@ -11,7 +11,7 @@ import {
   openHome,
   openSample,
 } from "./app.ts";
-import { expect, test } from "./fixtures.ts";
+import { expect, settled, test } from "./fixtures.ts";
 
 const zip = (path: string) => fileURLToPath(new URL(`../../../fixtures/${path}`, import.meta.url));
 const REVIEW = "Revisa qué se va a leer";
@@ -396,7 +396,7 @@ test("warns that the result is partial", async ({ page }) => {
 
 test("keeps the engine out of the home page", async ({ page, request }) => {
   const scripts = async () => {
-    await page.waitForLoadState("networkidle");
+    await settled(page);
     const urls = await page.evaluate(() =>
       performance
         .getEntriesByType("resource")

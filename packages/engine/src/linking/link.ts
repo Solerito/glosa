@@ -1,7 +1,7 @@
 // Une lo que cada archivo ha dado por separado (R17 a R29 de la 1.4). No conoce ningún lenguaje: a
 // qué archivo apunta un import se lo pregunta al adaptador.
 
-import type { FileExtraction, LanguageAdapter, RawReference } from "../adapters/types";
+import type { FileExtraction, HasUnits, LanguageAdapter, RawReference } from "../adapters/types";
 import type {
   Confidence,
   Diagnostic,
@@ -16,6 +16,7 @@ import type {
 import { Names } from "./names";
 import { type Outcome, References } from "./references";
 import { Routes } from "./routes";
+import { type Heritage, Scoped } from "./scoped";
 import { Steps } from "./steps";
 import { type ModuleTable, Tables } from "./tables";
 
@@ -32,7 +33,7 @@ const FREE_TARGETS = 10;
 
 export interface LinkInput {
   extractions: readonly FileExtraction[];
-  adapters: readonly Pick<LanguageAdapter, "id" | "resolveImport">[];
+  adapters: readonly (Pick<LanguageAdapter, "id" | "resolveImport"> & HasUnits)[];
   /** Todas las rutas del inventario, también las que no se analizan. */
   files: readonly FilePath[];
   /** El texto de manifiestos y configuración, por ruta. */
@@ -107,7 +108,10 @@ class Linker {
   private readonly tables: Tables;
   private readonly names: Names;
   private readonly references: References;
+  private readonly scoped: Scoped;
   private readonly relations = new Relations(this.steps);
+  /** El tipo de herencia que resulta ser, cuando no es el que se escribió. */
+  private readonly kinds = new Map<RawReference, "extends" | "implements">();
   private readonly unresolved: Diagnostic[] = [];
   /** Hay más sin encontrar de los que caben. */
   private hasMoreUnresolved = false;
@@ -117,6 +121,7 @@ class Linker {
     this.tables = new Tables(extractions, adapters, files, configs, this.steps);
     this.names = new Names(this.tables, this.steps);
     this.references = new References(this.tables, this.names, this.steps);
+    this.scoped = new Scoped(this.tables, this.names, this.references, this.steps);
   }
 
   run(): LinkResult {
@@ -127,12 +132,23 @@ class Linker {
       this.linkImports(table);
     }
     // La herencia de todos va antes que las llamadas de cualquiera.
+    const scopedHeritage: Heritage[] = [];
     for (const table of tables.modules) {
       for (const reference of table.extraction.references) {
         if (reference.kind !== "extends" && reference.kind !== "implements") continue;
         if (!steps.spend()) break;
-        this.inherited.set(reference, references.inheritance(table, reference));
+        if (table.extraction.scoped) scopedHeritage.push({ table, reference });
+        else this.inherited.set(reference, references.inheritance(table, reference));
       }
+    }
+    this.scoped.inheritAll(scopedHeritage, ({ reference }, found) => {
+      this.inherited.set(reference, found?.outcome ?? null);
+      if (found) this.kinds.set(reference, found.kind);
+    });
+    this.scoped.isReady = true;
+    for (const table of tables.modules) {
+      relations.startModule();
+      this.linkTypes(table);
     }
     const modules = tables.modules.map((table) => ({
       ...table.extraction.module,
@@ -143,7 +159,7 @@ class Linker {
       this.linkReferences(table);
     }
     // Los últimos: buscar en qué símbolo está cada uno puede gastar lo que quede.
-    const routes = new Routes(tables, this.names, references, steps);
+    const routes = new Routes(tables, this.names, references, steps, this.scoped);
     const endpoints = routes.link();
 
     const diagnostics = this.unresolved;
@@ -175,6 +191,7 @@ class Linker {
 
   private linkImport(table: ModuleTable, specifier: string, span: Span): void {
     const { path, id: from } = table;
+    if (table.extraction.scoped && this.scoped.isRelative(table, specifier)) return;
     const resolution = this.tables.resolve(table, specifier);
     let targets: RelationTarget[] = [];
     if (resolution?.kind === "unresolved") {
@@ -199,15 +216,34 @@ class Linker {
     this.relations.add({ kind: "imports", from, targets, confidence }, path, span);
   }
 
+  /** Las relaciones que salen de nombrar un tipo, sin import que lo diga. */
+  private linkTypes(table: ModuleTable): void {
+    const uses = table.extraction.scoped?.types;
+    if (!uses) return;
+    for (const { modules, doubtful, at } of this.scoped.imports(table)) {
+      if (this.relations.full) return;
+      const targets = modules.map((id) => ({ kind: "module" as const, id }));
+      let confidence: Confidence = doubtful ? "inferred" : "exact";
+      if (targets.length > 1) confidence = "ambiguous";
+      const span = (uses[at] as (typeof uses)[number]).span;
+      const relation = { kind: "imports" as const, from: table.id, targets, confidence };
+      this.relations.add(relation, table.path, span);
+    }
+  }
+
   private linkReferences(table: ModuleTable): void {
     for (const reference of table.extraction.references) {
       if (this.relations.full || !this.steps.spend()) return;
       const { from, span } = reference;
       let { kind } = reference;
       const isInheritance = kind === "extends" || kind === "implements";
-      const found = isInheritance
-        ? this.inherited.get(reference)
-        : this.references.call(table, reference);
+      kind = this.kinds.get(reference) ?? kind;
+      let found = isInheritance ? this.inherited.get(reference) : null;
+      if (!isInheritance) {
+        found = table.extraction.scoped
+          ? this.scoped.call(table, reference)
+          : this.references.call(table, reference);
+      }
       // Agotado a medias, podría faltar un destino y parecer segura.
       if (found && !this.steps.exhausted) {
         const mayConstruct = reference.kind === "calls" && table.extraction.open?.mayConstruct;

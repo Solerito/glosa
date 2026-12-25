@@ -2,7 +2,7 @@
 
 El detalle de cada tarea (archivos, dependencias, criterios y verificación) está en la sección 10 de `PLAN.md`.
 
-**Siguiente: 3.4.** Primero su especificación, aprobada por Unai.
+**Siguiente: 3.5.**
 
 Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `implementador-web`.
 
@@ -46,7 +46,7 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
 - **3.1** Python: símbolos (M). Depende de: 1.6. Estado: `hecha`
 - **3.2** Python: relaciones y endpoints (M). Depende de: 3.1. Estado: `hecha`
 - **3.3** C#: símbolos (M). Depende de: 1.6. Estado: `hecha`
-- **3.4** C#: relaciones y endpoints (M). Depende de: 3.3. Estado: `pendiente`
+- **3.4** C#: relaciones y endpoints (M). Depende de: 3.3. Estado: `hecha`
 - **3.5** Lenguajes en la web (W, con una entrega previa de M). Depende de: 3.2 y 3.4. Estado: `pendiente`
 
 ## Fase 4: explicaciones y comentarios
@@ -79,6 +79,8 @@ Solo lo puede hacer él.
 - Revisar lo mismo en `docs/specs/fase-3/3.1-python-simbolos.md`.
 - Revisar lo mismo en `docs/specs/fase-3/3.2-python-relaciones-y-endpoints.md`. Ojo: el enlazador cambia, en contra de `PLAN.md` 10.
 - Revisar lo mismo en `docs/specs/fase-3/3.3-csharp-simbolos.md`.
+- Revisar lo mismo en `docs/specs/fase-3/3.4-csharp-relaciones-y-endpoints.md`. Ojo: el enlazador vuelve a cambiar, en contra de `PLAN.md` 10.
+- Desplegar juntas la 3.1 con la 3.2, y la 3.3 con la 3.4: por separado, la web dice «No importa nada» en esos lenguajes.
 - Descargar un SVG y un PNG a mano, también en un iPhone.
 - Pegar en GitHub los cinco diagramas del ejemplo en Mermaid, para ver que los pinta.
 - Probar los diagramas en un móvil de verdad y con VoiceOver.
@@ -269,7 +271,7 @@ Solo lo puede hacer él.
   - Resuelto en la 1.6: `analyzeProject` pasa a `linkProject` todas las rutas del inventario, también las saltadas, y el texto de manifiestos y configuración.
   - Resuelto en la 1.8: `limit-reached` con `params.limit` `references`, `relations`, `unresolved-imports`, `link-steps` y `call-targets` necesita texto. También `unresolved-import`.
   - Resuelto en la 1.10: las llamadas `inferred` y `ambiguous` son las «posibles».
-  - Resuelto en la 3.2 para Python (`import *` y `static` desde `self`), cambiando el enlazador; por revisar por Unai. Falta lo de C# (3.4). 3.2 y 3.4: el enlazador no cubre lo propio de Python y C#, así que el criterio de `PLAN.md` «no toca nada fuera de su adaptador» no se podrá cumplir tal cual. Decidirlo con Unai al especificar la 3.2. Falta:
+  - Resuelto en la 3.2 para Python (`import *` y `static` desde `self`) y en la 3.4 para C# (namespaces, `using` y `static`), cambiando el enlazador; por revisar por Unai. 3.2 y 3.4: el enlazador no cubre lo propio de Python y C#, así que el criterio de `PLAN.md` «no toca nada fuera de su adaptador» no se podrá cumplir tal cual. Decidirlo con Unai al especificar la 3.2. Falta:
     - Un namespace repartido en varios archivos (hoy sale `ambiguous` y son todos).
     - `from x import *` y `using` como origen de nombres sueltos.
     - `static` accesible desde `self` o sin receptor.
@@ -327,7 +329,7 @@ Solo lo puede hacer él.
   - Resuelto en la 1.6: el aviso `limit-reached` `endpoints` sale del archivo y del enlazador; no duplicarlo.
   - Resuelto en la 1.8: `limit-reached` con `params.limit` `endpoints` necesita texto.
   - Resuelto en la 3.2 (`RawMount.replaces`): el prefijo de `register_blueprint` de Flask sustituye al del `Blueprint`, y `RawMount` no sabe decirlo.
-  - 3.4: los montajes de C# no llevan prefijo hasta que el enlazador busque nombres sin import.
+  - Resuelto en la 3.4: los montajes de C# llevan prefijo, porque el enlazador busca nombres sin import.
   - 4.1: decidir si se tapan `docker run -e`, las cabeceras de `curl`, `?api_key=` y `Authorization: Basic`.
 
 ### 1.6 Referencia y Markdown (2026-12-24)
@@ -738,5 +740,29 @@ Solo lo puede hacer él.
 - A mano, en Brave, con `ardalis/GuardClauses`, público: clases, firmas y comentarios XML con sus referencias bien leídos. Hasta la 3.4 dice «No importa nada». Sin errores en la consola.
 - Sin comprobar: `#if` en un proyecto real, y que el worker de la web siga con el resto tras un archivo de C# que tumba la gramática (comprobado solo en el motor).
 - Pendiente:
-  - 3.4: `using`, llamadas, herencia y endpoints, y juntar las partes de un `partial`. Hasta entonces no conviene desplegar la 3.3.
+  - Resuelto en la 3.4: `using`, llamadas, herencia y endpoints, y juntar las partes de un `partial`.
   - 3.5: el README de un proyecto solo de C# dice que ha buscado scripts en `package.json`.
+
+### 3.4 C#: relaciones y endpoints (2026-12-25)
+- Rama: `tarea/3.4-csharp-relaciones`.
+- Especificación: `docs/specs/fase-3/3.4-csharp-relaciones-y-endpoints.md`, pendiente de que Unai la revise. Autorizó programar sin aprobarla. Sus cambios, al final, también.
+- Hecho: en el adaptador de C#, `using`, `global using` y alias, paquetes del `.csproj`, llamadas, herencia y endpoints de controladores y Minimal APIs; `scoped` en el contrato, con `linking/scoped.ts` y `scoped-routes.ts`; las carpetas como `Api.Tests/` pasan a ser de prueba en todos los lenguajes; `fixtures/projects/cs-workspace` y `cs-api`. Detalle en `docs/arquitectura.md`.
+- Comprobado: `pnpm check`, `typecheck`, `test` (4873 pruebas en el motor y 684 en la web), `build` y `e2e` (930 pasan y 240 se saltan) en Windows, con Playwright a 2 workers. Portada: 163,9 kB de JavaScript (tope, 200). La CI, en el pull request.
+- A mano, solo leyendo, con dos proyectos reales en C#:
+  - El primero: 495 ms, 514 llamadas y herencias seguras, 45 probables y 77 ambiguas, y 67 rutas que coinciden con su código.
+  - El segundo: 138 ms, 312 seguras, 6 probables y 0 ambiguas, sin rutas.
+  - 40 de las seguras, miradas a mano: ninguna mal.
+- Hallazgos corregidos, en dos rondas:
+  - Primera, graves (`guardian`): se publicaban rutas de archivos de prueba, se perdía `Clase.F()`, una clase propia `Route` daba rutas falsas y había un coste cuadrático.
+  - Primera (`probador`, 19 pruebas en rojo): rutas que no existen por `[NonController]`, `[NonAction]`, `ToString` y constantes tapadas.
+  - Segunda (10 pruebas en rojo): coste exponencial con tuplas anidadas; rutas anuladas con `[NonAction]` que salían al sustituir un método de una base genérica; un alias de `using` mal resuelto; y `nameof` de una propiedad que unía archivos.
+- Las correcciones de la segunda ronda no tuvieron una tercera revisión.
+- Límites conocidos, además de los de «Cambios tras aprobarla» de la especificación:
+  - `inheritAll` con 3.000 bases por 3.000 niveles tarda 4,2 s.
+  - Usar un método de extensión no une los archivos en el diagrama de dependencias: solo cuentan los tipos nombrados (R3).
+  - Un tipo con 16.300 niveles de `[]` hace fallar ese archivo.
+- A mano, en Brave, con `davidfowl/TodoApi`, público y con Minimal APIs: sus once rutas con `MapGet`, `MapPost`, `MapPut` y `MapDelete`, contrastadas con el código, y el diagrama de dependencias. Sin errores en la consola.
+- La CI falló en WebKit por las pruebas, no por la web: `networkidle` responde al momento si la red ya estuvo quieta, y se cortaba la red con descargas en marcha. Ahora esperan con `settled` (`apps/web/e2e/fixtures.ts`).
+- Sin comprobar: los archivos que tumban la gramática, en el navegador; el comportamiento esperado de ASP.NET, contra un .NET en marcha.
+- Pendiente:
+  - 3.5: la web con los cuatro lenguajes.

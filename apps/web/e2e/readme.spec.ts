@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import { analyzeToReference, goToSection, heading, openBare, openFolder, openHome } from "./app.ts";
-import { expect, test } from "./fixtures.ts";
+import { expect, settled, test } from "./fixtures.ts";
 
 const section = (page: Page, name: string) => page.getByRole("region", { name, exact: true });
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
@@ -76,6 +76,7 @@ test("R1 R4 R15 R16 R20 R22: edits, keeps the draft and hands over the same text
   }
 
   // Sin red, con el proyecto ya abierto.
+  await settled(page);
   await context.setOffline(true);
   await goToSection(page, "Cobertura");
   await goToSection(page, "README");
@@ -92,7 +93,7 @@ test("R22: shows the README for the first time without a network", async ({ page
   await openHome(page);
   await openBare(page);
   await analyzeToReference(page);
-  await page.waitForLoadState("networkidle");
+  await settled(page);
   await context.setOffline(true);
   await openReadme(page);
   await expect(page.getByText("Borrador guardado.")).toHaveCount(0);

@@ -93,6 +93,8 @@ describe("R9, R11, R13, R14: clasificación", () => {
     ...["test/a.ts", "tests/a.py", "a/__tests__/a.js", "spec/a.ts", "e2e/a.ts", "Tests/A.cs"],
     ...["a.test.ts", "a.spec.tsx", "test_a.py", "a_test.py", "FooTest.cs", "FooTests.cs"],
     "conftest.py",
+    ...["A.Tests/a.cs", "A.Test/a.cs", "A.UnitTests/a.cs", "A.ContractTests/a.cs"],
+    ...["A.SmokeTests/a.cs", "A.E2ETest/a.cs", "a.tests/a.cs", "a.test/a.cs"],
   ])("%s es de prueba", async (path) => {
     const project = await open(folderInput({ [path]: "x" }));
     expect(project.inventory.files[0]?.isTest).toBe(true);
@@ -101,6 +103,8 @@ describe("R9, R11, R13, R14: clasificación", () => {
   it.each([
     ...["src/a.ts", "latest.ts", "contest.py", "testing/a.ts", "attest/a.ts", "test.ts"],
     "specs/a.ts",
+    ...["Acme.Contest/a.cs", "Acme.Testing/a.cs", "Acme.latest/a.cs", "Acme.Latest/a.cs"],
+    ...["acme.contest/a.cs", "Tests.Acme/a.cs"],
   ])("%s no es de prueba", async (path) => {
     const project = await open(folderInput({ [path]: "x" }));
     expect(project.inventory.files[0]?.isTest).toBe(false);

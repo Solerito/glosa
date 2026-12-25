@@ -4,7 +4,7 @@ import type { AddressInfo } from "node:net";
 import AxeBuilder from "@axe-core/playwright";
 import { test as base, type Page } from "@playwright/test";
 import { analyzeToReference, goToSection, heading, openFolder, openHome } from "./app.ts";
-import { expect, test } from "./fixtures.ts";
+import { expect, settled, test, track } from "./fixtures.ts";
 import { brokenLinks, download } from "./zip.ts";
 
 declare global {
@@ -177,8 +177,9 @@ base(
     const context = await browser.newContext({ baseURL: `http://localhost:${port}` });
     try {
       const page = await context.newPage();
+      track(page);
       await atExport(page);
-      await page.waitForLoadState("networkidle");
+      await settled(page);
       stop();
 
       await setPacking(page, "hold");
@@ -209,7 +210,7 @@ base(
 
 test("R11: offline, the colors of languages not visited yet", async ({ page, context }) => {
   await atExport(page);
-  await page.waitForLoadState("networkidle");
+  await settled(page);
   await context.setOffline(true);
   await goToSection(page, "Referencia");
   await page.getByRole("main").getByRole("link", { name: "c.js", exact: true }).click();

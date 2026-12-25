@@ -245,7 +245,7 @@ export class References {
     return this.outcome(this.names.symbols(found, "call"), false);
   }
 
-  private byMethodName(table: ModuleTable, { name, builtinName }: Reference): Outcome | null {
+  byMethodName(table: ModuleTable, { name, builtinName }: Reference): Outcome | null {
     if (builtinName) return null;
     const methods = this.tables.methodsFor(table.extraction.module.language).get(name) ?? [];
     if (methods.length === 0) return null;

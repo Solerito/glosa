@@ -4,6 +4,7 @@
 import type {
   ExtractedSymbol,
   FileExtraction,
+  HasUnits,
   ImportResolution,
   LanguageAdapter,
   ProjectIndex,
@@ -49,7 +50,34 @@ export interface ImportBinding {
   submodule?: string;
 }
 
+/** Un tipo de primer nivel de un lenguaje que los ve por su espacio de nombres. */
+export interface SpacedType {
+  group: Group;
+  space: string;
+  /** El proyecto del que es. */
+  unit: string;
+  arity: number;
+  isPartial: boolean;
+}
+
+/** Un nombre más largo no se indexa: un `Map` con claves enormes es cuadrático en V8. */
+const MAX_TYPE_NAME = 1_000;
+
+const TYPES: ReadonlySet<SymbolKind> = new Set([
+  "class",
+  "interface",
+  "struct",
+  "record",
+  "enum",
+  "delegate",
+]);
+export const isType = (symbol: ExtractedSymbol): boolean => TYPES.has(symbol.kind);
+
 export interface ModuleTable {
+  /** El proyecto al que pertenece, si su lenguaje los tiene. */
+  unit: string;
+  /** El espacio de nombres de cada tipo de primer nivel. */
+  spaces: Map<SymbolId, string>;
   extraction: FileExtraction;
   id: ModuleId;
   path: FilePath;
@@ -101,7 +129,7 @@ function push<T>(map: Map<string, T[]>, key: string, value: T): void {
   else map.set(key, [value]);
 }
 
-type Adapter = Pick<LanguageAdapter, "id" | "resolveImport">;
+type Adapter = Pick<LanguageAdapter, "id" | "resolveImport"> & HasUnits;
 
 export class Tables {
   /** Por ruta: el resultado no depende del orden de llegada. */
@@ -120,8 +148,13 @@ export class Tables {
   private readonly groups = new Map<SymbolId, Group>();
   private readonly symbols = new Map<SymbolId, ExtractedSymbol>();
   private readonly order = new Map<SymbolId, number>();
+  /** Los tipos de primer nivel por su nombre, para buscarlos sin recorrer los archivos. */
+  readonly types = new Map<string, SpacedType[]>();
+  /** Los espacios de nombres declarados y los que los contienen. */
+  readonly spaces = new Set<string>();
+  private readonly partials = new Map<string, SpacedType>();
   private readonly adapters: Map<LanguageId, Adapter>;
-  private readonly index: ProjectIndex;
+  readonly index: ProjectIndex;
   private readonly steps: Steps;
 
   constructor(
@@ -133,17 +166,10 @@ export class Tables {
   ) {
     this.steps = steps;
     this.adapters = new Map(adapters.map((adapter) => [adapter.id, adapter]));
-    this.modules = [...extractions]
-      .sort((a, b) => compare(a.module.path, b.module.path))
-      .map((extraction) => this.table(extraction));
-
     const known = new Set(files);
-    const analyzed = new Set(this.modules.map(({ path }) => path));
+    const analyzed = new Set(extractions.map(({ module }) => module.path));
     const configPaths = [...configs.keys()].sort(compare);
     const namespaces = new Map<string, ModuleId[]>();
-    for (const { id, extraction } of this.modules) {
-      if (extraction.module.namespace !== null) push(namespaces, extraction.module.namespace, id);
-    }
     this.index = {
       has: (path) => known.has(path),
       paths: () => files,
@@ -152,11 +178,30 @@ export class Tables {
       readConfig: (path) => configs.get(path) ?? null,
       modulesIn: (namespace) => namespaces.get(namespace) ?? [],
     };
+    this.modules = [...extractions]
+      .sort((a, b) => compare(a.module.path, b.module.path))
+      .map((extraction) => this.table(extraction));
+    for (const { id, extraction } of this.modules) {
+      if (extraction.module.namespace !== null) push(namespaces, extraction.module.namespace, id);
+      for (const space of extraction.scoped?.declared ?? []) {
+        // También los de paso: `using App;` es del proyecto aunque solo haya `App.Models`.
+        for (let at = space; at !== "" && !this.spaces.has(at); ) {
+          this.spaces.add(at);
+          if (at !== extraction.module.namespace) push(namespaces, at, id);
+          at = at.slice(0, Math.max(at.lastIndexOf("."), 0));
+        }
+      }
+    }
   }
 
   private table(extraction: FileExtraction): ModuleTable {
     const { id, path, exports } = extraction.module;
+    const adapter = this.adapters.get(extraction.module.language);
     const table: ModuleTable = {
+      unit: extraction.scoped ? (adapter?.unitOf?.(path, this.index).folder ?? "") : "",
+      spaces: new Map(
+        (extraction.scoped?.spaces ?? []).map(({ symbol, space }) => [symbol, space]),
+      ),
       extraction,
       id,
       path,
@@ -207,7 +252,22 @@ export class Tables {
   private addSymbol(table: ModuleTable, symbol: ExtractedSymbol): void {
     const parent = symbol.parentId === null ? null : (this.groups.get(symbol.parentId) ?? null);
     const siblings = parent ? parent.members : table.names;
-    let group = siblings.get(symbol.name);
+    let key = symbol.name;
+    let spaced: Omit<SpacedType, "group"> | null = null;
+    if (!parent && table.extraction.scoped) {
+      // Con su espacio de nombres y sus argumentos genéricos, dos tipos no se mezclan.
+      const space = table.spaces.get(symbol.id) ?? "";
+      const arity = symbol.typeParameters.length;
+      key = isType(symbol) ? `${space} ${arity} ${symbol.name}` : symbol.name;
+      if (isType(symbol) && symbol.name.length <= MAX_TYPE_NAME) {
+        const isPartial = symbol.modifiers.includes("partial");
+        spaced = { space, unit: table.unit, arity, isPartial };
+      }
+    }
+    const merged = spaced?.isPartial ? this.partials.get(`${spaced.unit} ${key}`) : undefined;
+    // Un `partial` es un solo tipo, esté en los archivos que esté.
+    let group = merged?.group ?? siblings.get(key);
+    if (merged && group) siblings.set(key, group);
     if (!group) {
       group = {
         symbols: [],
@@ -221,7 +281,14 @@ export class Tables {
         unknownBaseAt: null,
         mayBringVerbs: false,
       };
-      siblings.set(symbol.name, group);
+      siblings.set(key, group);
+      if (spaced) {
+        const type = { ...spaced, group };
+        const same = this.types.get(symbol.name);
+        if (same) same.push(type);
+        else this.types.set(symbol.name, [type]);
+        if (type.isPartial) this.partials.set(`${type.unit} ${key}`, type);
+      }
     }
     if (this.isSeenFrom(symbol, "static")) group.hasStatic = true;
     if (this.isSeenFrom(symbol, "instance")) group.hasInstance = true;
@@ -268,6 +335,11 @@ export class Tables {
     if (this.resolve(table, submodule)?.kind === "modules") return submodule;
     // De una carpeta sin archivo no se puede importar nada más: lo que falta es el submódulo.
     return resolution.ids.length === 0 ? submodule : specifier;
+  }
+
+  /** Lo que dice el adaptador del proyecto de un archivo. */
+  unitOf(language: LanguageId, path: FilePath) {
+    return this.adapters.get(language)?.unitOf?.(path, this.index) ?? null;
   }
 
   module(id: ModuleId): ModuleTable | null {

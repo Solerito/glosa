@@ -1,0 +1,151 @@
+{
+  "files": {
+    "Controllers/AuthorsController.cs": {
+      "imports": ["static Microsoft.AspNetCore.Mvc"],
+      "references": [
+        "AuthorsController extends CrudController",
+        "AuthorsController.List calls Ok",
+        "AuthorsController.Import calls Ok"
+      ],
+      "functions": [
+        "AuthorsController.List 1",
+        "AuthorsController.Import 1",
+        "AuthorsController.Reset 1"
+      ]
+    },
+    "Controllers/BooksController.cs": {
+      "imports": ["static Microsoft.AspNetCore.Mvc"],
+      "references": [
+        "BooksController extends ControllerBase",
+        "BooksController._stock instantiates Dictionary",
+        "BooksController.List calls _client.GetAsync",
+        "BooksController.List calls _stock.Add",
+        "BooksController.List calls Ok",
+        "BooksController.Create calls Ok",
+        "BooksController.Update calls Ok",
+        "BooksController.Export calls File"
+      ],
+      "functions": [
+        "BooksController.BooksController 1",
+        "BooksController.List 1",
+        "BooksController.Create 1",
+        "BooksController.Update 1",
+        "BooksController.Export 1"
+      ]
+    },
+    "Controllers/CrudController.cs": {
+      "imports": ["static Microsoft.AspNetCore.Mvc"],
+      "references": [
+        "CrudController extends ControllerBase",
+        "CrudController.List calls Ok",
+        "CrudController.Get calls Ok",
+        "CrudController.Delete calls NoContent"
+      ],
+      "functions": ["CrudController.List 1", "CrudController.Get 1", "CrudController.Delete 1"]
+    },
+    "Controllers/HomeController.cs": {
+      "imports": ["static Microsoft.AspNetCore.Mvc"],
+      "references": ["HomeController extends Controller", "HomeController.Index calls View"],
+      "functions": ["HomeController.Index 1"]
+    },
+    "Controllers/Routes.cs": { "imports": [], "references": [], "functions": [] },
+    "Endpoints/Health.cs": { "imports": [], "references": [], "functions": ["Health.Check 1"] },
+    "Endpoints/OrderEndpoints.cs": {
+      "imports": [],
+      "references": ["OrderEndpoints.Map calls (IEndpointRouteBuilder).MapGroup"],
+      "functions": ["OrderEndpoints.Map 1", "OrderEndpoints.Show 1"]
+    },
+    "Endpoints/UserEndpoints.cs": {
+      "imports": [],
+      "references": ["UserEndpoints.MapUsers calls ?.RequireAuthorization"],
+      "functions": [
+        "UserEndpoints.MapUsers 1",
+        "UserEndpoints.List 1",
+        "UserEndpoints.Create 1",
+        "UserEndpoints.Remove 1"
+      ]
+    },
+    "Program.cs": {
+      "imports": ["static Api.Endpoints"],
+      "references": [
+        "- calls WebApplication.CreateBuilder",
+        "- calls ?.AddControllers",
+        "- calls ?.Build",
+        "- calls ?.WithTags",
+        "- calls ?.MapGroup",
+        "- calls ?.MapUsers",
+        "- calls OrderEndpoints.Map",
+        "- calls ?.MapControllers",
+        "- calls ?.Run"
+      ],
+      "functions": []
+    }
+  },
+  "exports": {
+    "Controllers/AuthorsController.cs": [
+      "AuthorsController = Controllers/AuthorsController.cs#AuthorsController"
+    ],
+    "Controllers/BooksController.cs": [
+      "BooksController = Controllers/BooksController.cs#BooksController"
+    ],
+    "Controllers/CrudController.cs": [
+      "CrudController = Controllers/CrudController.cs#CrudController"
+    ],
+    "Controllers/HomeController.cs": [
+      "HomeController = Controllers/HomeController.cs#HomeController"
+    ],
+    "Controllers/Routes.cs": ["Routes = Controllers/Routes.cs#Routes"],
+    "Endpoints/Health.cs": ["Health = Endpoints/Health.cs#Health"],
+    "Endpoints/OrderEndpoints.cs": ["OrderEndpoints = Endpoints/OrderEndpoints.cs#OrderEndpoints"],
+    "Endpoints/UserEndpoints.cs": ["UserEndpoints = Endpoints/UserEndpoints.cs#UserEndpoints"],
+    "Program.cs": []
+  },
+  "relations": [
+    "Controllers/AuthorsController.cs imports <Microsoft.AspNetCore.Mvc null> (1:0)",
+    "Controllers/BooksController.cs imports <Microsoft.AspNetCore.Mvc null> (1:0)",
+    "Controllers/CrudController.cs imports <Microsoft.AspNetCore.Mvc null> (1:0)",
+    "Controllers/HomeController.cs imports <Microsoft.AspNetCore.Mvc null> (1:0)",
+    "Controllers/AuthorsController.cs imports Controllers/CrudController.cs (5:33)",
+    "Controllers/BooksController.cs imports Controllers/Routes.cs (6:7)",
+    "Program.cs imports Endpoints/Health.cs (8:22)",
+    "Program.cs imports Endpoints/OrderEndpoints.cs (13:0)",
+    "Controllers/AuthorsController.cs#AuthorsController extends Controllers/CrudController.cs#CrudController (5:33)",
+    "Controllers/BooksController.cs#BooksController extends <ControllerBase null> inferred (7:31)",
+    "Controllers/CrudController.cs#CrudController extends <ControllerBase null> inferred (7:39)",
+    "Controllers/HomeController.cs#HomeController extends <Controller null> inferred (5:30)",
+    "Program.cs calls Endpoints/UserEndpoints.cs#UserEndpoints.MapUsers inferred (12:0)",
+    "Program.cs calls Endpoints/OrderEndpoints.cs#OrderEndpoints.Map (13:0)"
+  ],
+  "endpoints": [
+    "GET /api/Authors Controllers/AuthorsController.cs#AuthorsController.List [aspnet] (Controllers/AuthorsController.cs:7)",
+    "POST /api/Authors/Import Controllers/AuthorsController.cs#AuthorsController.Import [aspnet] (Controllers/AuthorsController.cs:9)",
+    "GET /api/Authors/:id Controllers/CrudController.cs#CrudController.Get [aspnet] (Controllers/CrudController.cs:12)",
+    "DELETE /api/Authors/:id Controllers/CrudController.cs#CrudController.Delete [aspnet] (Controllers/CrudController.cs:15)",
+    "GET /api/books Controllers/BooksController.cs#BooksController.List [aspnet] (Controllers/BooksController.cs:14)",
+    "HEAD /api/books Controllers/BooksController.cs#BooksController.List [aspnet] (Controllers/BooksController.cs:14)",
+    "POST /api/books/new Controllers/BooksController.cs#BooksController.Create [aspnet] (Controllers/BooksController.cs:22)",
+    "POST /books Controllers/BooksController.cs#BooksController.Create [aspnet] (Controllers/BooksController.cs:22)",
+    "PUT /api/books/:isbn Controllers/BooksController.cs#BooksController.Update [aspnet] (Controllers/BooksController.cs:26)",
+    "PATCH /api/books/:isbn Controllers/BooksController.cs#BooksController.Update [aspnet] (Controllers/BooksController.cs:26)",
+    "ANY /api/books/export/*path Controllers/BooksController.cs#BooksController.Export [aspnet] (Controllers/BooksController.cs:29)",
+    "GET /api/orders/:orderId Endpoints/OrderEndpoints.cs#OrderEndpoints.Show [aspnet] (Endpoints/OrderEndpoints.cs:10)",
+    "PUT /api/orders/orders/:id Endpoints/OrderEndpoints.cs#OrderEndpoints.Show [aspnet] (Endpoints/OrderEndpoints.cs:11)",
+    "PATCH /api/orders/{Unknown.Route} Endpoints/OrderEndpoints.cs#OrderEndpoints.Show ? [aspnet] (Endpoints/OrderEndpoints.cs:12)",
+    "GET /api/users Endpoints/UserEndpoints.cs#UserEndpoints.List [aspnet] (Endpoints/UserEndpoints.cs:7)",
+    "GET /api/users/:id - [aspnet] (Endpoints/UserEndpoints.cs:8)",
+    "POST /api/users Endpoints/UserEndpoints.cs#UserEndpoints.Create [aspnet] (Endpoints/UserEndpoints.cs:9)",
+    "DELETE /api/users/:id Endpoints/UserEndpoints.cs#UserEndpoints.Remove [aspnet] (Endpoints/UserEndpoints.cs:10)",
+    "GET / - [aspnet] (Program.cs:7)",
+    "GET /health Endpoints/Health.cs#Health.Check [aspnet] (Program.cs:8)",
+    "HEAD /ping Endpoints/Health.cs#Health.Check [aspnet] (Program.cs:9)",
+    "OPTIONS /ping Endpoints/Health.cs#Health.Check [aspnet] (Program.cs:9)"
+  ],
+  "diagnostics": [
+    {
+      "severity": "warning",
+      "code": "limit-reached",
+      "params": { "limit": "endpoints" },
+      "at": null
+    }
+  ]
+}
