@@ -16,7 +16,7 @@ import {
   type SymbolEntry,
   uniqueSymbol,
 } from "../../project/reference";
-import { es } from "../../texts/es";
+import { referenceTexts } from "../../texts/es-reference";
 import type { CodeNote } from "../annotated-code";
 import { CodeView } from "../code-view";
 import { Comment, InlineText, type Resolve } from "../comment";
@@ -37,7 +37,7 @@ import {
   rowLink,
 } from "./parts";
 
-const texts = es.reference;
+const texts = referenceTexts;
 /** Las que se llaman desde código: de las demás no se dice que nadie las llama. */
 const CALLABLE = new Set(["function", "method", "constructor", "class"]);
 /** Las que tienen un tipo que se puede haber dejado sin escribir. */

@@ -1,11 +1,12 @@
 import type { ReferenceData } from "../../project/reference";
-import { es } from "../../texts/es";
+import { failReasonTexts } from "../../texts/es-project";
+import { referenceTexts } from "../../texts/es-reference";
 import { InlineText } from "../comment";
 import { formatNumber } from "../screens/format";
 import { ScreenTitle } from "../screens/screen-title";
 import { Go, LinkTo, MoreList, Passage, resolver } from "./parts";
 
-const texts = es.reference;
+const texts = referenceTexts;
 
 export function symbolCount(count: number) {
   return texts.symbolCount(count, formatNumber(count));
@@ -99,7 +100,7 @@ export function ReferenceHome({ data }: { data: ReferenceData }) {
                   </Go>
                   <span className="text-faded text-sm tabular-nums">
                     {file.failure
-                      ? texts.failedDetail(es.failReasons[file.failure])
+                      ? texts.failedDetail(failReasonTexts[file.failure])
                       : symbolCount(file.symbols)}
                   </span>
                 </p>

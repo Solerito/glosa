@@ -1,6 +1,6 @@
 # Arquitectura
 
-Describe lo que hay hoy (hasta la tarea 2.3). Lo planeado está en `PLAN.md`. Desplegado en <https://glosa-liard.vercel.app>; ver `docs/despliegue.md`.
+Describe lo que hay hoy (hasta la tarea 2.4). Lo planeado está en `PLAN.md`. Desplegado en <https://glosa-liard.vercel.app>; ver `docs/despliegue.md`.
 
 ## Monorepo
 - Gestor: pnpm 12.30.1. `pnpm-workspace.yaml` declara `packages/*` y `apps/*`; hoy existen `packages/engine` y `apps/web`.
@@ -20,7 +20,7 @@ Describe lo que hay hoy (hasta la tarea 2.3). Lo planeado está en `PLAN.md`. De
 - El recorrido entero: `analyzeProject` y los tipos `AnalyzeRequest`, `AnalyzeProgress` y `AnalyzeResult` (ver «`analyzeProject`»).
 - La referencia: `buildReference` y los tipos `Reference`, `ReferenceModule`, `ReferenceSymbol`, `ReferenceLink`, `ReferenceCalls` y `ReferenceEndpoint` (ver «Referencia»).
 - La exportación: `exportProject`, `ExportResult`, `createSectionRenderer` y `MarkdownSection` (ver «Markdown»).
-- El README: `buildReadme`, `renderReadme`, `mergeReadme`, `renderMerge` y los tipos `ReadmeTemplate`, `ReadmeSectionId`, `ReadmeSection`, `ReadmeDocument`, `ReadmeChoice` y `ReadmeMergeEntry` (ver «Generador de README»). La web usa `buildReadme` y `renderReadme` (ver «Editor de README»); `mergeReadme` y `renderMerge`, todavía no.
+- El README: `buildReadme`, `renderReadme`, `mergeReadme`, `renderMerge` y los tipos `ReadmeTemplate`, `ReadmeSectionId`, `ReadmeSection`, `ReadmeDocument`, `ReadmeChoice` y `ReadmeMergeEntry` (ver «Generador de README»). La web usa las cuatro funciones (ver «Editor de README»).
 - Los tipos del protocolo y de los adaptadores.
 
 Carpetas y archivos:
@@ -102,7 +102,7 @@ El escape está en `generators/markdown.ts`: escapa el texto del código y solo 
 - Con origen GitHub, la línea de cada símbolo lleva enlace.
 
 ## Generador de README
-Está en `generators/readme`. No importa `fflate`. Los requisitos y los límites conocidos están en `docs/specs/fase-2/2.2-generador-de-readme.md`. La web lo enseña (ver «Editor de README»). Compararlo y unirlo con el README existente desde la web está planeado en la 2.4.
+Está en `generators/readme`. No importa `fflate`. Los requisitos y los límites conocidos están en `docs/specs/fase-2/2.2-generador-de-readme.md`. La web lo enseña, y lo compara y une con el README existente (ver «Editor de README»).
 
 | Archivo | Qué hace |
 |---|---|
@@ -387,7 +387,7 @@ Topes principales: 1.000 endpoints y 1.000 montajes por archivo, 50.000 combinac
 No tapa todo: ver los límites conocidos de la especificación.
 
 ## Hechos del proyecto
-`extractFacts` (`analysis/facts/facts.ts`) recibe los archivos del modelo, el texto de lo leído y una función que tapa claves. Devuelve `ProjectFacts` y sus diagnósticos. Lo llama `analyzeProject`. Los requisitos y los límites conocidos están en `docs/specs/fase-2/2.1-hechos-del-proyecto.md`. La web todavía no enseña los hechos: solo los dos avisos.
+`extractFacts` (`analysis/facts/facts.ts`) recibe los archivos del modelo, el texto de lo leído y una función que tapa claves. Devuelve `ProjectFacts` y sus diagnósticos. Lo llama `analyzeProject`. Los requisitos y los límites conocidos están en `docs/specs/fase-2/2.1-hechos-del-proyecto.md`. La web no tiene una pantalla de hechos: enseña los dos avisos, los usa en el README generado y busca con `existingReadme` el README que ya había.
 
 ### Qué archivos cuentan
 - No cuentan los ignorados, los excluidos a mano, las rutas inseguras ni las dependencias.
@@ -586,7 +586,7 @@ Para la entrada hay tres zips, cada uno con su `ORIGEN.md`: `fixtures/github/slu
 
 ## Web
 `apps/web` (`@glosa/web`, privado). Next 16.5.3, React 19.3.1 y Tailwind 4.3.5 (con `@tailwindcss/turbopack`).
-- Depende de `@glosa/engine`, `idb` 8.0.4 (ver «Guardado»), y `markdown-it` 15.2.0 y `dompurify` 3.5.2 (ver «`SafeMarkdown`»).
+- Depende de `@glosa/engine`, `idb` 8.0.4 (ver «Guardado»), `markdown-it` 15.2.0 y `dompurify` 3.5.2 (ver «`SafeMarkdown`»), y `diff` 9.0.0 (ver «Comparación»).
 - `src/storage`: los proyectos guardados y sus borradores. `src/search`: el índice del buscador.
 - `src/features/readme`: el editor de README.
 - `scripts/check-headers.mjs`: `check:headers <url>` comprueba cabeceras y CSP de una web en marcha (ver `docs/despliegue.md`).
@@ -598,11 +598,11 @@ Para la entrada hay tres zips, cada uno con su `ORIGEN.md`: `fixtures/github/slu
 - `src/navigation`: la vista, en el fragmento de la URL.
 - `src/worker`: el análisis en un Web Worker (ver «Worker»).
 - `bench/`: banco de medidas sobre las pantallas. Resultados y uso en `docs/pruebas/tree-sitter-en-worker.md`.
-- `src/texts/es.ts`: textos de la interfaz en español.
+- `src/texts`: textos de la interfaz en español, repartidos por pantalla (ver «Textos»).
 - `src/proxy.ts` y `src/server/csp.ts`: la CSP (ver abajo).
 - `next.config.ts`: cabeceras, imágenes y ajustes de Next.
 - `test`: pruebas de Vitest.
-- `e2e`: pruebas de Playwright. `app.spec.ts` y `races.spec.ts` recorren la entrada, la revisión, el análisis y el resumen. `reference.spec.ts` y `reference-limits.spec.ts`, la referencia. `saved.spec.ts` y `saved-limits.spec.ts`, el guardado. `search-speed.spec.ts`, la velocidad del buscador. `system.spec.ts`, el sistema visual. `export.spec.ts` y `privacy.spec.ts` (con sus `-limits`), exportar y privacidad. `journey.spec.ts`, el recorrido entero. `readme.spec.ts` y `readme-limits.spec.ts`, el editor de README. `bundle.spec.ts` falla si el JavaScript inicial de `/` pasa de 200 kB o si llegan a la portada `fflate`, el generador de Markdown, `markdown-it` o DOMPurify.
+- `e2e`: pruebas de Playwright. `app.spec.ts` y `races.spec.ts` recorren la entrada, la revisión, el análisis y el resumen. `reference.spec.ts` y `reference-limits.spec.ts`, la referencia. `saved.spec.ts` y `saved-limits.spec.ts`, el guardado. `search-speed.spec.ts`, la velocidad del buscador. `system.spec.ts`, el sistema visual. `export.spec.ts` y `privacy.spec.ts` (con sus `-limits`), exportar y privacidad. `journey.spec.ts`, el recorrido entero. `readme.spec.ts` y `readme-limits.spec.ts`, el editor de README; `readme-diff.spec.ts` y `readme-diff-limits.spec.ts`, la unión y las diferencias. `bundle.spec.ts` falla si el JavaScript inicial de `/` pasa de 200 kB o si llegan a la portada `fflate`, el generador de Markdown, `markdown-it`, DOMPurify, `diff` o los textos de una pantalla que se carga tarde.
 - Los dos `tsconfig` de la web llevan `skipLibCheck`, por los tipos de `web-tree-sitter`. No afecta a la pureza del motor.
 
 Dos configuraciones de TypeScript, ambas con `types: ["node"]` y `lib` con DOM:
@@ -676,7 +676,22 @@ Los requisitos están en `docs/specs/fase-1/1.8-subir-revisar-y-analizar.md`.
 
 - `input/sources.ts`: con `showDirectoryPicker` o al soltar, recorre la carpeta sin entrar en lo que descarta `omittedFolderReason`. Con `webkitdirectory`, lo descarta después. Se para en 20.000 archivos. El motor se importa al usarlo, para que no llegue a la portada.
 - El ejemplo es `/sample/taller.zip`. Se descarga una vez.
-- Los textos de todos los códigos están en `es.ts`.
+- Los textos de los códigos del motor (fallos, saltos, avisos y topes) están en `es-project.ts`; los de entrada y del worker, en `es.ts`.
+
+### Textos
+| Archivo de `src/texts` | Qué lleva |
+|---|---|
+| `es.ts` | Portada y navegación: viaja con la primera carga. |
+| `es-shell.ts` | La marca, los avisos y las frases de las páginas de error. |
+| `es-project.ts` | Proyecto abierto y sus pantallas de análisis. |
+| `es-reference.ts` | Referencia y buscador. |
+| `es-readme.ts` | Editor de README y su vista previa. |
+| `es-export.ts` | Exportar. |
+| `es-privacy.ts` | Privacidad. |
+
+- Cada pantalla que se carga tarde importa su archivo, y este no se vuelve a juntar en `es`. Si no, sus textos cuentan en el JavaScript inicial de `/`.
+- Next copia en el trozo de `error` y de `global-error` todo el archivo que importen, y esos trozos viajan con la portada. Por eso sus textos van en `es-shell.ts` y usan `BrandBar` (`components/brand-bar.tsx`) y no `Header`, que arrastraba el panel y el índice (unos 5 kB comprimidos).
+- Una pantalla nueva lleva archivo nuevo y su marca en `e2e/bundle.spec.ts`.
 
 ### Estado del proyecto
 `project/store.ts` vive fuera de React, porque dura más que una página. `use-project.ts` lo conecta.
@@ -718,7 +733,7 @@ Los requisitos están en `docs/specs/fase-1/1.10-referencia-y-ficha.md`.
 - `project/highlight.ts` pide los tonos cuando el bloque se acerca a la pantalla y los guarda mientras dura el proyecto. Hasta que llegan, o si fallan, el código va sin tonos.
 
 ## Editor de README
-Los requisitos y los límites conocidos están en `docs/specs/fase-2/2.3-editor-de-readme.md`. El motor no cambia.
+Los requisitos y los límites conocidos están en `docs/specs/fase-2/2.3-editor-de-readme.md` y `docs/specs/fase-2/2.4-diferencias-con-el-readme.md`. El motor no cambia.
 
 | Archivo de `features/readme` | Qué hace |
 |---|---|
@@ -727,19 +742,61 @@ Los requisitos y los límites conocidos están en `docs/specs/fase-2/2.3-editor-
 | `notes.tsx` | De qué archivo y línea sale cada dato, conflictos y pendientes. |
 | `session.ts` | El README abierto de un proyecto y su guardado. |
 | `draft.ts` | El borrador (`ReadmeDraft`), su comprobación y las cuentas sobre él. Sin React ni motor. |
+| `in-zip.tsx` | El README dentro del zip de Exportar. |
+| `diff/existing.ts` | Busca el README que ya había y dice si se puede leer. |
+| `diff/choices.ts` | Qué elecciones guardadas siguen encajando. |
+| `diff/merge-view.tsx`, `diff/entry.tsx` | «Unir con el tuyo»: las entradas, sus elecciones y el resultado. |
+| `diff/compare.ts`, `diff/diff-view.tsx`, `diff/load.ts` | La diferencia por líneas y la descarga de `diff`. |
+
+### Dos modos
+- Sin README no hay elección. Con un `README.md` leído se ofrece «Unir con el tuyo» (`merge`, el de entrada) y «Hacer uno nuevo» (`new`). Plantilla, secciones y textos editados valen para los dos.
+- Si hay README y no se puede leer (conflicto entre varios, excluido, demasiado grande o fallo de lectura), se dice el motivo y solo se hace uno nuevo.
+- Se avisa si el README propio lleva algo que parece una clave (`redactSecrets`, no se tapa) o bytes que no son UTF-8.
+
+### El resultado
+`result()`, en `session.ts`, es la única función que lo da. Lo que se ve, se copia, se descarga y va en el zip sale de ella.
+- Al unir: `mergeReadme` sobre las secciones que entran y `renderMerge` con las elecciones que encajan.
+- En «nuevo»: `renderReadme`.
+- Para `mergeReadme`, una sección editada cuenta como `ready`, o `empty` si está en blanco. La unión solo se repite si cambian la plantilla, las secciones o ese estado.
+
+### Unir
+- Las entradas van en el orden del resultado y dicen si son solo tuyas, de los dos o solo de Glosa. De 40 en 40.
+- En las de los dos: «La mía», «La generada» y «Las dos». En las de Glosa: «Añadir» y «No añadir». Las tuyas no piden nada.
+- Antes de aplicar «La generada» se dicen los subtítulos y los temas que se pierden.
+- Al unir no hay subir, bajar ni quitar. «Añadir» una sección que no entraba la añade siempre; si ya tienes una parecida, queda en «Las dos».
+
+### Elecciones
+- Cada una guarda la sección, su valor y `own`: la huella (FNV-1a y longitud) de tu trozo, o `null` si era solo de Glosa. Solo se aplica si las dos coinciden: nunca pasa a otra sección.
+- Al cambiar de plantilla, las de las secciones que salen esperan por si vuelven.
+- Al quitar una sección (solo en «nuevo»), su elección se borra.
+- Al leer el borrador, las que ya no encajan con tu texto se descartan y se dice.
+
+### Comparación
+`compareTexts` (`diff/compare.ts`) solo sirve para verla: no toca el resultado. Da `equal`, `spacing` (solo cambian espacios finales, saltos o líneas en blanco de los bordes), `lines` o `too-big`.
+
+| Tope | Valor |
+|---|---|
+| `MAX_EDITS` | 600 líneas cambiadas |
+| `MAX_DIFF_MS` | 15 ms para `diffLines` |
+| `MAX_LINES` | 20.000 líneas entre las dos |
+| `MAX_SHOWN` | 2.000 líneas de cada una, en `too-big` |
+
+- En `too-big` salen una debajo de la otra y se dice cuántas líneas faltan.
+- Cada línea lleva escrito de quién es. Desde 8 iguales seguidas (`FOLD_FROM`) se pliegan.
+- En pantalla, de 100 en 100 filas, y una línea se corta a los 2.000 caracteres.
 
 ### Pantalla
 - «README» va en la cabecera detrás de «Referencia» (`VIEWS`, en `navigation/fragment.ts`).
 - Plantillas: esencial, completa y portfolio. Empieza en completa. Cambiarla repone sus secciones y su orden, y conserva los textos editados.
-- Cada sección se edita, se sube, se baja y se quita. Las que no entran salen aparte, con «Añadir», y vuelven a su sitio de la plantilla.
+- En «nuevo», cada sección se edita, se sube, se baja y se quita. Las que no entran salen aparte, con «Añadir», y vuelven a su sitio de la plantilla.
 - El campo de edición es un `textarea` no controlado por React. Si el texto vuelve a ser igual que el generado, la sección deja de contar como editada.
 - En una sección editada, las notas dicen que los datos son los de partida y no enseñan lo que falta. «Volver a lo generado» pide confirmar.
-- Si el proyecto ya tiene README, un aviso dice su ruta.
-- «Copiar» (`CopyMarkdown`) y «Descargar README.md» usan `renderReadme` de las secciones que entran. Si el resultado está vacío, no están disponibles. Al lado se cuentan los pendientes del texto.
+- Si el proyecto ya tiene README, se dice su ruta.
+- «Copiar» (`CopyMarkdown`) y «Descargar README.md» usan `result()`. Si el resultado está vacío, no están disponibles. Al lado se cuentan los pendientes del texto.
 
 ### Sesión y borrador
 - `session.ts` vive fuera de React: sobrevive al cambio de vista aunque el proyecto no se haya guardado. Hay una por proyecto; el motor se importa al crearla.
-- El borrador lleva `version: 1`, `template`, `sections` (las que entran, en orden) y `texts` (solo las editadas). Qué secciones están en edición no se guarda.
+- El borrador lleva `version: 2`, `template`, `sections` (las que entran, en orden), `texts` (solo las editadas), `mode` y `choices`. Uno de la versión 1 se lee y se convierte (`merge`, sin elecciones). No se guardan las secciones en edición ni si el README va en el zip.
 - Solo se escribe con el proyecto ya guardado. `project.tsx` lo avisa a la sesión (`attach`), sea cual sea la vista.
 - Se guarda con cada cambio, de una escritura en una. Lo cambiado mientras tanto sale al acabar. No espera: WebKit cortaba la escritura empezada al recargar.
 - Al ocultar la página (`pagehide` y `visibilitychange`) se vuelve a escribir lo pendiente.
@@ -798,6 +855,12 @@ Los requisitos de esta sección y las dos siguientes están en `docs/specs/fase-
 - En un módulo y en la ficha de un símbolo, `components/reference/copy.tsx` copia su Markdown con `createSectionRenderer`, en la página. Si el navegador no deja o no contesta en 2 s, enseña el texto para copiarlo a mano.
 - Las claves en nombres de archivo no se tapan: salen en lo exportado, y la pantalla lo dice.
 
+### El README en el zip
+- `features/readme/in-zip.tsx` usa la misma sesión que el editor. La casilla viene marcada y dice si es el unido o el nuevo. El texto es el de `result()`.
+- La descarga espera a que se lea el borrador. Si falla la carga del README, se puede reintentar o descargar el zip sin él.
+- Desmarcada, o con el resultado vacío, el zip no lleva `README.md`.
+- Avisa si el README lleva algo que parece una clave, si el borrador guardado no se pudo leer y si se descartaron elecciones. Lo escrito a mano va tal cual.
+
 ## Privacidad
 - `/privacidad` explica qué se queda, qué sale, qué guarda el servidor y qué registra el alojamiento. La tabla de la especificación dice qué prueba sostiene cada frase.
 - «Borrar todo» vacía los proyectos guardados, con sus borradores, y dice cuántos hay. `use-saved-projects.ts` lo comparte con la portada.
@@ -807,6 +870,7 @@ Los requisitos de esta sección y las dos siguientes están en `docs/specs/fase-
 Con un proyecto abierto, referencia, README, buscador, cobertura y exportar siguen funcionando. Lo que se descarga tarde se pide al abrirlo:
 - La referencia y el diálogo del buscador.
 - `markdown-it` y DOMPurify (`loadMarkdown`, en `components/screens/project.tsx`).
+- `diff` (`loadDiff`, en el mismo sitio).
 - Las gramáticas y consultas de color de sus lenguajes (`warmUp`, en `project/store.ts`).
 - Si la red falla, `worker/grammar-host.ts` reintenta con la copia del navegador (`cache: "force-cache"`).
 
@@ -931,7 +995,7 @@ En `pnpm-workspace.yaml`:
 
 Dependencias del motor: `web-tree-sitter` 0.27.3, `zod` 4.6.7, `fflate` 0.8.4, `smol-toml` 1.9.1, `yaml` 2.9.1 y `markdown-it` 15.2.0. Dependencias de desarrollo del motor: `fast-check` 5.0.1, `typescript` 7.1.2, `vitest` 5.1.2, `vite` 8.4.4, `@types/node` 24.19.5 y las gramáticas `tree-sitter-typescript` 0.23.2, `tree-sitter-javascript` 0.25.0, `tree-sitter-python` 0.25.0 y `tree-sitter-c-sharp` 0.25.0. Biome 2.6.11 va en la raíz.
 
-La web lleva además `markdown-it` 15.2.0 y `dompurify` 3.5.2 para la vista previa. Añade, para pruebas, `@testing-library/dom` 10.4.2, `@testing-library/react` 16.3.3, `@testing-library/user-event` 14.6.15, `happy-dom` 21.0.4 y `fast-check` 5.0.1. También `@axe-core/playwright` 4.14.1, `@playwright/test` y `playwright-core` 1.66.1, `@types/react` 19.3.4 y `@types/react-dom` 19.3.0. `@types/react`, `@types/react-dom` y `playwright-core` están fuera del `PLAN.md` 3.1 original, anotados después y pendientes del visto bueno de Unai.
+La web lleva además `markdown-it` 15.2.0 y `dompurify` 3.5.2 para la vista previa, y `diff` 9.0.0 para la comparación. Añade, para pruebas, `@testing-library/dom` 10.4.2, `@testing-library/react` 16.3.3, `@testing-library/user-event` 14.6.15, `happy-dom` 21.0.4 y `fast-check` 5.0.1. También `@axe-core/playwright` 4.14.1, `@playwright/test` y `playwright-core` 1.66.1, `@types/react` 19.3.4 y `@types/react-dom` 19.3.0. `@types/react`, `@types/react-dom` y `playwright-core` están fuera del `PLAN.md` 3.1 original, anotados después y pendientes del visto bueno de Unai.
 
 ## CI
 `.github/workflows/ci.yml`, en pull requests y en push a `main`, con permisos de solo lectura y acciones fijadas por hash. Tres jobs en `ubuntu-latest` con Node 24:

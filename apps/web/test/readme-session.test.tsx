@@ -10,7 +10,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { loadMarkdown, SafeMarkdown } from "../src/components/safe-markdown";
 import { SectionNotes } from "../src/features/readme/notes";
 import { createReadmeSession, loadSession, SETTLED_MS } from "../src/features/readme/session";
-import { es } from "../src/texts/es";
+import { privacyTexts } from "../src/texts/es-privacy";
 
 afterEach(() => {
   cleanup();
@@ -172,7 +172,7 @@ describe("notes", () => {
 describe("privacy", () => {
   it("says a link in a README goes wherever it points, and sends no referrer", async () => {
     await loadMarkdown();
-    expect(es.privacy.leaves.body.join(" ")).toContain("a cualquier sitio");
+    expect(privacyTexts.leaves.body.join(" ")).toContain("a cualquier sitio");
     render(<SafeMarkdown source="[fuera](https://cualquiera.test/x)" />);
     const link = screen.getByRole<HTMLAnchorElement>("link");
     expect([link.href, link.rel]).toEqual(["https://cualquiera.test/x", "noreferrer noopener"]);

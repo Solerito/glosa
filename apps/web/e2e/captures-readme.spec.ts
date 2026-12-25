@@ -18,6 +18,7 @@ for (const width of [1280, 360]) {
       await analyzeToReference(page);
       await expect(page.getByText("Guardado en este navegador.")).toBeVisible();
       await goToSection(page, "README");
+      await page.getByRole("radio", { name: /^Hacer uno nuevo/ }).check();
       await expect(page.locator("[data-markdown] > *").first()).toBeVisible();
 
       // Una editada y otra en edición.

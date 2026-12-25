@@ -6,7 +6,7 @@
  */
 import type { StoredProject } from "@glosa/engine";
 import { type ComponentType, useCallback, useEffect, useRef, useState } from "react";
-import { es } from "../texts/es";
+import { searchTexts } from "../texts/es-reference";
 import { Button } from "./button";
 import type { SearchDialogProps } from "./search-dialog";
 
@@ -71,11 +71,11 @@ export function Search({ project }: { project: StoredProject }) {
         aria-keyshortcuts="Control+K Meta+K /"
         onClick={show}
       >
-        {es.search.open}
+        {searchTexts.open}
       </Button>
       {open && dialog === "failed" && (
         <p role="alert" className="text-sm">
-          {es.search.failed}
+          {searchTexts.failed}
         </p>
       )}
       {open && Dialog && <Dialog project={project} onClose={close} />}

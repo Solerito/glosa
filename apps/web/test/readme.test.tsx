@@ -57,7 +57,7 @@ describe("draft", () => {
     for (const bad of [
       null,
       "x",
-      { ...good, version: 2 },
+      { ...good, version: 3 },
       { ...good, template: "other" },
       { ...good, sections: ["intro", "intro"] },
       { ...good, sections: ["nope"] },

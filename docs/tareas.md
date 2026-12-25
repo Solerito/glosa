@@ -2,7 +2,7 @@
 
 El detalle de cada tarea (archivos, dependencias, criterios y verificación) está en la sección 10 de `PLAN.md`.
 
-**Siguiente: 2.4.** Primero su especificación, aprobada por Unai.
+**Siguiente: 2.5.** Primero su especificación, aprobada por Unai.
 
 Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `implementador-web`.
 
@@ -34,7 +34,7 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
 - **2.1** Hechos del proyecto (M). Depende de: 1.6. Estado: `hecha`
 - **2.2** Generador de README (M). Depende de: 2.1. Estado: `hecha`
 - **2.3** Editor de README (W). Depende de: 2.2. Estado: `hecha`
-- **2.4** Diferencias con el README existente (W). Depende de: 2.3. Estado: `pendiente`
+- **2.4** Diferencias con el README existente (W). Depende de: 2.3. Estado: `hecha`
 - **2.5** Grafos (M). Depende de: 1.6. Estado: `pendiente`
 - **2.6** Entidad-relación (M). Depende de: 1.6. Estado: `pendiente`
 - **2.7** Colocación y formatos (M). Depende de: 2.5 y 2.6. Estado: `pendiente`
@@ -70,6 +70,7 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
 Solo lo puede hacer él.
 - Revisar y fusionar los pull requests, en orden.
 - Revisar las decisiones del final de `docs/specs/fase-2/2.3-editor-de-readme.md` («Decisiones por revisar» y «Cambios tras aprobarla»).
+- Revisar lo mismo en `docs/specs/fase-2/2.4-diferencias-con-el-readme.md`.
 
 ## Registro de tareas cerradas
 
@@ -496,7 +497,7 @@ Solo lo puede hacer él.
 - Sin comprobar: cómo dibuja GitHub el resultado.
 - Pendiente:
   - Resuelto en la 2.3: `buildReadme` da también las secciones que no entran, para poder activarlas. El título sin nombre conocido no lleva origen.
-  - 2.4: avisar antes de `generated` de lo que se pierde (`coveredBy.entryId`).
+  - Resuelto en la 2.4: avisar antes de `generated` de lo que se pierde (`coveredBy.entryId`).
 
 ### 2.3 Editor de README (2026-12-24)
 - Rama: `tarea/2.3-editor-de-readme`.
@@ -513,5 +514,25 @@ Solo lo puede hacer él.
 - Límites conocidos: los del final de la especificación.
 - Sin comprobar: lector de pantalla real, alto contraste de Windows y `beforeunload` en Safari real.
 - Pendiente:
-  - 2.4: el README existente ya se guarda en `sources`.
-  - 2.4: el borrador pasa a versión 2.
+  - Resuelto en la 2.4: el README existente ya se guarda en `sources`.
+  - Resuelto en la 2.4: el borrador pasa a versión 2.
+
+### 2.4 Diferencias con el README existente (2026-12-24)
+- Rama: `tarea/2.4-diferencias-con-el-readme`.
+- Especificación: `docs/specs/fase-2/2.4-diferencias-con-el-readme.md`, pendiente de que Unai la revise. Autorizó programar sin aprobarla. Sus cambios, al final, también.
+- Hecho: «Unir con el tuyo» y «Hacer uno nuevo» en el editor, diferencias por líneas, el README en el zip de Exportar, borrador versión 2, textos repartidos por pantalla en `apps/web/src/texts/` y capturas en `docs/capturas/2.4/`. Dependencia nueva de la web, ya en `PLAN.md` 3.1: `diff` 9.0.0. El motor no cambia. Detalle en `docs/arquitectura.md`.
+- Comprobado: `pnpm check`, `typecheck`, `test` (2994 pruebas en el motor y 531 en la web), `build` y `e2e` (828 pasan y 174 se saltan) en Windows, con Playwright a 2 workers. La CI, en el pull request.
+- Medidas: JavaScript inicial de `/`, 161,8 kB (167,5 en la 2.3). Comparar 6.000 líneas con cambios alternos, unos 60 ms en Chromium.
+- A mano, en Brave: con el ejemplo, elegir la generada, el aviso de lo que se pierde, el foco y Exportar. Sin errores en la consola.
+- Hallazgos corregidos, en una ronda:
+  - Grave (`guardian`): con BOM, el aviso de «La generada» omitía un subtítulo que se perdía.
+  - Medio (`guardian`): con más de 20 subtítulos no decía cuántos faltaban.
+  - Medio (`guardian`): Exportar no avisaba de una clave en el README.
+  - Medio (`guardian`): «Añadir» anunciaba que añadía y no añadía.
+  - Medio (`probador`): «Ya se trata en…» seguía saliendo cuando esa parte ya no estaba.
+  - Leves: la edición oculta con «La mía», la sección vaciada, una carrera al recargar en Exportar, foco perdido, desborde a 360 px y topes de la comparación.
+- Tras la ronda no hubo otra pasada de `probador` ni de `guardian`: sus pruebas pasan y lo comprobó la sesión principal.
+- Límites conocidos: los del final de la especificación.
+- Sin comprobar: lector de pantalla real y portapapeles real de Windows.
+- Pendiente:
+  - Pantallas siguientes: cada una con sus textos en su archivo de `apps/web/src/texts/`.

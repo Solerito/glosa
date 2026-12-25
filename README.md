@@ -14,7 +14,8 @@ Estado: en desarrollo. Hoy hay un motor (`@glosa/engine`) que abre un zip o una 
 7. Buscar (`Ctrl+K`, `⌘K` o `/`), ver qué falta por documentar y reabrir o borrar los proyectos, que se guardan solos en el navegador salvo que sean demasiado grandes o este no lo permita.
 8. Descargar la documentación en un `.zip` de Markdown, o copiar un módulo o una ficha.
 9. Leer en `/privacidad` qué sale del navegador y borrar todo lo guardado.
-10. Preparar el README del proyecto: elegir plantilla, ver de qué archivo sale cada dato, quitar, añadir, ordenar y editar secciones, y copiarlo o descargarlo. El borrador se guarda con el proyecto. Todavía no se une con el README que ya tenga.
+10. Preparar el README del proyecto: elegir plantilla, ver de qué archivo sale cada dato, quitar, añadir, ordenar y editar secciones, y copiarlo o descargarlo. El borrador se guarda con el proyecto.
+11. Si el proyecto ya tiene README, unirlo con lo generado eligiendo sección por sección, con las diferencias por líneas. Con las elecciones de entrada no cambia nada de lo escrito. El zip de la documentación puede llevar ese README, unido o nuevo.
 
 ## Requisitos
 - Node 24 o posterior.
@@ -46,7 +47,7 @@ Comprobar cabeceras y CSP de una web en marcha: `pnpm --filter @glosa/web check:
 `pnpm --filter @glosa/web bench:worker`. Cómo se usa y resultados en `docs/pruebas/tree-sitter-en-worker.md`.
 
 ## Estructura actual
-- `packages/engine`: el motor. Hoy abre zips y carpetas y hace el inventario (`openInput`), analiza código con tree-sitter (`createCodeParser`), lo resalta (`createHighlighter`), saca sus símbolos (`languageAdapters`), relaciona unos archivos con otros (`linkProject`), define el modelo y los contratos, comprueba proyectos guardados (`readStoredProject`) y tiene pruebas de arquitectura. También detecta endpoints, mide la cobertura, tapa claves y exporta a Markdown (`analyzeProject` y `exportProject`). También genera un README por secciones y lo une con el que ya hubiera (`buildReadme` y `mergeReadme`); la web todavía no usa la unión.
+- `packages/engine`: el motor. Hoy abre zips y carpetas y hace el inventario (`openInput`), analiza código con tree-sitter (`createCodeParser`), lo resalta (`createHighlighter`), saca sus símbolos (`languageAdapters`), relaciona unos archivos con otros (`linkProject`), define el modelo y los contratos, comprueba proyectos guardados (`readStoredProject`) y tiene pruebas de arquitectura. También detecta endpoints, mide la cobertura, tapa claves y exporta a Markdown (`analyzeProject` y `exportProject`). También genera un README por secciones y lo une con el que ya hubiera (`buildReadme` y `mergeReadme`).
 - `apps/web`: la web con Next.js. Hoy tiene la entrada de proyectos (con la ruta `/api/repo` para GitHub), la revisión, el análisis en un Web Worker, la referencia con la ficha, el buscador, la cobertura, el guardado, el resumen, la exportación, el editor de README, la página de privacidad y la CSP.
 - `fixtures/projects`: proyectos de referencia en TypeScript, JavaScript, Python y C#.
 - `fixtures/github`, `fixtures/windows` y `fixtures/malicious`: un zip de GitHub, otro de `Compress-Archive` y otro con rutas hostiles.

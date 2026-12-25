@@ -3,11 +3,21 @@
  * proyecto no se haya podido guardar. Guarda con cada cambio, de uno en uno: esperar a una pausa o al
  * cierre no vale, porque WebKit corta la escritura que se empieza al recargar.
  */
-import type { ReadmeSectionId, ReadmeTemplate, StoredProject } from "@glosa/engine";
+import type {
+  ReadmeChoice,
+  ReadmeMergeEntry,
+  ReadmeSection,
+  ReadmeSectionId,
+  ReadmeTemplate,
+  StoredProject,
+} from "@glosa/engine";
 import { projectStore } from "../../project/use-project";
 import { onDeleted, readDraft, saveDraft } from "../../storage/projects";
+import { fitChoices, ownOf } from "./diff/choices";
+import { type ExistingReadme, findReadme } from "./diff/existing";
 import {
   type Build,
+  chosen,
   defaultDraft,
   draftSize,
   insert,
@@ -15,6 +25,7 @@ import {
   move,
   parseDraft,
   type ReadmeDraft,
+  type ReadmeMode,
 } from "./draft";
 
 /** Sin escribir este rato, se da por guardado: la línea no parpadea con cada letra. */
@@ -35,6 +46,10 @@ export interface ReadmeState {
   save: DraftSave;
   /** Lo que ha pasado con el borrador guardado al abrirlo. */
   problem: "damaged" | "unreadable" | null;
+  /** Elecciones guardadas que ya no encajaban. */
+  dropped: number;
+  /** Si va en el `.zip`. No se guarda. */
+  inZip: boolean;
 }
 
 export interface DraftStorage {
@@ -94,12 +109,31 @@ onDeleted((id) => {
 /** `renderReadme` del motor: llega con él. */
 export type Render = (sections: readonly { markdown: string }[]) => string;
 
+/** El README que ya había y cómo se une: `mergeReadme` y `renderMerge` llegan con el motor. */
+export interface Merging {
+  existing: ExistingReadme;
+  merge: (existing: string, sections: readonly ReadmeSection[]) => ReadmeMergeEntry[];
+  render: (
+    entries: readonly ReadmeMergeEntry[],
+    choices: ReadonlyMap<string, ReadmeChoice>,
+  ) => string;
+}
+
+const NOTHING_TO_MERGE: Merging = {
+  existing: { status: "none" },
+  merge: () => [],
+  render: () => "",
+};
+
 export function createReadmeSession(
   build: Build,
   render: Render,
   storage: DraftStorage,
   /** Si su proyecto sigue abierto: sin guardado, cerrarlo es lo único que perdería los cambios. */
   inView: () => boolean = () => true,
+  merging: Merging = NOTHING_TO_MERGE,
+  /** `redactSecrets` del motor: aquí solo para avisar. */
+  hasSecret: (text: string) => boolean = () => false,
 ) {
   let state: ReadmeState = {
     loading: false,
@@ -107,7 +141,42 @@ export function createReadmeSession(
     editing: new Set(),
     save: "idle",
     problem: null,
+    dropped: 0,
+    inZip: true,
   };
+  /** Unir un README de 1 MB cuesta: solo se repite si cambia qué secciones hay o si tienen datos. */
+  let merged: { key: string; entries: ReadmeMergeEntry[] } | undefined;
+
+  function entries(draft: ReadmeDraft = state.draft): ReadmeMergeEntry[] {
+    const { existing } = merging;
+    if (existing.status !== "read") return [];
+    const sections = chosen(draft, build).map(({ section, markdown, edited }): ReadmeSection => {
+      // Lo escrito a mano es un dato: cuenta para añadirla.
+      const state = !edited ? section.state : markdown.trim() === "" ? "empty" : "ready";
+      return { ...section, markdown, state };
+    });
+    const key = JSON.stringify([draft.template, sections.map(({ id, state }) => [id, state])]);
+    if (merged?.key !== key) {
+      merged = { key, entries: merging.merge(existing.text, sections) };
+    }
+    const byId = new Map(sections.map((section) => [section.id, section]));
+    return merged.entries.map((entry) =>
+      entry.generated
+        ? { ...entry, generated: byId.get(entry.generated.id) ?? entry.generated }
+        : entry,
+    );
+  }
+
+  const isMerging = (draft: ReadmeDraft = state.draft) =>
+    merging.existing.status === "read" && draft.mode === "merge";
+
+  /** El README que se ve, se copia, se descarga y va en el zip: sale solo de aquí. */
+  function result(draft: ReadmeDraft = state.draft): string {
+    if (!isMerging(draft)) return render(chosen(draft, build));
+    const list = entries(draft);
+    return merging.render(list, fitChoices(list, draft.choices).byEntry);
+  }
+
   /** El guardado con el que va; `null`, el proyecto no está guardado. */
   let target: string | null = null;
   /** Ya se ha mirado, o se ha cambiado algo: leer ahora pisaría lo hecho. */
@@ -201,8 +270,17 @@ export function createReadmeSession(
     try {
       const stored = await storage.read(id);
       const draft = stored === undefined ? null : parseDraft(stored, known);
-      if (draft) set({ loading: false, draft, save: "saved" });
-      else set({ loading: false, problem: stored === undefined ? null : "damaged" });
+      if (draft) {
+        // Las de secciones que ahora no están esperan a que vuelvan: se miran como si estuvieran.
+        const out = draft.choices.filter(({ section }) => !draft.sections.includes(section));
+        const fitting = fitChoices(entries(draft), draft.choices).fitting;
+        if (out.length > 0) {
+          const sections = [...draft.sections, ...out.map(({ section }) => section)];
+          fitting.push(...fitChoices(entries({ ...draft, sections }), out).fitting);
+        }
+        const dropped = draft.choices.length - fitting.length;
+        set({ loading: false, draft: { ...draft, choices: fitting }, dropped, save: "saved" });
+      } else set({ loading: false, problem: stored === undefined ? null : "damaged" });
     } catch {
       set({ loading: false, problem: "unreadable" });
     }
@@ -211,6 +289,9 @@ export function createReadmeSession(
   const session = {
     getState: () => state,
     target: () => target,
+    /** Si lo que hay es ya lo de ese guardado, con su borrador leído. */
+    isRead: (id: string | null) => target === id && !state.loading,
+    hasSecret,
     lost: () => (dirty || writing) && (target === null ? inView() : isFailure(state.save)),
 
     /** Su guardado se ha borrado: sigue en pantalla como un proyecto sin guardar. */
@@ -226,25 +307,49 @@ export function createReadmeSession(
       };
     },
     build,
-    render,
     flush,
+    existing: merging.existing,
+    entries,
+    isMerging,
+    result,
+
+    setMode(mode: ReadmeMode) {
+      change({ ...state.draft, mode });
+    },
+
+    choose(id: string, value: ReadmeChoice) {
+      const entry = entries().find((other) => other.id === id);
+      const section = entry?.generated?.id;
+      if (!entry || !section) return;
+      const rest = state.draft.choices.filter((choice) => choice.section !== section);
+      change({ ...state.draft, choices: [...rest, { section, own: ownOf(entry), value }] });
+    },
+
+    setInZip(inZip: boolean) {
+      set({ inZip });
+    },
 
     /** El guardado del proyecto, cuando lo hay. La primera vez se lee su borrador. */
     attach(id: string | null) {
       if (id === target) return;
       target = id;
       if (id === null) {
-        if (state.save !== "too-large") set({ save: "idle" });
+        set(state.save !== "too-large" ? { save: "idle" } : {});
         return;
       }
       if (!opened) {
         opened = true;
         void load(id);
-      } else flush();
+        return;
+      }
+      flush();
+      // Quien mira `isRead` tiene que enterarse aunque no haya nada que escribir.
+      set({});
     },
 
     setTemplate(template: ReadmeTemplate) {
       const { sections } = defaultDraft(build, template);
+      // Lo elegido en las que salen se conserva y se aplica si vuelven.
       change({ ...state.draft, template, sections });
     },
 
@@ -254,12 +359,25 @@ export function createReadmeSession(
 
     remove(id: ReadmeSectionId) {
       const sections = state.draft.sections.filter((other) => other !== id);
-      change({ ...state.draft, sections });
+      const choices = state.draft.choices.filter((choice) => choice.section !== id);
+      change({ ...state.draft, sections, choices });
     },
 
     add(id: ReadmeSectionId) {
       const order = build(state.draft.template).map((section) => section.id);
-      change({ ...state.draft, sections: insert(state.draft.sections, id, order) });
+      const sections = insert(state.draft.sections, id, order);
+      let { choices } = state.draft;
+      // Al unir, «Añadir» la añade de verdad, sin datos o ya tratada. Junto a un trozo tuyo, el
+      // tuyo se queda.
+      const entry =
+        isMerging() &&
+        entries({ ...state.draft, sections }).find((other) => other.generated?.id === id);
+      if (entry) {
+        const value = entry.existing ? "both" : "generated";
+        choices = choices.filter((choice) => choice.section !== id);
+        choices.push({ section: id, own: ownOf(entry), value });
+      }
+      change({ ...state.draft, sections, choices });
     },
 
     /** Lo escrito. Igual que lo generado, deja de contar como editado. */
@@ -313,7 +431,8 @@ export function loadSession(project: StoredProject, target: string | null): Prom
   adopt(project, target);
   let session = cache.get(project);
   if (!session) {
-    session = import("@glosa/engine").then(({ buildReadme, renderReadme }) => {
+    session = import("@glosa/engine").then((engine) => {
+      const { buildReadme, renderReadme, mergeReadme, renderMerge, redactSecrets } = engine;
       const built = new Map<ReadmeTemplate, ReturnType<Build>>();
       const build: Build = (template) => {
         let sections = built.get(template);
@@ -328,7 +447,15 @@ export function loadSession(project: StoredProject, target: string | null): Prom
         return "project" in now && ready.get(now.project) === created;
       };
       const storage = { read: readDraft, save: saveDraft };
-      const created: ReadmeSession = createReadmeSession(build, renderReadme, storage, inView);
+      const existing = findReadme(project, (text) => redactSecrets(text).count > 0);
+      const created: ReadmeSession = createReadmeSession(
+        build,
+        renderReadme,
+        storage,
+        inView,
+        { existing, merge: mergeReadme, render: renderMerge },
+        (text) => redactSecrets(text).count > 0,
+      );
       ready.set(project, created);
       return created;
     });

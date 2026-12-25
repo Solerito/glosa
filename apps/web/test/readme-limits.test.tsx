@@ -79,7 +79,7 @@ describe("pantalla", () => {
         ],
       },
     });
-    expect(screen.getByText(/ya tiene un README en docs\/LEEME\.md/)).toBeTruthy();
+    expect(screen.getByText(/README en docs\/LEEME\.md, pero no se ha leído/)).toBeTruthy();
     const notes = screen.getByRole("complementary", { name: /Licencia/ });
     expect(within(notes).getAllByText("No coincide entre archivos.").length).toBeGreaterThan(0);
     expect(notes.textContent).toContain("package.json");

@@ -1,6 +1,7 @@
 import type { ReferenceSymbol, StoredProject } from "@glosa/engine";
 import { firstOf, githubUrl, type IndexFile, type ReferenceData } from "../../project/reference";
-import { es } from "../../texts/es";
+import { failReasonTexts, languageNames } from "../../texts/es-project";
+import { referenceTexts } from "../../texts/es-reference";
 import { CodeView } from "../code-view";
 import { Comment, InlineText } from "../comment";
 import { Notice } from "../notice";
@@ -19,7 +20,7 @@ import {
   rowLink,
 } from "./parts";
 
-const texts = es.reference;
+const texts = referenceTexts;
 
 /** Una declaración en una lista: nombre, firma, y dónde está en su archivo y en GitHub. */
 export function SymbolRow({
@@ -104,7 +105,7 @@ export function ModuleView({
       </header>
 
       {file.failure && (
-        <Notice kind="error">{texts.failedModule(es.failReasons[file.failure])}</Notice>
+        <Notice kind="error">{texts.failedModule(failReasonTexts[file.failure])}</Notice>
       )}
       {data.partial.has(path) && <Notice kind="warning">{texts.syntaxErrors}</Notice>}
 
@@ -113,7 +114,7 @@ export function ModuleView({
           <>
             {module && <p>{texts.lineCount(module.lineCount, formatNumber(module.lineCount))}</p>}
             {module && (
-              <p>{(es.languages as Record<string, string>)[module.language] ?? module.language}</p>
+              <p>{(languageNames as Record<string, string>)[module.language] ?? module.language}</p>
             )}
             <GitHubLink url={url} />
           </>

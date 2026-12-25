@@ -11,6 +11,8 @@ import {
 } from "react";
 import { followViewLink } from "../navigation/fragment";
 import { es } from "../texts/es";
+import { shellTexts } from "../texts/es-shell";
+import { barClass, brandClass } from "./brand-bar";
 import { Button } from "./button";
 import { type IndexContent, IndexNav } from "./index-nav";
 
@@ -116,8 +118,7 @@ export function Header({
     </Link>
   );
 
-  const brand = "flex min-h-11 items-center font-semibold text-[1.375rem]";
-  const brandLink = `${brand} underline-offset-8 hover:underline`;
+  const brandLink = `${brandClass} underline-offset-8 hover:underline`;
   const links = (onNavigate?: () => void) =>
     sections.map(({ label, href, current }) => (
       <li key={href}>
@@ -136,7 +137,7 @@ export function Header({
     ));
 
   return (
-    <header className="flex min-h-16 flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2 min-[900px]:gap-x-8 min-[900px]:px-8">
+    <header className={barClass}>
       {hasPanel && (
         // biome-ignore lint/a11y/useValidAnchor: es un enlace de verdad; el `onClick` solo cuida el fragmento.
         <a
@@ -149,11 +150,11 @@ export function Header({
       )}
       {homeHref ? (
         <Link ref={brandNode} href={homeHref} className={brandLink} translate="no">
-          {es.header.brand}
+          {shellTexts.brand}
         </Link>
       ) : (
-        <span className={brand} translate="no">
-          {es.header.brand}
+        <span className={brandClass} translate="no">
+          {shellTexts.brand}
         </span>
       )}
       {sections.length > 0 && (

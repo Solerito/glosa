@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
 import { entryKey, followViewLink, routeHref, type Target } from "../../navigation/fragment";
 import type { ReferenceData } from "../../project/reference";
 import { uniqueSymbol } from "../../project/reference";
-import { es } from "../../texts/es";
+import { referenceTexts } from "../../texts/es-reference";
 import { Button } from "../button";
 import type { Resolve } from "../comment";
 import { formatNumber } from "../screens/format";
@@ -55,13 +55,13 @@ export function LinkTo({ link }: { link: ReferenceLink }) {
         <span className="text-faded text-sm">
           {link.packageName ? (
             <>
-              {es.reference.externalPackage}{" "}
+              {referenceTexts.externalPackage}{" "}
               <span className="[overflow-wrap:anywhere]" translate="no">
                 {link.packageName}
               </span>
             </>
           ) : (
-            es.reference.external
+            referenceTexts.external
           )}
         </span>
       </span>
@@ -114,7 +114,7 @@ export function MoreList<Item>({
           </li>
         ))}
       </ul>
-      {left > 0 && <Button onClick={more}>{es.reference.more(formatNumber(left))}</Button>}
+      {left > 0 && <Button onClick={more}>{referenceTexts.more(formatNumber(left))}</Button>}
     </>
   );
 }
@@ -159,16 +159,16 @@ export function GitHubLink({ url }: { url: string | null }) {
   return (
     <p>
       <a href={url} target="_blank" rel="noreferrer noopener" className={rowLink}>
-        {es.reference.github}
+        {referenceTexts.github}
       </a>
-      <span className="block text-faded text-sm">{es.reference.githubNote}</span>
+      <span className="block text-faded text-sm">{referenceTexts.githubNote}</span>
     </p>
   );
 }
 
 export function Breadcrumb({ items }: { items: { label: string; to: Target }[] }) {
   return (
-    <nav aria-label={es.reference.breadcrumb}>
+    <nav aria-label={referenceTexts.breadcrumb}>
       <ol className="flex flex-wrap items-center gap-x-2 text-sm">
         {items.map(({ label, to }, index) => (
           <li key={routeHref(to)} className="flex min-w-0 items-center gap-2">

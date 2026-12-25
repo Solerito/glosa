@@ -31,7 +31,7 @@ describe("large project warning", () => {
       model: { name: "grande", symbols: { length: symbols }, endpoints: [] },
     } as unknown as StoredProject;
 
-    render(<Export project={project} />);
+    render(<Export project={project} target={null} />);
 
     expect(screen.queryByText(/Es un proyecto grande/) !== null).toBe(warns);
   });

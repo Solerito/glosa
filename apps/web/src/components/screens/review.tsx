@@ -12,7 +12,7 @@ import {
   type TreeNode,
 } from "../../project/tree";
 import { projectStore } from "../../project/use-project";
-import { es } from "../../texts/es";
+import { reviewTexts, unitTexts } from "../../texts/es-project";
 import { Button } from "../button";
 import { Notice } from "../notice";
 import { startAnalysis } from "./analysis";
@@ -35,7 +35,7 @@ export function Review({ state }: { state: Loaded & { analyzed?: Loaded["overrid
   const groups = groupDiagnostics(
     inventory.diagnostics.filter(({ params }) => params.limit !== "included-files"),
   );
-  const files = (count: number) => es.units.file(count, formatNumber(count));
+  const files = (count: number) => unitTexts.file(count, formatNumber(count));
   const folders = inventory.omittedFolders.length;
   const tooMany = included > MAX_INCLUDED_FILES;
   const blocked = tooMany || sources === 0;
@@ -46,7 +46,7 @@ export function Review({ state }: { state: Loaded & { analyzed?: Loaded["overrid
   return (
     <div className="grid gap-x-10 gap-y-6 min-[900px]:grid-cols-[minmax(0,1fr)_17rem]">
       <header className="space-y-2 min-[900px]:col-span-2">
-        <ScreenTitle>{es.review.title}</ScreenTitle>
+        <ScreenTitle>{reviewTexts.title}</ScreenTitle>
         <p className="break-all text-faded text-lg" translate="no">
           {inventory.name}
         </p>
@@ -55,26 +55,26 @@ export function Review({ state }: { state: Loaded & { analyzed?: Loaded["overrid
       {/* Las cuentas van al margen y siguen a la vista al recorrer el árbol. */}
       <div className="space-y-4 min-[900px]:sticky min-[900px]:top-4 min-[900px]:col-start-2 min-[900px]:row-start-2 min-[900px]:self-start">
         <div ref={totals} tabIndex={-1} className="space-y-2 tabular-nums" aria-live="polite">
-          <p>{es.review.included(included, files(included), formatSize(bytes))}</p>
-          <p className="text-faded">{es.review.ignored(ignored, files(ignored))}</p>
+          <p>{reviewTexts.included(included, files(included), formatSize(bytes))}</p>
+          <p className="text-faded">{reviewTexts.ignored(ignored, files(ignored))}</p>
           {folders > 0 && (
             <p className="text-faded">
-              {es.review.omitted(es.units.folder(folders, formatNumber(folders)))}
+              {reviewTexts.omitted(unitTexts.folder(folders, formatNumber(folders)))}
             </p>
           )}
         </div>
         <div aria-live="polite">
           {tooMany && (
             <Notice kind="error">
-              {es.review.tooMany(formatNumber(included), formatNumber(MAX_INCLUDED_FILES))}
+              {reviewTexts.tooMany(formatNumber(included), formatNumber(MAX_INCLUDED_FILES))}
             </Notice>
           )}
-          {!tooMany && sources === 0 && <Notice kind="error">{es.review.nothing}</Notice>}
-          {stale && <Notice kind="warning">{es.review.stale}</Notice>}
+          {!tooMany && sources === 0 && <Notice kind="error">{reviewTexts.nothing}</Notice>}
+          {stale && <Notice kind="warning">{reviewTexts.stale}</Notice>}
         </div>
         <div className="flex flex-wrap gap-3">
           <Button variant="primary" disabled={blocked} onClick={() => void startAnalysis()}>
-            {es.review.analyze}
+            {reviewTexts.analyze}
           </Button>
           {overrides.size > 0 && (
             <Button
@@ -84,7 +84,7 @@ export function Review({ state }: { state: Loaded & { analyzed?: Loaded["overrid
                 projectStore.setOverrides(new Map());
               }}
             >
-              {es.review.reset}
+              {reviewTexts.reset}
             </Button>
           )}
         </div>
@@ -92,13 +92,13 @@ export function Review({ state }: { state: Loaded & { analyzed?: Loaded["overrid
 
       <div className="min-w-0 space-y-4 min-[900px]:col-start-1 min-[900px]:row-start-2">
         {groups.length > 0 && (
-          <section aria-label={es.review.notices}>
+          <section aria-label={reviewTexts.notices}>
             <Diagnostics groups={groups} />
           </section>
         )}
-        <section aria-label={es.review.tree} className="rounded bg-leaf py-2 pr-2">
+        <section aria-label={reviewTexts.tree} className="rounded bg-leaf py-2 pr-2">
           {inventory.files.length === 0 && folders === 0 ? (
-            <p className="px-4 py-2 text-faded">{es.review.empty}</p>
+            <p className="px-4 py-2 text-faded">{reviewTexts.empty}</p>
           ) : (
             <Rows
               key={inventory.name}

@@ -4,7 +4,7 @@ import type { StoredProject } from "@glosa/engine";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { codeLines, lineStarts } from "../project/code";
 import { useTokens } from "../project/highlight";
-import { es } from "../texts/es";
+import { codeTexts } from "../texts/es-reference";
 import { AnnotatedCode, type CodeNote } from "./annotated-code";
 
 const NO_NOTES: CodeNote[] = [];
@@ -51,7 +51,7 @@ export function CodeView({
   // Un salto de línea al final no es una línea más.
   const count = source.endsWith("\n") ? starts.length - 1 : starts.length;
   const lines = useMemo(
-    () => codeLines(source, starts, first, Math.min(last ?? count, count), tokens, es.code.cut),
+    () => codeLines(source, starts, first, Math.min(last ?? count, count), tokens, codeTexts.cut),
     [source, starts, first, last, count, tokens],
   );
 

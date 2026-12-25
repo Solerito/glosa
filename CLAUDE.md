@@ -77,3 +77,4 @@ Nada de push directo a `main` (salvo el primer commit), push forzado, `reset`, `
 - No llamar a `Parser.init` fuera del motor: sin la pila propia, un archivo de 4 KB cuelga el análisis.
 - Antes de instalar una skill de terceros, lee todos sus archivos y descártala si algo es dudoso.
 - La CSP bloquea `style` en el HTML del servidor (tampoco `style={}` de React): usa clases, o CSSOM en el cliente.
+- Los textos de una pantalla que se carga tarde van en su archivo de `apps/web/src/texts/`, no en `es.ts`: si no, viajan con la portada.

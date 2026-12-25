@@ -70,6 +70,22 @@ export async function openSample(page: Page) {
   await expect(heading(page, "Revisa qué se va a leer")).toBeVisible();
 }
 
+/** Un proyecto pequeño sin README, para el editor tal como es sin nada con lo que unir. */
+export const openBare = (page: Page) =>
+  openFolder(
+    page,
+    {
+      "index.ts": "export const a = 1;\n",
+      "package.json": JSON.stringify({
+        name: "taller",
+        license: "MIT",
+        scripts: { dev: "node index.ts" },
+      }),
+      "package-lock.json": "{}",
+    },
+    "taller",
+  );
+
 /** Analiza y espera a la referencia, que es lo que se abre. */
 export async function analyzeToReference(page: Page) {
   await page.getByRole("button", { name: "Analizar", exact: true }).click();

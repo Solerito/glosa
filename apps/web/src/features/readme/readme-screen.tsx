@@ -18,8 +18,10 @@ import { Passage } from "../../components/reference/parts";
 import { ScreenTitle } from "../../components/screens/screen-title";
 import { usePageTitle } from "../../components/screens/use-page-title";
 import { saveFile } from "../../project/download";
-import { es } from "../../texts/es";
-import { chosen, countPending, TEMPLATES } from "./draft";
+import { failReasonTexts, skipReasonTexts } from "../../texts/es-project";
+import { readmeTexts } from "../../texts/es-readme";
+import { MergeView } from "./diff/merge-view";
+import { chosen, countPending, type ReadmeMode, TEMPLATES } from "./draft";
 import { Section, type SectionActions, sectionName } from "./section";
 import {
   isFailure,
@@ -29,12 +31,75 @@ import {
   readySession,
 } from "./session";
 
-const texts = es.readme;
+const texts = readmeTexts;
 
 interface Target {
   /** El guardado del proyecto; `null`, no está guardado. */
   target: string | null;
   savingProject: boolean;
+}
+
+const MODES: readonly ReadmeMode[] = ["merge", "new"];
+
+/** Una elección entre varias, cada una con la frase que la explica. */
+function Options<Value extends string>({
+  legend,
+  values,
+  value,
+  label,
+  onChange,
+}: {
+  legend: string;
+  values: readonly Value[];
+  value: Value;
+  label: (value: Value) => { name: string; what: string };
+  onChange: (value: Value) => void;
+}) {
+  const group = useId();
+  return (
+    <fieldset className="min-w-0">
+      <legend className="mb-1 font-semibold">{legend}</legend>
+      {values.map((option) => (
+        <label key={option} className="flex min-h-11 cursor-pointer items-start gap-3 py-2">
+          <input
+            type="radio"
+            name={group}
+            className="mt-1 size-4 flex-none accent-verdigris"
+            checked={value === option}
+            onChange={() => onChange(option)}
+          />
+          <span className="min-w-0">
+            <span className="font-medium">{label(option).name}</span>{" "}
+            <span className="block text-faded text-sm sm:inline">{label(option).what}</span>
+          </span>
+        </label>
+      ))}
+    </fieldset>
+  );
+}
+
+/** Lo que hay que saber del README que ya estaba. */
+function Existing({ existing }: { existing: ReadmeSession["existing"] }) {
+  const { merge } = texts;
+  if (existing.status === "none") return null;
+  if (existing.status === "unreadable") {
+    const { reason, paths } = existing;
+    const why: Record<string, string> = { ...failReasonTexts, ...skipReasonTexts };
+    return (
+      <Notice kind="warning">
+        {reason === "conflict"
+          ? merge.conflict(paths.join(", "))
+          : merge.unreadable(paths.join(", "), why[reason] ?? merge.missing)}
+      </Notice>
+    );
+  }
+  return (
+    <div className="space-y-2">
+      <p className="[overflow-wrap:anywhere]">{merge.found(existing.path)}</p>
+      {existing.hasSecret && <Notice kind="warning">{merge.secret}</Notice>}
+      {existing.hasBadBytes && <Notice kind="warning">{merge.badBytes}</Notice>}
+    </div>
+  );
 }
 
 /** Sin guardado no hay borrador que falle: se dice solo que el proyecto no está guardado. */
@@ -55,6 +120,7 @@ function DraftStatus({ state, target, savingProject }: Target & { state: ReadmeS
       {/* Siempre en la página, para que el fallo se anuncie al aparecer. */}
       <div role="alert" className="space-y-2 empty:hidden">
         {problem && <Notice kind="warning">{texts.draft[problem]}</Notice>}
+        {state.dropped > 0 && <Notice kind="warning">{texts.merge.dropped(state.dropped)}</Notice>}
         {failure && (
           <Notice kind={failure === "too-large" ? "warning" : "error"}>
             {texts.draft[failure]}
@@ -66,18 +132,12 @@ function DraftStatus({ state, target, savingProject }: Target & { state: ReadmeS
   );
 }
 
-function Editor({
-  project,
-  session,
-  target,
-  savingProject,
-}: Target & { project: StoredProject; session: ReadmeSession }) {
+function Editor({ session, target, savingProject }: Target & { session: ReadmeSession }) {
   const state = useSyncExternalStore(session.subscribe, session.getState, session.getState);
   const [announcement, setAnnouncement] = useState("");
   /** Dónde tiene que quedar el foco tras el siguiente pintado, por orden de preferencia. */
   const focus = useRef<string[]>([]);
   const root = useRef<HTMLDivElement>(null);
-  const templates = useId();
   const outsideTitle = useId();
 
   useEffect(() => session.attach(target), [session, target]);
@@ -95,7 +155,8 @@ function Editor({
   const { draft, editing } = state;
   const included = useMemo(() => chosen(draft, session.build), [draft, session]);
   const failure = failureOf(state, target);
-  const readme = session.render(included);
+  const merging = session.isMerging(draft);
+  const readme = useMemo(() => session.result(draft), [session, draft]);
   const pending = countPending(readme);
   const outside = session.build(draft.template).filter(({ id }) => !draft.sections.includes(id));
 
@@ -130,50 +191,48 @@ function Editor({
 
   function add(id: ReadmeSectionId, at: number) {
     const near = outside[at + 1] ?? outside[at - 1];
-    focus.current = near ? [`add:${near.id}`] : [`remove:${id}`];
+    // Al unir no hay «Quitar»: se va a la sección.
+    focus.current = near ? [`add:${near.id}`] : [`remove:${id}`, `entry:${id}`];
     session.add(id);
     const { sections } = session.getState().draft;
     const added = outside[at];
     if (!added) return;
-    setAnnouncement(texts.added(sectionName(added), sections.indexOf(id) + 1, sections.length));
+    setAnnouncement(
+      session.isMerging()
+        ? addedToMerge(id, sectionName(added))
+        : texts.added(sectionName(added), sections.indexOf(id) + 1, sections.length),
+    );
   }
 
-  const existing = project.model.facts.existingReadme;
-  const existingPaths =
-    existing.status === "found"
-      ? [existing.value]
-      : existing.status === "conflict"
-        ? existing.options.map(({ value }) => value)
-        : [];
+  /** Al unir, el sitio lo decide tu README: se dice qué ha pasado, no una posición. */
+  function addedToMerge(id: ReadmeSectionId, name: string) {
+    const entry = session.entries().find((other) => other.generated?.id === id);
+    if (entry?.generated?.markdown.trim() === "") return texts.merge.addedEmpty(name);
+    return entry?.existing ? texts.merge.addedBoth(name) : texts.merge.added(name);
+  }
 
   if (state.loading) return <Progress label={texts.loadingLabel}>{texts.loading}</Progress>;
 
   return (
     <div ref={root} className="space-y-6">
-      {existingPaths.length > 0 && (
-        <Notice kind="warning">{texts.existing(existingPaths.join(", "))}</Notice>
-      )}
+      <Existing existing={session.existing} />
       <Passage note={<DraftStatus state={state} target={target} savingProject={savingProject} />}>
-        <fieldset className="min-w-0">
-          <legend className="mb-1 font-semibold">{texts.template}</legend>
-          {TEMPLATES.map((template) => (
-            <label key={template} className="flex min-h-11 cursor-pointer items-start gap-3 py-2">
-              <input
-                type="radio"
-                name={templates}
-                className="mt-1 size-4 flex-none accent-verdigris"
-                checked={draft.template === template}
-                onChange={() => session.setTemplate(template)}
-              />
-              <span className="min-w-0">
-                <span className="font-medium">{texts.templates[template].name}</span>{" "}
-                <span className="block text-faded text-sm sm:inline">
-                  {texts.templates[template].what}
-                </span>
-              </span>
-            </label>
-          ))}
-        </fieldset>
+        {session.existing.status === "read" && (
+          <Options
+            legend={texts.merge.mode}
+            values={MODES}
+            value={draft.mode}
+            label={(mode) => texts.merge.modes[mode]}
+            onChange={(mode) => session.setMode(mode)}
+          />
+        )}
+        <Options
+          legend={texts.template}
+          values={TEMPLATES}
+          value={draft.template}
+          label={(template) => texts.templates[template]}
+          onChange={(template) => session.setTemplate(template)}
+        />
         <div className="flex flex-wrap items-start gap-3">
           {readme === "" ? (
             <Button disabled>{texts.copy}</Button>
@@ -195,7 +254,16 @@ function Editor({
       <p role="status" className="sr-only">
         {announcement}
       </p>
-      {included.length === 0 ? (
+      {merging ? (
+        <MergeView
+          session={session}
+          state={state}
+          result={readme}
+          unsaved={failure}
+          actions={actions}
+          announce={setAnnouncement}
+        />
+      ) : included.length === 0 ? (
         <p>{texts.none}</p>
       ) : (
         <div className="space-y-6" data-markdown-scope="">
@@ -279,7 +347,7 @@ export function ReadmeScreen({
           <Button onClick={() => setAttempt((count) => count + 1)}>{texts.retry}</Button>
         </div>
       ) : session ? (
-        <Editor project={project} session={session} target={target} savingProject={savingProject} />
+        <Editor session={session} target={target} savingProject={savingProject} />
       ) : (
         <Progress label={texts.loadingLabel}>{texts.loading}</Progress>
       )}

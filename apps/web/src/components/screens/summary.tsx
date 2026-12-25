@@ -4,7 +4,7 @@ import type { StoredProject } from "@glosa/engine";
 import Link from "next/link";
 import { type ReactNode, useMemo } from "react";
 import { summarizeModel } from "../../project/summary";
-import { es } from "../../texts/es";
+import { languageNames, projectTexts, summaryTexts } from "../../texts/es-project";
 import { Notice } from "../notice";
 import { Diagnostics } from "./diagnostics";
 import { formatNumber } from "./format";
@@ -41,39 +41,39 @@ export function Summary({ project }: { project: StoredProject }) {
   return (
     <div className="space-y-10">
       <header className="space-y-2">
-        <ScreenTitle>{es.summary.title}</ScreenTitle>
+        <ScreenTitle>{summaryTexts.title}</ScreenTitle>
         <p className="break-all text-faded text-lg" translate="no">
           {model.name}
         </p>
       </header>
-      {summary.truncated && <Notice kind="warning">{es.summary.truncated}</Notice>}
-      <Block title={es.summary.read}>
+      {summary.truncated && <Notice kind="warning">{summaryTexts.truncated}</Notice>}
+      <Block title={summaryTexts.read}>
         <Counts
           rows={[
             ...summary.languages.map(([language, count]): [string, number] => [
-              (es.languages as Record<string, string>)[language] ?? language,
+              (languageNames as Record<string, string>)[language] ?? language,
               count,
             ]),
-            [es.summary.others, summary.others],
+            [summaryTexts.others, summary.others],
           ]}
         />
       </Block>
-      <Block title={es.summary.found}>
+      <Block title={summaryTexts.found}>
         <Counts
           rows={[
-            [es.summary.symbols, summary.symbols],
-            [es.summary.endpoints, summary.endpoints],
-            [es.summary.relations, summary.relations],
+            [summaryTexts.symbols, summary.symbols],
+            [summaryTexts.endpoints, summary.endpoints],
+            [summaryTexts.relations, summary.relations],
           ]}
         />
       </Block>
-      <Block title={es.summary.documentation}>
+      <Block title={summaryTexts.documentation}>
         {documentedPercent === null ? (
-          <p>{es.summary.nothingPublic}</p>
+          <p>{summaryTexts.nothingPublic}</p>
         ) : (
           <div className="max-w-sm space-y-2">
             <p>
-              {es.summary.documented(
+              {summaryTexts.documented(
                 documentedPercent,
                 formatNumber(documented),
                 formatNumber(summary.public),
@@ -81,16 +81,16 @@ export function Summary({ project }: { project: StoredProject }) {
             </p>
             <progress
               className="bar"
-              aria-label={es.summary.documentation}
+              aria-label={summaryTexts.documentation}
               value={documented}
               max={summary.public}
             />
           </div>
         )}
       </Block>
-      <Block title={es.summary.notices}>
+      <Block title={summaryTexts.notices}>
         {summary.groups.length === 0 ? (
-          <p>{es.summary.noNotices}</p>
+          <p>{summaryTexts.noNotices}</p>
         ) : (
           <Diagnostics groups={summary.groups} />
         )}
@@ -99,7 +99,7 @@ export function Summary({ project }: { project: StoredProject }) {
         href="/"
         className="inline-flex min-h-11 items-center text-verdigris underline underline-offset-4 hover:decoration-2"
       >
-        {es.project.other}
+        {projectTexts.other}
       </Link>
     </div>
   );

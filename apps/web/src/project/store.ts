@@ -207,7 +207,7 @@ export function createProjectStore(
     },
 
     /** El zip del proyecto a la vista. Con uno en marcha no hace nada: una descarga por vez. */
-    async exportDocs(): Promise<void> {
+    async exportDocs(readme: string | null = null): Promise<void> {
       if (state.status !== "done" && state.status !== "saved") return;
       if (exported.status === "working") return;
       const { project } = state;
@@ -218,7 +218,7 @@ export function createProjectStore(
       supervisor ??= createSupervisor();
       const outcome = await supervisor.exportDocs(
         project.model,
-        { format: "markdown", include: { reference: true, diagrams: false }, readme: null },
+        { format: "markdown", include: { reference: true, diagrams: false }, readme },
         ({ done, total }) => {
           if (mine === exports) setExport({ status: "working", done, total });
         },

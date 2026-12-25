@@ -43,7 +43,9 @@ async function exportZip(page: Page) {
     expect.arrayContaining(["indice.md", "cobertura.md", "endpoints.md"]),
   );
   const { broken, checked } = brokenLinks(zip);
-  expect(broken).toEqual([]);
+  // El README está escrito para la raíz del proyecto, y lo que enlaza de allí no va en el zip. La
+  // lista es exacta: cualquier otro enlace que no lleve a nada es un fallo.
+  expect(broken).toEqual(["README.md -> LICENSE"]);
   expect(checked).toBeGreaterThan(50);
   await expect(page.getByText("Descargado: taller-docs.zip")).toBeVisible();
   return zip;

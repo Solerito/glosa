@@ -6,12 +6,12 @@ import { type MouseEvent, useSyncExternalStore } from "react";
 import { es } from "../texts/es";
 
 export const VIEWS = {
-  referencia: { section: es.reference.section },
-  readme: { section: es.readme.section },
-  cobertura: { section: es.coverage.section },
-  exportar: { section: es.export.section },
-  resumen: { section: es.summary.section },
-  revision: { section: es.review.section },
+  referencia: { section: es.sections.referencia },
+  readme: { section: es.sections.readme },
+  cobertura: { section: es.sections.cobertura },
+  exportar: { section: es.sections.exportar },
+  resumen: { section: es.sections.resumen },
+  revision: { section: es.sections.revision },
 } as const;
 
 export type ViewId = keyof typeof VIEWS;

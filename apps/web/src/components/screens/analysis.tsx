@@ -5,6 +5,7 @@ import { goToView } from "../../navigation/fragment";
 import type { ProjectState } from "../../project/store";
 import { projectStore } from "../../project/use-project";
 import { es } from "../../texts/es";
+import { analysisTexts, failReasonTexts } from "../../texts/es-project";
 import type { Progress as JobProgress } from "../../worker/supervisor";
 import { Button } from "../button";
 import { Notice } from "../notice";
@@ -33,7 +34,7 @@ function Avoided({ title, items }: { title: string; items: JobProgress["avoided"
             <span className="font-mono" translate="no">
               {path}
             </span>
-            : {es.failReasons[reason]}
+            : {failReasonTexts[reason]}
           </li>
         ))}
       </ul>
@@ -58,26 +59,26 @@ export function Analysis() {
 
   return (
     <div className="max-w-2xl space-y-5">
-      <ScreenTitle>{es.analysis.title}</ScreenTitle>
+      <ScreenTitle>{analysisTexts.title}</ScreenTitle>
       <p role="status" className="sr-only">
-        {es.analysis.announce(es.analysis.phases[spoken], percent)}
+        {analysisTexts.announce(analysisTexts.phases[spoken], percent)}
       </p>
       <Progress
-        label={es.analysis.label}
+        label={analysisTexts.label}
         value={total === 0 ? undefined : done}
         max={total === 0 ? undefined : total}
       >
-        <span data-testid="progress-phase">{es.analysis.phases[phase]}.</span>{" "}
-        {total > 0 && es.analysis.count(formatNumber(done), formatNumber(total))}
+        <span data-testid="progress-phase">{analysisTexts.phases[phase]}.</span>{" "}
+        {total > 0 && analysisTexts.count(formatNumber(done), formatNumber(total))}
       </Progress>
       {/* Alto fijo: el botón no salta con cada archivo. */}
       <p className="h-12 overflow-hidden break-all font-mono text-sm leading-6" translate="no">
         {progress?.path}
       </p>
-      <Button onClick={() => projectStore.cancel()}>{es.analysis.cancel}</Button>
+      <Button onClick={() => projectStore.cancel()}>{analysisTexts.cancel}</Button>
       {/* Está siempre, para que el lector de pantalla oiga lo que se le pone dentro. */}
       <div aria-live="polite">
-        {progress && <Avoided title={es.analysis.avoided} items={progress.avoided} />}
+        {progress && <Avoided title={analysisTexts.avoided} items={progress.avoided} />}
       </div>
     </div>
   );
@@ -92,16 +93,16 @@ export function Failure({
 }) {
   return (
     <div className="max-w-2xl space-y-5">
-      <ScreenTitle>{es.analysis.failedTitle}</ScreenTitle>
+      <ScreenTitle>{analysisTexts.failedTitle}</ScreenTitle>
       <Notice kind="error">{es.errors[state.error.code]}</Notice>
       {state.error.code === "too-many-restarts" && (
-        <Avoided title={es.analysis.culprits} items={state.avoided} />
+        <Avoided title={analysisTexts.culprits} items={state.avoided} />
       )}
       <div className="flex flex-wrap gap-3">
         <Button variant="primary" onClick={() => void startAnalysis()}>
-          {es.analysis.retry}
+          {analysisTexts.retry}
         </Button>
-        <Button onClick={onBack}>{es.analysis.back}</Button>
+        <Button onClick={onBack}>{analysisTexts.back}</Button>
       </div>
     </div>
   );

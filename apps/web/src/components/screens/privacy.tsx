@@ -5,6 +5,7 @@ import { useRef, useState } from "react";
 import { routeHref } from "../../navigation/fragment";
 import { useProject } from "../../project/use-project";
 import { es } from "../../texts/es";
+import { privacyTexts } from "../../texts/es-privacy";
 import { Button } from "../button";
 import { Header } from "../header";
 import { Notice } from "../notice";
@@ -14,7 +15,7 @@ import { formatNumber } from "./format";
 import { ScreenTitle } from "./screen-title";
 import { useSavedProjects } from "./use-saved-projects";
 
-const texts = es.privacy;
+const texts = privacyTexts;
 const link =
   "inline-flex min-h-11 items-center text-verdigris underline underline-offset-4 hover:decoration-2";
 

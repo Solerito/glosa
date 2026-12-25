@@ -12,7 +12,7 @@ import { readView } from "../src/navigation/fragment";
 import { createProjectStore } from "../src/project/store";
 import { groupDiagnostics } from "../src/project/summary";
 import { buildTree, countFolders, setIncluded, summarizeSelection } from "../src/project/tree";
-import { es } from "../src/texts/es";
+import { limitTexts } from "../src/texts/es-project";
 import type { OpenOutcome, Supervisor } from "../src/worker/supervisor";
 
 const file = (path: string, decision: InventoryFile["decision"] = { kind: "include" }) => ({
@@ -144,7 +144,7 @@ describe("texts", () => {
     for (const [, limit] of declared.matchAll(/"([a-z-]+)"/g)) found.add(limit as string);
 
     expect(found.size).toBeGreaterThanOrEqual(11);
-    expect([...found].filter((limit) => !es.limits[limit])).toEqual([]);
+    expect([...found].filter((limit) => !limitTexts[limit])).toEqual([]);
   });
 
   it("groups diagnostics by code and limit", () => {
