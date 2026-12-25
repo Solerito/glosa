@@ -98,6 +98,8 @@ const LAYERS = new Map<string, Layer>([
   ["generators/export", { folders: ["model"], packages: ["fflate"] }],
   // Solo quien parte un README ya escrito, y de él solo la lectura de bloques.
   ["generators/readme", { folders: ["model"], packages: ["markdown-it"] }],
+  // Solo quien coloca los diagramas. `mermaid` es de las pruebas: en `src` no entra.
+  ["generators/diagrams", { folders: ["model"], packages: ["@dagrejs/dagre"] }],
   ["adapters", { folders: ["model", "parsing"], packages: [] }],
   ["linking", { folders: ["model"], modules: ["adapters/types"], packages: [] }],
   ["explain", { folders: ["model", "security"], packages: ["zod"] }],

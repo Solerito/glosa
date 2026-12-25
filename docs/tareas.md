@@ -2,7 +2,7 @@
 
 El detalle de cada tarea (archivos, dependencias, criterios y verificación) está en la sección 10 de `PLAN.md`.
 
-**Siguiente: 2.7.** Primero su especificación, aprobada por Unai.
+**Siguiente: 2.8.** Primero su especificación, aprobada por Unai.
 
 Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `implementador-web`.
 
@@ -37,7 +37,7 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
 - **2.4** Diferencias con el README existente (W). Depende de: 2.3. Estado: `hecha`
 - **2.5** Grafos (M). Depende de: 1.6. Estado: `hecha`
 - **2.6** Entidad-relación (M). Depende de: 1.6. Estado: `hecha`
-- **2.7** Colocación y formatos (M). Depende de: 2.5 y 2.6. Estado: `pendiente`
+- **2.7** Colocación y formatos (M). Depende de: 2.5 y 2.6. Estado: `hecha`
 - **2.8** Lienzo (W). Depende de: 2.7. Estado: `pendiente`
 - **2.9** Pantalla de diagramas (W). Depende de: 2.8. Estado: `pendiente`
 
@@ -73,6 +73,8 @@ Solo lo puede hacer él.
 - Revisar lo mismo en `docs/specs/fase-2/2.4-diferencias-con-el-readme.md`.
 - Revisar lo mismo en `docs/specs/fase-2/2.5-grafos.md`.
 - Revisar lo mismo en `docs/specs/fase-2/2.6-entidad-relacion.md`.
+- Revisar lo mismo en `docs/specs/fase-2/2.7-colocacion-y-formatos.md`.
+- Pegar en GitHub los cinco diagramas del ejemplo en Mermaid, para ver que los pinta.
 
 ## Registro de tareas cerradas
 
@@ -558,8 +560,8 @@ Solo lo puede hacer él.
 - Sin comprobar: el tiempo dentro del worker y en WebKit.
 - Pendiente:
   - Resuelto en la 2.6: la arquitectura ya cuenta las tablas.
-  - 2.7: las etiquetas llegan sin recortar.
-  - 2.7: un grupo cerrado sale en `nodes` y en `groups` con el mismo `id`.
+  - Resuelto en la 2.7: las etiquetas llegan sin recortar.
+  - Resuelto en la 2.7: un grupo cerrado sale en `nodes` y en `groups` con el mismo `id`.
   - 3.2: `externals.ts` quita `node:` del nombre de un paquete, que es una regla de JavaScript dentro de un generador.
   - 1.4: en StepScope salen llamadas `ambiguous` a uno mismo, como `stop` por `this.clock.stop()`.
 
@@ -586,3 +588,24 @@ Solo lo puede hacer él.
   - Sin tarea: el SQL montado en una variable (`EXEC(@sql)`) no se ve ni se avisa.
   - 2.7 y 2.9: un `.prisma` y un `.sql` en la misma carpeta caen en el mismo grupo del diagrama.
   - Sin tarea: un proyecto solo con SQL sigue dando «no hay archivos que analizar».
+
+### 2.7 Colocación y formatos (2026-12-25)
+- Rama: `tarea/2.7-colocacion-y-formatos`.
+- Especificación: `docs/specs/fase-2/2.7-colocacion-y-formatos.md`, pendiente de que Unai la revise. Autorizó programar sin aprobarla. Sus cambios, al final, también.
+- Hecho: `layoutDiagram`, `diagramScene`, `renderSvg`, `renderMermaid` y `fitLabel` (`packages/engine/src/generators/diagrams`), y `sideEffects` en el `package.json` del motor. Dependencias nuevas del motor, ya en `PLAN.md` 3.1: `@dagrejs/dagre` 3.1.5 y, solo para pruebas, `mermaid` 13.0.0. La web no cambia y todavía no los usa. Detalle en `docs/arquitectura.md`.
+- Comprobado: `pnpm check`, `typecheck`, `test` (3515 pruebas en el motor y 531 en la web), `build` y `e2e` (828 pasan y 174 se saltan) en Windows, con Playwright a 2 workers. La portada sigue en 161,8 kB de JavaScript. La CI, en el pull request.
+- Medidas en el portátil: 150 cajas y 400 líneas al azar, de 0,17 a 0,56 s (tope, 1 s); 22.350 líneas, de 0,8 a 1,3 s, con las que pasan de 1.000 en recto. dagre pesa 17,4 kB con gzip.
+- A mano: la sesión principal miró los cinco diagramas del ejemplo; `probador`, los de StepScope y finance-web (como mucho, 62 ms).
+- Hallazgos corregidos, en una ronda:
+  - Medio (`probador`): un nombre con «direction LR» dentro rompía el Mermaid.
+  - Medio (`guardian`): no había aviso por encima de 500 líneas, el tope de las versiones anteriores de Mermaid.
+  - Medio (`guardian`): el lienzo de la 2.8 habría tenido que repetir el SVG. De ahí sale `diagramScene`.
+  - Leves: leyenda de líneas que no se pintan, emojis que se salían de la caja, cajas iguales a la vista, y dos jueces de prueba que copiaban el código o miraban poco.
+- Tras la ronda no hubo otra pasada de `probador` ni de `guardian`: las 31 pruebas de `probador` pasan sin cambiarlas.
+- Límites conocidos: los del final de la especificación. No cumple R6 en una forma rebuscada: una cadena de 150 cajas con 850 saltos largos tardó de 7 a 21 s según la medición, y con 250, de 1,4 a 4,6 s.
+- Sin comprobar: cómo pinta GitHub el Mermaid (no se sabe qué versión usa), el SVG en Brave y las letras de Linux y macOS.
+- Pendiente:
+  - 2.8: contestar `layout-timeout` desde el worker (R6 y R7).
+  - 2.8: recortar cada caja como el SVG.
+  - 2.8: vigilar que dagre no entre en el JavaScript inicial de `/`.
+  - 2.9: un diagrama puede medir 29.000 px de ancho; tenerlo en cuenta en el PNG.
