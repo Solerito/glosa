@@ -45,7 +45,15 @@ for (const path of ["github/slugify-main.zip", "windows/compress-archive.zip"]) 
   });
 }
 
-for (const name of ["ts-basic", "js-basic", "ts-api", "ts-workspace", "py-basic"]) {
+for (const name of [
+  "ts-basic",
+  "js-basic",
+  "ts-api",
+  "ts-workspace",
+  "py-basic",
+  "py-api",
+  "cs-basic",
+]) {
   test(`analyzes the folder ${name}`, async ({ page, watch }) => {
     await openHome(page);
 
@@ -59,17 +67,15 @@ for (const name of ["ts-basic", "js-basic", "ts-api", "ts-workspace", "py-basic"
   });
 }
 
-for (const name of ["cs-basic"]) {
-  test(`says there is no compatible code in ${name}`, async ({ page }) => {
-    await openHome(page);
+test("says there is no compatible code in a language it does not know", async ({ page }) => {
+  await openHome(page);
 
-    await page.getByTestId("folder-input").setInputFiles(fixtureProject(name));
+  await openFolder(page, { "main.go": "package main\n", "lib/util.go": "package lib\n" });
 
-    await expect(page.getByText("No hay código compatible.")).toBeVisible();
-    await expect(page.getByRole("button", { name: "Analizar", exact: true })).toBeDisabled();
-    await expect(page.getByText("lenguaje no admitido todavía").first()).toBeVisible();
-  });
-}
+  await expect(page.getByText("No hay código compatible.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Analizar", exact: true })).toBeDisabled();
+  await expect(page.getByText("lenguaje no admitido todavía").first()).toBeVisible();
+});
 
 test("goes through the sample with back, forward and reload", async ({ page, watch, baseURL }) => {
   await openHome(page);

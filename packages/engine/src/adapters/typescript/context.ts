@@ -1,6 +1,6 @@
 // Lo que se va juntando de un archivo, y los topes (R21).
 import type { LanguageId, Span, SymbolNode, Visibility } from "../../model/project";
-import { MAX_DEPTH, MAX_SYMBOLS, type Qualified, qualify } from "../shared/names";
+import { hasRoom, type Qualified, qualify } from "../shared/names";
 import { lineAt, lineStartsOf, spanBetween } from "../shared/source";
 import { type Comment, docBefore, docInside, Gaps } from "./comments";
 import { type ParsedDoc, parseJsDoc } from "./jsdoc";
@@ -162,12 +162,8 @@ export class Context {
     return { ...span, endLine, endColumn, endOffset };
   }
 
-  /** `false` si ya no cabe otro símbolo: se mira antes de leer nada de él. */
   hasRoom(parent: Draft | null): boolean {
-    if (parent && parent.depth >= MAX_DEPTH) this.limits.add("depth");
-    else if (this.drafts.length >= MAX_SYMBOLS) this.limits.add("symbols");
-    else return true;
-    return false;
+    return hasRoom(parent, this.drafts.length, this.limits);
   }
 
   /** El código de `[start, end)` en una línea, sin comentarios ni lo que haya en `skip`. */

@@ -2,6 +2,7 @@
 // ámbitos, complejidad y errores (R1 a R11 de la 1.4). Con un cursor y sin recursión: hay archivos
 // con miles de niveles, y pedir los nodos uno a uno costaría varias veces más.
 import type { CancelSignal, SyntaxTree } from "../../parsing/code-parser";
+import { CHECK_EVERY, MAX_THROWS } from "../shared/names";
 import type { RawImport, RawReference } from "../types";
 import { isBuiltinMethod } from "./builtins";
 import { type Callee, calleeOf } from "./callee";
@@ -20,9 +21,7 @@ import {
 import { type Container, declareName, IMPORTED, type Scope, ScopeLog, TYPE, VALUE } from "./scopes";
 import { namedChildren, type SyntaxNode, unwrap } from "./source";
 
-const MAX_THROWS = 100;
 /** Cada cuántos nodos se mira si se ha cancelado. */
-const CHECK_EVERY = 4096;
 
 export interface FoundImport extends ImportClause {
   kind: RawImport["kind"];

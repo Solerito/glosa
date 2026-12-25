@@ -14,6 +14,11 @@
         "api/pyproject.toml",
         "api/requirements.txt"
       ],
+      [
+        { "name": "C#", "version": null, "kind": "language" },
+        "notifier/Program.cs",
+        "notifier/Notifier.csproj"
+      ],
       [{ "name": "Next.js", "version": "16.0.0", "kind": "framework" }, "package.json:18"],
       [{ "name": "React", "version": "^19.0.0", "kind": "framework" }, "package.json:19"],
       [{ "name": "Playwright", "version": "^1.55.0", "kind": "tool" }, "package.json:23"],
@@ -42,7 +47,6 @@
         "api/requirements.txt:3",
         "conflict"
       ],
-      [{ "name": "C#", "version": null, "kind": "language" }, "notifier/Notifier.csproj"],
       [
         { "name": "Entity Framework Core", "version": "10.0.0", "kind": "framework" },
         "notifier/Notifier.csproj:9"

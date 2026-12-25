@@ -188,7 +188,9 @@ function documentation(
     doc.deprecated === null
       ? null
       : `**${TEXTS.deprecated}.** ${oneLine(doc.deprecated, anchors)}`.trimEnd();
-  const inherited = tagText(doc, "inheritdoc").length > 0 ? TEXTS.inheritsDoc : null;
+  // Se dice como está escrito en el código.
+  const inheritsText = doc.format === "xml" ? TEXTS.inheritsXmlDoc : TEXTS.inheritsDoc;
+  const inherited = tagText(doc, "inheritdoc").length > 0 ? inheritsText : null;
   return [
     deprecated,
     description(doc, anchors) ?? inherited,

@@ -1,7 +1,7 @@
 // Lo que se va juntando de un archivo, y cómo se le pone a algo su docstring.
 import type { DocComment, Span, SymbolNode } from "../../model/project";
 import type { HashSource } from "../shared/hash";
-import { MAX_DEPTH, MAX_SYMBOLS, type Qualified, qualify } from "../shared/names";
+import { hasRoom, type Qualified, qualify } from "../shared/names";
 import {
   isSpace,
   oneLine,
@@ -101,12 +101,8 @@ export class Context {
     return { ...span, endLine, endColumn, endOffset };
   }
 
-  /** `false` si ya no cabe otro símbolo: se mira antes de leer nada de él. */
   hasRoom(parent: Draft | null): boolean {
-    if (parent && parent.depth >= MAX_DEPTH) this.limits.add("depth");
-    else if (this.drafts.length >= MAX_SYMBOLS) this.limits.add("symbols");
-    else return true;
-    return false;
+    return hasRoom(parent, this.drafts.length, this.limits);
   }
 
   /** Lo que hay declarado con ese nombre en el módulo o en una clase. */

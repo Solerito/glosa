@@ -5,11 +5,12 @@ import { adapterFor } from "./adapter-helpers";
 import { folderInput } from "./input-helpers";
 
 describe("registro de adaptadores", () => {
-  it("tiene TypeScript, JavaScript y Python", () => {
+  it("tiene TypeScript, JavaScript, Python y C#", () => {
     expect(languageAdapters.map(({ id, label, extensions }) => [id, label, extensions])).toEqual([
       ["typescript", "TypeScript", ["ts", "tsx", "mts", "cts"]],
       ["javascript", "JavaScript", ["js", "jsx", "mjs", "cjs"]],
       ["python", "Python", ["py", "pyi"]],
+      ["csharp", "C#", ["cs"]],
     ]);
   });
 
@@ -26,6 +27,7 @@ describe("registro de adaptadores", () => {
     ["a.jsx", "javascript", "javascript"],
     ["a.py", "python", "python"],
     ["a.pyi", "python", "python"],
+    ["a.cs", "csharp", "csharp"],
   ])("%s es %s y se lee con la gramática %s", (path, language, grammar) => {
     expect(adapterFor(path).id).toBe(language);
     expect(adapterFor(path).grammarFor(path)).toBe(grammar);
@@ -42,7 +44,7 @@ describe("registro de adaptadores", () => {
       ["b.cjs", "javascript"],
       ["c.tsx", "typescript"],
       ["d.py", "python"],
-      ["e.cs", null],
+      ["e.cs", "csharp"],
     ]);
   });
 });

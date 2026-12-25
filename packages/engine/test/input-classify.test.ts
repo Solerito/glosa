@@ -55,6 +55,7 @@ const TABLE: Row[] = [
   ["a.js.map", "other", null, "generated!"],
   ["Api.g.cs", "source", "csharp", "generated"],
   ["Form.Designer.cs", "source", "csharp", "generated"],
+  ["Client.Generated.cs", "source", "csharp", "generated"],
   ["a_pb2.py", "source", "python", "generated"],
   ["dist/a.ts", "source", "typescript", "generated"],
   ["a/coverage/a.js", "source", "javascript", "generated"],

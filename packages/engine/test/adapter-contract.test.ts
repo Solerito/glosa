@@ -54,7 +54,9 @@ function check(path: string, source: string, result: FileExtraction) {
     checkSpan(source, lines, symbol.span);
     checkSpan(source, lines, symbol.nameSpan);
     if (symbol.doc) checkSpan(source, lines, symbol.doc.span);
-    const written = source.slice(symbol.nameSpan.startOffset, symbol.nameSpan.endOffset);
+    const slice = source.slice(symbol.nameSpan.startOffset, symbol.nameSpan.endOffset);
+    // En C#, `@class` se llama `class` y `nameSpan` es lo escrito (3.3).
+    const written = symbol.language === "csharp" ? slice.replace(/(^|\.)@/g, "$1") : slice;
     if (symbol.name === "default") expect(ANONYMOUS).toContain(written);
     else expect(written).toBe(symbol.name);
     expect(byId.has(symbol.id)).toBe(false);
@@ -144,20 +146,23 @@ describe.each(languageAdapters)("contrato del adaptador $id", (adapter) => {
 const expectedOf = (project: string) =>
   JSON.parse(readFileSync(new URL(`projects/${project}/expected.json`, FIXTURES), "utf8"));
 
-describe.each(["ts-basic", "js-basic", "py-basic"])("expected.json de %s", (project) => {
-  const sources = readFolder(`projects/${project}`);
-  const expected: Record<string, unknown> = expectedOf(project);
+describe.each(["ts-basic", "js-basic", "py-basic", "cs-basic"])(
+  "expected.json de %s",
+  (project) => {
+    const sources = readFolder(`projects/${project}`);
+    const expected: Record<string, unknown> = expectedOf(project);
 
-  it("cubre todos los archivos del proyecto", () => {
-    expect(Object.keys(expected).sort()).toEqual(Object.keys(sources).sort());
-  });
+    it("cubre todos los archivos del proyecto", () => {
+      expect(Object.keys(expected).sort()).toEqual(Object.keys(sources).sort());
+    });
 
-  it.each(Object.entries(sources))("%s", async (file, source) => {
-    // Python mira a los vecinos para saber de qué paquete es un archivo.
-    const found = await extract(source, file, { aborted: false }, (other) => other in sources);
-    expect(JSON.parse(JSON.stringify(found))).toEqual(expected[file]);
-  });
-});
+    it.each(Object.entries(sources))("%s", async (file, source) => {
+      // Python mira a los vecinos para saber de qué paquete es un archivo.
+      const found = await extract(source, file, { aborted: false }, (other) => other in sources);
+      expect(JSON.parse(JSON.stringify(found))).toEqual(expected[file]);
+    });
+  },
+);
 
 it.each(["ts-workspace", "ts-api", "py-workspace", "py-api"])(
   "expected.json de %s, enlazado",

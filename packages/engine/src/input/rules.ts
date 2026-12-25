@@ -35,7 +35,7 @@ const LOCK_FILES = [
 ];
 export const GENERATED_NAMES = [
   ...LOCK_FILES,
-  ...["*.min.js", "*.min.css", "*.map", "*.g.cs", "*.designer.cs", "*_pb2.py"],
+  ...["*.min.js", "*.min.css", "*.map", "*.g.cs", "*.designer.cs", "*.generated.cs", "*_pb2.py"],
 ];
 
 export const BINARY_EXTENSIONS = new Set([

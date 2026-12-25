@@ -1,10 +1,11 @@
 // Los lenguajes que se analizan. Añadir uno es añadir una línea aquí.
 
+import { csharp } from "./csharp/adapter";
 import { python } from "./python/adapter";
-import type { LanguageAdapter } from "./types";
+import type { ExtendedSecrets, LanguageAdapter, PreparesSource } from "./types";
 import { javascript, typescript } from "./typescript/adapters";
 
 /** La 4.4 añade `renderDoc`: hasta entonces no se finge. */
-export type SymbolAdapter = Omit<LanguageAdapter, "renderDoc">;
+export type SymbolAdapter = Omit<LanguageAdapter, "renderDoc"> & PreparesSource & ExtendedSecrets;
 
-export const languageAdapters: readonly SymbolAdapter[] = [typescript, javascript, python];
+export const languageAdapters: readonly SymbolAdapter[] = [typescript, javascript, python, csharp];

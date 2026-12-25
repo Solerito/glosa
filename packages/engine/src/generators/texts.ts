@@ -49,6 +49,7 @@ export const TEXTS = {
   noSymbols: "Sin símbolos",
   undocumented: "Sin documentar",
   inheritsDoc: "Hereda la documentación (`@inheritDoc`).",
+  inheritsXmlDoc: "Hereda la documentación (`<inheritdoc/>`).",
   exported: "Se exporta",
   line: "línea",
   lineHeader: "Línea",

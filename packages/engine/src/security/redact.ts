@@ -7,12 +7,31 @@ import { privateKeys } from "./pem";
 /** Al tapar una clave puede quedar a la vista otra que iba pegada. */
 const MAX_PASSES = 4;
 
+/**
+ * Qué formas se miran. `extended`, las aprendidas con C# (3.3): el motor no las usa en TypeScript,
+ * JavaScript ni Python, ni fuera de los `.cs`.
+ */
+export interface SecretOptions {
+  extended?: boolean;
+}
+
+/** Lo que cierra una etiqueta de un comentario XML no es parte de una clave. */
+function beforeClosingTag(text: string, finding: Finding): Finding {
+  const tag = text.slice(finding.start, finding.end).search(/<\/[A-Za-z]/);
+  return tag < 0 ? finding : { ...finding, end: finding.start + tag };
+}
+
 /** Lo que hay que tapar, en orden y sin pisarse. */
-function findings(text: string, isCode: boolean): Finding[] {
-  const found: Finding[] = [];
-  knownFormats(text, found);
+function findings(text: string, isCode: boolean, extended: boolean): Finding[] {
+  let found: Finding[] = [];
+  knownFormats(text, found, extended);
   privateKeys(text, found, isCode);
-  assignments(text, found);
+  assignments(text, found, extended);
+  if (extended) {
+    found = found
+      .map((finding) => beforeClosingTag(text, finding))
+      .filter(({ start, end }) => end > start);
+  }
   found.sort((a, b) => a.start - b.start || b.end - a.end);
 
   // Los que se pisan son uno: `API_KEY=ghp_…` es una sola clave.
@@ -25,8 +44,8 @@ function findings(text: string, isCode: boolean): Finding[] {
   return merged;
 }
 
-function pass(text: string): { text: string; count: number } {
-  const merged = findings(text, false);
+function pass(text: string, extended: boolean): { text: string; count: number } {
+  const merged = findings(text, false, extended);
   const parts: string[] = [];
   const groups = new Set<number>();
   let count = 0;
@@ -43,10 +62,13 @@ function pass(text: string): { text: string; count: number } {
   return { text: parts.join(""), count: count + groups.size };
 }
 
-export function redactSecrets(text: string): { text: string; count: number } {
-  let result = pass(text);
+export function redactSecrets(
+  text: string,
+  { extended = true }: SecretOptions = {},
+): { text: string; count: number } {
+  let result = pass(text, extended);
   for (let done = 1; done < MAX_PASSES && result.count > 0; done += 1) {
-    const again = pass(result.text);
+    const again = pass(result.text, extended);
     if (again.count === 0) break;
     result = { text: again.text, count: result.count + again.count };
   }
@@ -68,12 +90,12 @@ const IS_HIDDEN = /^[ꙮ\\\r\n]*$/;
  * no se mueven, así que las posiciones valen. Lo que se recorte de él ya va tapado, se corte por
  * donde se corte. Las barras invertidas se quedan: quitarlas podría dejar una cadena sin cerrar.
  */
-export function hideSecrets(source: string): string {
+export function hideSecrets(source: string, { extended = true }: SecretOptions = {}): string {
   let text = source;
   for (let done = 0; done < MAX_PASSES; done += 1) {
     const parts: string[] = [];
     let from = 0;
-    for (const { start, end } of findings(text, true)) {
+    for (const { start, end } of findings(text, true, extended)) {
       const secret = text.slice(start, end);
       if (secret === MASK || IS_HIDDEN.test(secret)) continue;
       parts.push(text.slice(from, start), secret.replace(/[^\r\n\\]/g, HIDDEN));

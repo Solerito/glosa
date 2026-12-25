@@ -2,6 +2,7 @@
 // rutas. Con una pila, sin recursión. No decide nada: el ámbito de un nombre no se sabe hasta el
 // final, y para entonces están `references.ts` y `endpoints.ts`.
 import type { CancelSignal } from "../../parsing/code-parser";
+import { CHECK_EVERY } from "../shared/names";
 import { firstChildOf, namedChildren, type SyntaxNode } from "../shared/source";
 import {
   chainOf,
@@ -33,7 +34,6 @@ const MAX_IMPORTED = 10_000;
 /** Usos que se apuntan antes de quitar los repetidos. */
 const MAX_USES = 100_000;
 /** Cada cuántos nodos se mira si se ha cancelado. */
-const CHECK_EVERY = 4096;
 
 /** Los que declaran una ruta cuando se les da la función: `app.get("/x")(f)`. */
 const ROUTE_DECORATORS: ReadonlySet<string> = new Set(

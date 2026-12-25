@@ -97,9 +97,12 @@ export function oneLine(
     }
     at += 1;
   }
-  if (out.length <= MAX_SIGNATURE) return out;
-  return `${withoutHalfPair(out.slice(0, MAX_SIGNATURE - 1))}…`;
+  return capped(out);
 }
+
+/** Una firma, o un trozo de ella, con su tope. */
+export const capped = (text: string): string =>
+  text.length <= MAX_SIGNATURE ? text : `${withoutHalfPair(text.slice(0, MAX_SIGNATURE - 1))}…`;
 
 /** Cortar puede partir un emoji por la mitad. */
 export function withoutHalfPair(text: string): string {
