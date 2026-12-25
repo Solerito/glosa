@@ -55,6 +55,7 @@ export const TEXTS = {
   lines: "líneas",
   deprecated: "Obsoleto",
   parameter: "Parámetro",
+  rest: "resto",
   type: "Tipo",
   description: "Descripción",
   returns: "Devuelve",

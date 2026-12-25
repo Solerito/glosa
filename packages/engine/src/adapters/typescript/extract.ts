@@ -1,16 +1,17 @@
 // De un árbol a lo que declara el archivo. Las sentencias se miran en orden, desde una pila.
 import { createSymbolIds, moduleId } from "../../model/ids";
 import type { Diagnostic, DocComment, ExportEntry, FilePath, SymbolId } from "../../model/project";
+import { fillSymbols, limitWarning, lineCount } from "../shared/result";
+import { whatFits } from "../shared/size";
 import type { ExtractedSymbol, ExtractInput, FileExtraction } from "../types";
 import { type Comment, collectComments } from "./comments";
-import { Context, type Draft, type Item, type LanguageRules, lineStartsOf } from "./context";
+import { Context, type Draft, type Item, type LanguageRules } from "./context";
 import { declare, isClass, isFunction, queue, type Statement } from "./declarations";
 import { type Routes, readRoutes } from "./endpoints/build";
 import { headerBroken, lostExports, syntaxErrors } from "./errors";
 import { commonJs, exportStatement, recordImport, resolveExports } from "./exports";
 import { hashTexts } from "./hash-text";
 import { type Kept, rawImports, rawReferences } from "./references";
-import { jsonBytes, whatFits } from "./size";
 import { namedChildren, type SyntaxNode, spanOf, unwrap } from "./source";
 import { readUsage, type Usage } from "./usage";
 
@@ -146,18 +147,6 @@ function moduleName(path: FilePath): string {
   return dot > 0 ? base.slice(0, dot) : base;
 }
 
-function lineCount(source: string): number {
-  const bom = source.charCodeAt(0) === 0xfeff ? 1 : 0;
-  if (source.length === bom) return 0;
-  return lineStartsOf(source).length - (source.endsWith("\n") ? 1 : 0);
-}
-
-/**
- * Lo más que puede medir el resultado, en bytes UTF-8 de su JSON. Los topes de símbolos y de niveles
- * no bastan: miles de símbolos con firmas largas, o de `export` de un mismo texto, pasan de 50 MB.
- */
-const MAX_RESULT_BYTES = 50 * 1024 * 1024;
-
 /** Imports y referencias de un archivo, entre todos (R28 de la 1.4). */
 const MAX_REFERENCES = 10_000;
 
@@ -212,47 +201,6 @@ function syntaxWarnings(path: FilePath, root: SyntaxNode): Diagnostic[] {
       at: { path, span: spanOf(first) },
     },
   ];
-}
-
-const limitWarning = (path: FilePath, limit: string): Diagnostic => ({
-  severity: "warning",
-  code: "limit-reached",
-  params: { limit },
-  at: { path, span: null },
-});
-
-/**
- * Mete en `result`, que llega sin símbolos ni exportaciones, los que caben. Las exportaciones tienen
- * reservada hasta la mitad del sitio: unos símbolos enormes no las dejan fuera. Devuelve lo que
- * queda libre.
- */
-function fillSymbols(
-  result: FileExtraction,
-  symbols: ExtractedSymbol[],
-  resolved: readonly ExportEntry[],
-): { complete: boolean; free: number } {
-  const { path } = result.module;
-  const warnings = ["symbols", "references"].map((limit) => limitWarning(path, limit));
-  const room = MAX_RESULT_BYTES - jsonBytes(result) - jsonBytes(warnings);
-  const reserved = whatFits(resolved, Math.floor(room / 2)).bytes;
-  // Los de primer nivel salen además en `module.symbolIds`.
-  const fitted = whatFits(symbols, room - reserved, ({ id, parentId }) =>
-    parentId === null ? jsonBytes(id) + 1 : 0,
-  );
-  const kept = new Set<SymbolId>(fitted.kept.map((symbol) => symbol.id));
-  const entries = resolved.map((entry) =>
-    entry.symbolId && !kept.has(entry.symbolId) ? { ...entry, symbolId: null } : entry,
-  );
-  result.symbols = fitted.kept;
-  result.module.symbolIds = fitted.kept
-    .filter((symbol) => symbol.parentId === null)
-    .map((symbol) => symbol.id);
-  const exported = whatFits(entries, room - fitted.bytes);
-  result.module.exports = exported.kept;
-  return {
-    complete: fitted.kept.length === symbols.length && exported.kept.length === entries.length,
-    free: room - fitted.bytes - exported.bytes,
-  };
 }
 
 /**

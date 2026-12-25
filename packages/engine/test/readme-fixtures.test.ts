@@ -11,8 +11,8 @@ import {
 } from "../src";
 import { analyze, fixtureFiles, fixtureProjects } from "./analyze-helpers";
 
-/** `cs-basic` y `py-basic` no tienen código que hoy se analice. */
-const ANALYZABLE = fixtureProjects().filter((name) => !["cs-basic", "py-basic"].includes(name));
+/** `cs-basic` no tiene código que hoy se analice. */
+const ANALYZABLE = fixtureProjects().filter((name) => name !== "cs-basic");
 
 const TEMPLATES: ReadmeTemplate[] = ["essential", "complete", "portfolio"];
 

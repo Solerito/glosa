@@ -75,7 +75,7 @@ export class References {
     const inherits = kind === "extends" || kind === "implements";
     if (receiver.kind !== "none" && receiver.kind !== "name") {
       if (kind !== "calls") return null;
-      if (receiver.kind === "expression") return this.byMethodName(reference);
+      if (receiver.kind === "expression") return this.byMethodName(table, reference);
       return this.inClass(from, name, receiver.kind === "super");
     }
 
@@ -104,7 +104,7 @@ export class References {
       return { targets: [target], confidence: "inferred" };
     }
     // `a.b.f()` con `b` una constante: solo queda el nombre del método.
-    if (unknown) return kind === "calls" ? this.byMethodName(reference) : null;
+    if (unknown) return kind === "calls" ? this.byMethodName(table, reference) : null;
     const symbols = this.names.symbols(entities, role);
     if (symbols.length > 0) return exactly(symbolTargets(symbols));
     if (!inherits) return null;
@@ -136,9 +136,9 @@ export class References {
     return exactly(symbolTargets(this.names.symbols(found, "call")));
   }
 
-  private byMethodName({ name, builtinName }: Reference): Outcome | null {
+  private byMethodName(table: ModuleTable, { name, builtinName }: Reference): Outcome | null {
     if (builtinName) return null;
-    const methods = this.tables.methods.get(name) ?? [];
+    const methods = this.tables.methodsFor(table.extraction.module.language).get(name) ?? [];
     if (methods.length === 0) return null;
     if (methods.length > MAX_CANDIDATES) {
       this.crowded += 1;

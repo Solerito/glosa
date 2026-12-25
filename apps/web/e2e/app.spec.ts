@@ -45,7 +45,7 @@ for (const path of ["github/slugify-main.zip", "windows/compress-archive.zip"]) 
   });
 }
 
-for (const name of ["ts-basic", "js-basic", "ts-api", "ts-workspace"]) {
+for (const name of ["ts-basic", "js-basic", "ts-api", "ts-workspace", "py-basic"]) {
   test(`analyzes the folder ${name}`, async ({ page, watch }) => {
     await openHome(page);
 
@@ -59,7 +59,7 @@ for (const name of ["ts-basic", "js-basic", "ts-api", "ts-workspace"]) {
   });
 }
 
-for (const name of ["py-basic", "cs-basic"]) {
+for (const name of ["cs-basic"]) {
   test(`says there is no compatible code in ${name}`, async ({ page }) => {
     await openHome(page);
 

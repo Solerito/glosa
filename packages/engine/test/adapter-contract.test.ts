@@ -142,7 +142,7 @@ describe.each(languageAdapters)("contrato del adaptador $id", (adapter) => {
 const expectedOf = (project: string) =>
   JSON.parse(readFileSync(new URL(`projects/${project}/expected.json`, FIXTURES), "utf8"));
 
-describe.each(["ts-basic", "js-basic"])("expected.json de %s", (project) => {
+describe.each(["ts-basic", "js-basic", "py-basic"])("expected.json de %s", (project) => {
   const sources = readFolder(`projects/${project}`);
   const expected: Record<string, unknown> = expectedOf(project);
 
@@ -151,7 +151,9 @@ describe.each(["ts-basic", "js-basic"])("expected.json de %s", (project) => {
   });
 
   it.each(Object.entries(sources))("%s", async (file, source) => {
-    expect(JSON.parse(JSON.stringify(await extract(source, file)))).toEqual(expected[file]);
+    // Python mira a los vecinos para saber de qué paquete es un archivo.
+    const found = await extract(source, file, { aborted: false }, (other) => other in sources);
+    expect(JSON.parse(JSON.stringify(found))).toEqual(expected[file]);
   });
 });
 

@@ -24,6 +24,8 @@ export async function extract(
   source: string,
   path: FilePath = "a.ts",
   signal: { aborted: boolean } = { aborted: false },
+  /** Qué más hay en el proyecto. */
+  has?: (path: FilePath) => boolean,
 ): Promise<FileExtraction> {
   const adapter = adapterFor(path);
   const result = await parser.parse(
@@ -34,7 +36,7 @@ export async function extract(
       signal: { aborted: false },
       now: () => 0,
     },
-    (tree) => adapter.extract({ path, source, tree, signal }),
+    (tree) => adapter.extract({ path, source, tree, signal, ...(has && { has }) }),
   );
   if (result.status !== "parsed") throw new Error(result.status);
   return result.value;

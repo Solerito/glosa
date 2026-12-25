@@ -6,7 +6,7 @@ import { existsSync, writeFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 
 /** De estos se guarda todo lo que da cada archivo. */
-const EXTRACTED = ["ts-basic", "js-basic"];
+const EXTRACTED = ["ts-basic", "js-basic", "py-basic"];
 /** De estos, lo enlazado, en líneas. */
 const LINKED = ["ts-workspace", "ts-api"];
 /** De estos, los hechos del proyecto, con cada origen como `archivo:línea`. */
@@ -56,8 +56,11 @@ function write(project, expected, count) {
 
 for (const project of EXTRACTED) {
   const expected = {};
-  for (const [path, source] of Object.entries(readFolder(`projects/${project}`))) {
-    expected[path] = await extract(source, path);
+  const sources = readFolder(`projects/${project}`);
+  // Python mira a los vecinos para saber de qué paquete es un archivo.
+  const has = (other) => other in sources;
+  for (const [path, source] of Object.entries(sources)) {
+    expected[path] = await extract(source, path, { aborted: false }, has);
   }
   write(project, expected, Object.keys(expected).length);
 }

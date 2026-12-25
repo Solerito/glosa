@@ -2,7 +2,7 @@
 
 El detalle de cada tarea (archivos, dependencias, criterios y verificación) está en la sección 10 de `PLAN.md`.
 
-**Siguiente: 3.1.** Primero su especificación, aprobada por Unai.
+**Siguiente: 3.2.** Primero su especificación, aprobada por Unai.
 
 Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `implementador-web`.
 
@@ -43,7 +43,7 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
 
 ## Fase 3: Python y C#
 
-- **3.1** Python: símbolos (M). Depende de: 1.6. Estado: `pendiente`
+- **3.1** Python: símbolos (M). Depende de: 1.6. Estado: `hecha`
 - **3.2** Python: relaciones y endpoints (M). Depende de: 3.1. Estado: `pendiente`
 - **3.3** C#: símbolos (M). Depende de: 1.6. Estado: `pendiente`
 - **3.4** C#: relaciones y endpoints (M). Depende de: 3.3. Estado: `pendiente`
@@ -76,6 +76,7 @@ Solo lo puede hacer él.
 - Revisar lo mismo en `docs/specs/fase-2/2.7-colocacion-y-formatos.md`.
 - Revisar lo mismo en `docs/specs/fase-2/2.8-lienzo.md`.
 - Revisar lo mismo en `docs/specs/fase-2/2.9-pantalla-de-diagramas.md`.
+- Revisar lo mismo en `docs/specs/fase-3/3.1-python-simbolos.md`.
 - Descargar un SVG y un PNG a mano, también en un iPhone.
 - Pegar en GitHub los cinco diagramas del ejemplo en Mermaid, para ver que los pinta.
 - Probar los diagramas en un móvil de verdad y con VoiceOver.
@@ -270,7 +271,7 @@ Solo lo puede hacer él.
     - Un namespace repartido en varios archivos (hoy sale `ambiguous` y son todos).
     - `from x import *` y `using` como origen de nombres sueltos.
     - `static` accesible desde `self` o sin receptor.
-    - Que un método buscado por nombre no salte de un lenguaje a otro.
+    - Resuelto en la 3.1: que un método buscado por nombre no salte de un lenguaje a otro.
 
 ### 1.7 Sistema visual (2026-12-24)
 - Rama: `tarea/1.7-sistema-visual`.
@@ -481,7 +482,7 @@ Solo lo puede hacer él.
   - Sin aprobar: un tope total para muchos manifiestos hostiles a la vez (propuesta de `guardian`; cambia R22).
   - Resuelto en la 2.2: el ejemplo del taller no tiene gestor de paquetes y su instalación queda pendiente.
   - Resuelto en la 2.2: `install` se ejecuta en la carpeta de su origen.
-  - 3.1 y 3.3: con los adaptadores de Python y C#, comprobar los hechos de un proyecto solo de esos lenguajes.
+  - 3.1 y 3.3: con los adaptadores de Python y C#, comprobar los hechos de un proyecto solo de esos lenguajes. El de Python, comprobado en la 3.1; falta el de C#.
   - Sin tarea: las variables que solo están en el código.
 
 ### 2.2 Generador de README (2026-12-24)
@@ -659,3 +660,29 @@ Solo lo puede hacer él.
   - Sin tarea (motor): el SVG, el PNG y el Mermaid salen sin la marca de la función de partida.
   - Sin tarea: `file-name.ts` repite reglas de `zipName` porque el motor no lo exporta.
   - Sin tarea (motor): el diagrama enseña dos ciclos de imports del propio motor: `adapters/registry` con `adapters/typescript`, y otro dentro de `adapters/typescript`.
+
+### 3.1 Python: símbolos (2026-12-25)
+- Rama: `tarea/3.1-python-simbolos`.
+- Especificación: `docs/specs/fase-3/3.1-python-simbolos.md`, pendiente de que Unai la revise. Autorizó programar sin aprobarla. Sus cambios, al final, también.
+- Hecho: adaptador de Python (`packages/engine/src/adapters/python`) con símbolos, docstrings y exportados; lo común en `adapters/shared`; tapado de claves al estilo de Python; una llamada solo se une a métodos de su lenguaje; `fixtures/projects/py-basic` y los archivos de Python de `fixtures/broken`. En la exportación cambia cómo salen los parámetros de resto, y la web enseña los parámetros del comentario de una clase. Abre la fase 3. Detalle en `docs/arquitectura.md`.
+- Comprobado: `pnpm check`, `typecheck`, `test` (3933 pruebas en el motor y 684 en la web), `build` y `e2e` (924 pasan y 240 se saltan) en Windows, con Playwright a 2 workers. Portada: 163,9 kB de JavaScript (tope, 200). La CI, en el pull request.
+- A mano, solo leyendo: Navaja, 79 archivos `.py`, 2.044 símbolos, 0,94 s el análisis completo; market-scout, 98 archivos, 2.018 símbolos, 0,60 s. Ningún error de sintaxis. La extracción de 505 archivos de TypeScript y JavaScript es idéntica a la de antes.
+- A mano, en Brave, con `pallets/itsdangerous`, solo de Python: referencia, buscador, README con lenguaje, versión, instalación y herramientas, y diagramas. Sin errores en la consola.
+- Hallazgos corregidos, en una ronda:
+  - Grave (`guardian`): claves al estilo de Python sin tapar en firmas y decoradores.
+  - Medio (`guardian`): el docstring de módulo perdía secciones y tipos.
+  - Medio (`guardian`): los parámetros de resto se exportaban con sintaxis de TypeScript.
+  - Medio (`guardian`): la web no enseñaba entero el comentario de las clases.
+  - Medio (`probador`): la `\` de fin de línea se tomaba por un parámetro.
+  - Medio (`probador`): se inventaba un tipo (`Union[dict`).
+  - Medio (`probador`): se perdían valores por defecto en docstrings.
+- Tras la ronda no hubo otra pasada de `probador` ni de `guardian`.
+- Un aviso de `probador` (128 KB en 48 s) era cosa de las pruebas, que paran el reloj. Con reloj real corta a los 2 s, y ahora hay una prueba.
+- Límites conocidos: los de la especificación.
+- Sin comprobar: los símbolos de los proyectos reales uno a uno (solo recuentos).
+- Pendiente:
+  - 3.2: imports, llamadas, herencia y endpoints.
+  - 3.2: hasta entonces, la web dice «No importa nada» y «Ningún archivo importa otro» en Python, y no es cierto.
+  - 3.5: los textos de la web aún dicen que solo se admiten TypeScript y JavaScript; las marcas de Sphinx (`:class:`) se ven en crudo; el buscador pone el campo `Serializer.signer` antes que la clase `Signer`.
+  - Sin tarea (motor): 1 MB de `b<c<c<…` en un `.ts` tumba la gramática (`crashed`).
+  - Sin tarea (motor): claves en listas, tuplas o `lambda` sin tapar.

@@ -1,6 +1,6 @@
 # Arquitectura
 
-Describe lo que hay hoy (hasta la tarea 2.9). Lo planeado está en `PLAN.md`. Desplegado en <https://glosa-liard.vercel.app>; ver `docs/despliegue.md`.
+Describe lo que hay hoy (hasta la tarea 3.1). Lo planeado está en `PLAN.md`. Desplegado en <https://glosa-liard.vercel.app>; ver `docs/despliegue.md`.
 
 ## Monorepo
 - Gestor: pnpm 12.30.1. `pnpm-workspace.yaml` declara `packages/*` y `apps/*`; hoy existen `packages/engine` y `apps/web`.
@@ -29,7 +29,7 @@ Carpetas y archivos:
 - `src/model`: tipos compartidos y lectura de proyectos guardados (ver «Modelo»).
 - `src/input`: abre un zip o una carpeta y hace el inventario (ver «Entrada e inventario»).
 - `src/protocol.ts`: tipos de los mensajes con el worker (ver «Contratos»).
-- `src/adapters`: el contrato (`types.ts`), el registro (`registry.ts`) y el adaptador de TypeScript y JavaScript (ver «Adaptadores»).
+- `src/adapters`: el contrato (`types.ts`), el registro (`registry.ts`), los adaptadores de TypeScript y JavaScript y de Python, y lo común en `shared/` (ver «Adaptadores»).
 - `src/linking`: une lo que ha dado cada archivo (ver «Enlazador»).
 - `src/analysis`: `coverage.ts` (ver «Cobertura»), `facts/` (ver «Hechos del proyecto») y `schemas/` (ver «Esquemas de base de datos»).
 - `src/security`: tapa claves en textos (ver «Secretos»).
@@ -69,7 +69,7 @@ El progreso tiene las fases `read`, `load`, `parse`, `link` y `generate`. `read`
 
 ### Claves
 - Antes de analizar, `hideSecrets` hace una copia del código con cada carácter de una clave cambiado por una marca (`ꙮ`). Mide lo mismo y no mueve líneas, así que las posiciones valen. Lo que se recorte de ella ya va tapado.
-- El adaptador solo ve esa copia. Después, `maskHidden` cambia las marcas por `***` y `redactSecrets` vuelve a mirar los textos.
+- El adaptador solo ve esa copia, y recibe además `has`, que dice si una ruta está en el inventario (solo lo usa Python). Después, `maskHidden` cambia las marcas por `***` y `redactSecrets` vuelve a mirar los textos.
 - Se tapan símbolos, comentarios, módulos, destinos externos, rutas de endpoints, nombres y tipos de las tablas, diagnósticos, nombre y origen del proyecto. Por archivo con algo tapado sale `secret-redacted` con `params.count`.
 - No se tapan `sources`, las rutas de archivos ni los identificadores (`id`, `moduleId` y `parentId`).
 
@@ -150,6 +150,7 @@ El escape está en `generators/markdown.ts`: escapa el texto del código y solo 
 - El zip lleva `indice.md` y `cobertura.md` siempre, `modulos/<ruta>.md` y `endpoints.md` (si hay) con `include.reference`, y `README.md` si se le da uno. Ese README va tal cual, sin escapar.
 - Un miembro privado no tiene sección.
 - Con origen GitHub, la línea de cada símbolo lleva enlace.
+- Un parámetro de resto sale con su nombre y «(resto)», sin `...` ni `*`: la página no usa la sintaxis de un lenguaje.
 
 ## Generador de README
 Está en `generators/readme`. No importa `fflate`. Los requisitos y los límites conocidos están en `docs/specs/fase-2/2.2-generador-de-readme.md`. La web lo enseña, y lo compara y une con el README existente (ver «Editor de README»).
@@ -351,25 +352,86 @@ La CSP del worker no permite `eval`, y `zod` lo prueba para compilar sus esquema
 ## Contratos
 - `protocol.ts`: `EngineRequest`, `EngineEvent`, `EngineResult` y `EngineErrorCode`. Son solo tipos: el motor no tiene worker. La web lo pone (ver «Worker»).
 - `adapters/types.ts`: `LanguageAdapter` y lo que entrega sin enlazar (`FileExtraction`, `RawImport`, `RawReference`, `RawMount`, `ProjectIndex`, `ImportResolution`).
+  - `ProjectFiles` es un tipo aparte de `ExtractInput`, con `has`. Solo lo mira Python, para saber qué carpetas son paquetes.
   - `RawReference.builtinName`: el método se llama como uno de los tipos integrados (`map`, `get`…). Sin saber de quién es, el nombre no dice nada (R8 de la 1.4).
   - `ImportResolution` puede ser `modules`, `external`, `unresolved` o `exhausted`. `exhausted` significa que se agotó el tope antes de saberlo.
   - `ProjectIndex.has` dice si un archivo está en el proyecto, e `isAnalyzed`, si además se analiza. Con eso se prefiere la fuente a lo compilado.
 
 ## Adaptadores
-Sacan de un árbol lo que declara y usa un archivo, y dicen a qué apunta cada import. Los requisitos están en `docs/specs/fase-1/1.3-adaptador-typescript-simbolos.md` y `docs/specs/fase-1/1.4-enlazador-y-relaciones.md`.
+Sacan de un árbol lo que declara y usa un archivo, y dicen a qué apunta cada import. Python, de momento, solo saca lo que declara. Los requisitos están en `docs/specs/fase-1/1.3-adaptador-typescript-simbolos.md`, `docs/specs/fase-1/1.4-enlazador-y-relaciones.md` y `docs/specs/fase-3/3.1-python-simbolos.md`.
 
 ### Registro
 - `registry.ts` define `SymbolAdapter`: `LanguageAdapter` sin `renderDoc` (planeado en la 4.4). Tiene `id`, `label`, `extensions`, `grammarFor`, `extract` y `resolveImport`.
-- `languageAdapters` es la lista: `typescript` y `javascript`. Sirve como `SourceLanguage[]` en `openInput`. Añadir un lenguaje es añadir una línea.
+- `languageAdapters` es la lista: `typescript`, `javascript` y `python`. Sirve como `SourceLanguage[]` en `openInput`. Añadir un lenguaje es añadir una línea.
 - `typescript` cubre `.ts`, `.tsx`, `.mts` y `.cts` (`.tsx` usa la gramática `tsx`). `javascript` cubre `.js`, `.jsx`, `.mjs` y `.cjs`.
-- Comparten el código. Solo `javascript` entiende CommonJS y usa los tipos del JSDoc cuando el código no los escribe.
+- Los dos comparten el código. Solo `javascript` entiende CommonJS y usa los tipos del JSDoc cuando el código no los escribe.
+- `python` cubre `.py` y `.pyi`, con la gramática `python`.
+
+### Lo común: `adapters/shared`
+| Archivo | Qué hace |
+|---|---|
+| `names.ts` | Topes de símbolos y niveles, y el nombre cualificado. |
+| `source.ts` | Nodos, posiciones y firmas en una línea. |
+| `hash.ts` | El resumen y cómo se monta `hashText` con los símbolos anidados. |
+| `result.ts` | Cuántos símbolos y exportaciones caben, líneas del archivo y el aviso `limit-reached`. |
+| `size.ts` | Bytes UTF-8 del JSON y cuántos elementos caben. |
+
+### Python (`adapters/python`)
+| Archivo | Qué hace |
+|---|---|
+| `adapter.ts` | El adaptador. `resolveImport` responde siempre `unresolved`, sin aviso. |
+| `extract.ts` | `extractFile`: une el resto y saca el espacio de nombres. |
+| `scan.ts` | Una pasada con cursor y sin recursión: comentarios, errores, sangrías, complejidad, `raise`, `yield` y usos de `__all__`. |
+| `declarations.ts` | Qué declara el archivo, desde una pila. |
+| `callable.ts` | Parámetros, decoradores y modificadores, como texto del código. |
+| `context.ts` | Lo que se junta de un archivo y cómo se aplica un docstring a un símbolo. |
+| `docstring.ts` | Qué cadena es un docstring y su texto, sin comillas ni sangría. |
+| `doc-format.ts` | Los estilos de docstring. |
+| `exports.ts` | Qué se exporta. |
+| `hash-text.ts` | Calcula `hashText`. |
+
+Faltan los imports, las llamadas, la herencia y los endpoints (3.2): salen vacíos.
+
+#### Qué es un símbolo
+| En el código | `kind` |
+|---|---|
+| `def` y `async def` de primer nivel; `x = lambda …` | `function` |
+| `class` | `class`; `enum` si hereda de `Enum`, `IntEnum`, `StrEnum`, `Flag` o `IntFlag`; `interface` si hereda de `Protocol` |
+| `def` dentro de una clase; `__init__` | `method`; `constructor` |
+| `@property`, `@cached_property` y sus `setter` | `property`, una sola vez |
+| Asignación o anotación en una clase; valores de un `enum` | `field`; `enum-member` |
+| `self.x = …` en `__init__`, si no está en el cuerpo | `field` |
+| Asignación de primer nivel en mayúsculas o `Final`; las demás | `constant`; `variable` |
+| `type X = …`, `TypeAlias`, `NewType` y `TypeVar` | `type-alias` |
+
+- Lo de un `if`, `try` o `with` de primer nivel cuenta como de primer nivel. No cuentan lo de `if __name__ == "__main__"` ni lo de dentro de una función.
+- Cada `@overload` es un símbolo. Una variable asignada varias veces sale una vez.
+- Los parámetros van sin `self` ni `cls`. `*args` y `**kwargs` llevan `rest`.
+
+#### Visibilidad y exportados
+- Un nombre con `_` delante es `private`; `__x__` es `public`. En un módulo o carpeta con `_` delante, lo demás es `internal`.
+- Con un `__all__` que se entiende (lista o tupla de cadenas, `+=`, `append` y `extend` con literales), se exporta lo que dice.
+- Sin `__all__`, o si no se entiende (lo cambia un bucle o una función, o dos ramas), se exporta lo público de primer nivel que no empieza por `_`.
+- Un `__init__.py` sin `__all__`, fuera de carpetas privadas, exporta además lo de `from .x import y`, con su `from`.
+- Un miembro sale exportado si su clase lo está y es público.
+
+#### Docstrings
+- Es la primera cadena del cuerpo, con prefijo `r`, `u` o ninguno. También la que va justo debajo de una variable o un campo. Un comentario `#` no documenta.
+- Se entienden cuatro estilos: Google, NumPy, reST (`:param`) y Epytext (`@param`). Lo que no se reconoce se queda en la descripción.
+- Las líneas `>>>` son un ejemplo.
+- El tipo del docstring solo se usa si el código no lo lleva. Si el código dice otro, se conserva en el texto.
+- Del docstring de un módulo no se separan secciones: solo resumen y descripción.
+- Cambiar un docstring no cambia `hashText`.
+
+#### Espacio de nombres
+Son las carpetas seguidas hacia arriba que tienen `__init__.py`, unidas con puntos (`app.api`). Sin ninguna, `null`. `analyzeProject` lo permite al pasar `has` con las rutas del inventario. No se miran más de 100 niveles. Un `__init__.py` se llama como su carpeta.
 
 ### Archivos de `adapters/typescript`
 | Archivo | Qué hace |
 |---|---|
 | `adapters.ts` | Define los dos adaptadores y sus reglas. |
 | `extract.ts` | `extractFile`: une el resto, elige el comentario del módulo y aplica el tope de tamaño. |
-| `context.ts` | Lo que se va juntando de un archivo, los topes de símbolos y niveles, el nombre cualificado y a quién pertenece cada comentario. |
+| `context.ts` | Lo que se va juntando de un archivo y a quién pertenece cada comentario. |
 | `declarations.ts` | Declaraciones de primer nivel y de `namespace`, variables y patrones. |
 | `members.ts` | Miembros de clase, interfaz, tipo objeto y enum. |
 | `callable.ts` | Parámetros, tipos y modificadores, como texto del código. |
@@ -378,7 +440,6 @@ Sacan de un árbol lo que declara y usa un archivo, y dicen a qué apunta cada i
 | `comments.ts` | Saca los comentarios del árbol y busca el `/** */` que precede. |
 | `jsdoc.ts` | Lee el texto de un `/** */`. |
 | `hash-text.ts` | Calcula `hashText`. |
-| `size.ts` | Bytes UTF-8 del JSON y cuántos elementos caben. |
 | `source.ts` | Posiciones, nombres y firmas en una línea. |
 | `usage.ts` | Una pasada con cursor y sin recursión: imports, llamadas, herencia, ámbitos, complejidad y errores. |
 | `imports.ts` | Qué trae cada `import`, `export … from` y `require`, y con qué nombres. |
@@ -402,7 +463,7 @@ Dentro de `resolution/`:
 | `patterns.ts` | Patrones con un `*`. Gana el más concreto. |
 | `package-name.ts` | De qué paquete es un import y cuáles son módulos de Node. |
 
-### De un árbol a `FileExtraction`
+### De un árbol a `FileExtraction` (TypeScript y JavaScript)
 1. `collectComments` recoge los comentarios del árbol y se elige el del módulo.
 2. Las sentencias de primer nivel se miran en orden, desde una pila. No hay recorridos recursivos sobre sentencias anidadas en `namespace`, `declare` o errores. Si la señal se cancela, se para.
 3. Cada declaración crea borradores de símbolo, y cada `export` queda anotado.
@@ -423,14 +484,14 @@ No lo pone el adaptador: entrega `hashText`.
 ### Topes
 | Constante | Valor | Al pasarse |
 |---|---|---|
-| `MAX_SYMBOLS` (`context.ts`) | 10.000 símbolos por archivo | `limit-reached`, `params.limit: "symbols"` |
-| `MAX_DEPTH` (`context.ts`) | 32 niveles | `limit-reached`, `params.limit: "depth"` |
-| `MAX_RESULT_BYTES` (`extract.ts`) | 50 MB (52.428.800 bytes UTF-8 del JSON) | Se omite lo que no cabe, `limit: "symbols"` |
-| `MAX_QUALIFIED_NAME` (`context.ts`) | 500 caracteres | Se recorta y acaba en `…` y un resumen del nombre entero |
-| `MAX_SIGNATURE` (`source.ts`) | 1.000 caracteres | Se recorta con `…` |
+| `MAX_SYMBOLS` (`shared/names.ts`) | 10.000 símbolos por archivo | `limit-reached`, `params.limit: "symbols"` |
+| `MAX_DEPTH` (`shared/names.ts`) | 32 niveles | `limit-reached`, `params.limit: "depth"` |
+| `MAX_RESULT_BYTES` (`shared/result.ts`) | 50 MB (52.428.800 bytes UTF-8 del JSON) | Se omite lo que no cabe, `limit: "symbols"` |
+| `MAX_QUALIFIED_NAME` (`shared/names.ts`) | 500 caracteres | Se recorta y acaba en `…` y un resumen del nombre entero |
+| `MAX_SIGNATURE` (`shared/source.ts`) | 1.000 caracteres | Se recorta con `…` |
 | `MAX_CHAIN` (`exports.ts`) | 32 asignaciones en `a = b = …` de CommonJS | La asignación no exporta nada, sin aviso |
 | `MAX_REFERENCES` (`extract.ts`) | 10.000 imports y referencias por archivo, entre todos | `limit-reached`, `params.limit: "references"` |
-| `MAX_THROWS` (`usage.ts`) | 100 por función | El resto no sale, sin aviso |
+| `MAX_THROWS` (`usage.ts` y `python/scan.ts`) | 100 por función | El resto no sale, sin aviso |
 
 En el tope de salida, las exportaciones tienen reservada hasta la mitad del sitio. Los símbolos van antes que los imports y las referencias. Si estos no caben, el aviso es `references`.
 
@@ -491,6 +552,8 @@ Está en `packages/engine/src/linking`. Une lo que cada archivo ha dado por sepa
 
 Las relaciones con el mismo tipo, origen y destinos se juntan y queda la más segura.
 
+Una llamada buscada por el nombre del método solo se une a métodos de su mismo lenguaje. TypeScript y JavaScript cuentan como uno, porque comparten `resolveImport` (`methodsFor`, en `tables.ts`).
+
 ### Topes del enlazador
 | Constante | Valor | Al pasarse |
 |---|---|---|
@@ -539,7 +602,13 @@ Topes principales: 1.000 endpoints y 1.000 montajes por archivo, 50.000 combinac
 | `finding.ts` | Lo común: la marca `***` y los valores de relleno. |
 | `symbols.ts` | `redactSymbol` y `redactDoc`. No modifican lo que reciben. |
 
-No tapa todo: ver los límites conocidos de la especificación.
+`assignments.ts` entiende también las formas de Python:
+- Tipos anotados, como `Optional[str]`, `str | None` o `"Secret"`.
+- Cadenas con prefijo (`b"…"`, `rf"…"`) y de tres comillas.
+- Valores envueltos, como `SecretStr(…)`, `Field(..., default=…)` o `Column(String(50), default=…)`.
+- Valores de respaldo, como `os.getenv("X", "…")` o `x or "…"`.
+
+No tapa todo. Quedan sin tapar las claves en listas o tuplas (`auth=("admin", "…")`), en la segunda rama de un condicional, en una `lambda` y en prosa. El resto, en los límites conocidos de las especificaciones.
 
 ## Hechos del proyecto
 `extractFacts` (`analysis/facts/facts.ts`) recibe los archivos del modelo, el texto de lo leído y una función que tapa claves. Devuelve `ProjectFacts` y sus diagnósticos. Lo llama `analyzeProject`. Los requisitos y los límites conocidos están en `docs/specs/fase-2/2.1-hechos-del-proyecto.md`. La web no tiene una pantalla de hechos: enseña los dos avisos, los usa en el README generado y busca con `existingReadme` el README que ya había.
@@ -725,13 +794,13 @@ Ejecuta `scripts/copy-grammars.mjs [destino]`. Por defecto copia a `apps/web/pub
 Lee todo antes de escribir, para no dejar una copia a medias. Falla con un mensaje si falta algo o el destino está vacío. Los scripts `dev` y `build` de la web lo ejecutan antes de Next.
 
 ### Proyectos de prueba
-`fixtures/projects/` tiene `ts-basic`, `js-basic`, `py-basic` y `cs-basic`, que usan las pruebas del análisis. `ts-basic` y `js-basic` llevan un `expected.json` con lo que debe sacar el adaptador. `node scripts/expected-fixtures.mjs` lo reescribe con lo que sale hoy, así que hay que revisarlo a mano.
+`fixtures/projects/` tiene `ts-basic`, `js-basic`, `py-basic` y `cs-basic`, que usan las pruebas del análisis. `ts-basic`, `js-basic` y `py-basic` llevan un `expected.json` con lo que debe sacar el adaptador. `node scripts/expected-fixtures.mjs` lo reescribe con lo que sale hoy, así que hay que revisarlo a mano.
 
 `ts-workspace` es un proyecto con varios paquetes para probar el enlazador. `ts-api` prueba los endpoints: los cuatro marcos, montajes entre archivos y falsos amigos (`axios`, `Map`, `supertest`). Sus `expected.json` tienen otro formato, resumido en líneas (`files`, `exports`, `relations` y `diagnostics`, entre otros). El mismo script los reescribe.
 
 `facts` mezcla Node, Python y .NET para probar los hechos. Su `expected.json` lleva `facts`, con cada origen como `archivo:línea`, y `diagnostics`. El mismo script lo reescribe.
 
-`fixtures/broken/` tiene código roto: llave sin cerrar, archivo cortado, conflicto de Git, vacío, codificación mala y Flow.
+`fixtures/broken/` tiene código roto: llave sin cerrar, archivo cortado, conflicto de Git, vacío, codificación mala y Flow. En Python: cortado, conflicto de Git, vacío, codificación mala, sangría mezclada, Python 2 y un docstring y un paréntesis sin cerrar.
 
 `sample` es el ejemplo de la web: una aplicación inventada de TypeScript. `scripts/pack-sample.mjs [destino]` la empaqueta como `taller.zip`, por defecto en `apps/web/public/sample` (fuera de git). Salen siempre los mismos bytes. No entran `node_modules` ni los `.env*`, salvo `.env.example`. `dev` y `build` de la web lo ejecutan. El `.gitignore` del ejemplo descarta `scratch/`, que está en git a propósito: un cambio nuevo ahí necesita `git add -f`.
 
@@ -876,6 +945,7 @@ Los requisitos están en `docs/specs/fase-1/1.10-referencia-y-ficha.md`.
 - El código sale de `sources` del proyecto guardado en memoria.
 - Los archivos que fallaron salen en el índice con su motivo.
 - El constructor enseña también las llamadas de `new` apuntadas en su clase.
+- La ficha enseña los parámetros que documenta el comentario de una clase.
 
 | Dónde | Qué hay |
 |---|---|

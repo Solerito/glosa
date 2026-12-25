@@ -615,3 +615,24 @@ describe("R26: una por clase, origen y destinos", () => {
     expect(calls[0]?.at.span.startOffset).toBe(files["a.ts"].indexOf("g()"));
   });
 });
+
+describe("por el nombre, solo los métodos que se pueden llamar", () => {
+  it("un método de Python no es destino de una llamada de TypeScript o JavaScript", async () => {
+    const python = "class A:\n    def save(self): pass\n";
+    expect(await relations({ "a.ts": "x().save();", "b.py": python })).toEqual([]);
+    expect(
+      await relations({ "a.js": "x().save();", "b.py": python, "c.ts": "class C { save() {} }" }),
+    ).toEqual(["a.js calls c.ts#C.save inferred"]);
+  });
+
+  it("ni cuenta para el tope de candidatos", async () => {
+    const python = Array.from({ length: 11 }, (_, i) => `class P${i}:\n    def save(self): pass\n`);
+    const result = await link({
+      "a.ts": "x().save();",
+      "b.py": python.join(""),
+      "c.ts": "class C { save() {} }",
+    });
+    expect(result.relations.map(relationLine)).toEqual(["a.ts calls c.ts#C.save inferred"]);
+    expect(result.diagnostics).toEqual([]);
+  });
+});

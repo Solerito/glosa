@@ -120,7 +120,7 @@ describe("createSectionRenderer", () => {
   });
 
   it("lo mismo con los fixtures", async () => {
-    for (const name of fixtureProjects().filter((n) => n.startsWith("ts") || n.startsWith("js"))) {
+    for (const name of fixtureProjects().filter((n) => /^(ts|js|py)/.test(n))) {
       expect(check(await analyze(fixtureFiles(name)))).toBeGreaterThan(0);
     }
   });

@@ -93,8 +93,10 @@ function parameters(symbol: SymbolNode, anchors: ReadonlySet<string>): string | 
     const value = defaultValue === null ? "" : ` = ${defaultValue}`;
     const text = documented.get(name) ?? "";
     documented.delete(name);
+    // Con palabras: `...` o `*` es la sintaxis de un lenguaje, y aquí no se sabe de cuál.
+    const note = rest ? ` (${TEXTS.rest})` : "";
     return [
-      codeSpan(`${rest ? "..." : ""}${name}${mark}${value}`, true),
+      `${codeSpan(`${name}${mark}${value}`, true)}${note}`,
       codeSpan(type?.text ?? "", true),
       oneLine(text, anchors, true),
     ];
