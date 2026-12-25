@@ -1,5 +1,6 @@
 // De quién depende cada archivo en C# (R1 a R5 de la 3.4).
 import { describe, expect, it } from "vitest";
+import { extract } from "./adapter-helpers";
 import { link, relationLine } from "./linking-helpers";
 
 const imports = async (files: Record<string, string>) => {
@@ -161,5 +162,76 @@ describe("el mismo nombre en dos namespaces (R5)", () => {
       "Two/Item.cs": "namespace Shared;\npublic class Item {}\n",
     };
     expect(await imports(files)).toEqual(["One/A.cs imports One/Item.cs"]);
+  });
+});
+
+describe("lo que no se guarda (L4)", () => {
+  it("el archivo no lleva un namespace propio aparte del de cada tipo", async () => {
+    const found = await extract("namespace A; class B {}", "a.cs");
+    expect(found.scoped).not.toHaveProperty("space");
+  });
+});
+
+describe("lo que tapa a un tipo", () => {
+  const types = "namespace N; public class Customer {}";
+  const found = async (body: string) =>
+    (await link({ "r.cs": types, "a.cs": `using N; ${body}` })).relations.map(relationLine);
+
+  it.each([
+    [
+      "nameof de una propiedad heredada",
+      "class B { public int Customer; } class A : B { string S = nameof(Customer); }",
+    ],
+    [
+      "nameof sobre una variable",
+      "class A { void F(string Customer) { var s = nameof(Customer.Length); } }",
+    ],
+    [
+      "case de una variable",
+      "class A { void F(int x) { const int Customer = 1; switch (x) { case Customer: break; } } }",
+    ],
+    [
+      "una alternativa de is",
+      "class A { const int Customer = 1; bool F(int x) => x is Customer or 2; }",
+    ],
+  ])("%s que se llama como un tipo no une archivos", async (_, body) => {
+    expect(await found(body)).not.toContain("a.cs imports r.cs");
+  });
+
+  it.each([
+    ["case de un tipo", "class A { void F(object o) { switch (o) { case Customer: break; } } }"],
+    [
+      "is de un tipo, aunque un campo se llame igual",
+      "class A { int Customer; bool F(object o) => o is Customer; }",
+    ],
+  ])("%s sí une", async (_, body) => {
+    expect(await found(body)).toContain("a.cs imports r.cs");
+  });
+});
+
+describe("un alias de dentro de un namespace", () => {
+  const types = {
+    "r.cs": "namespace App { public class Repo {} }",
+    "o.cs": "namespace Other { public class Repo {} }",
+  };
+  const found = async (source: string) =>
+    (await link({ ...types, "a.cs": source })).relations.map(relationLine);
+
+  it("con `namespace X;` de archivo también gana", async () => {
+    const source =
+      "namespace App.Sub; using Repo = Other.Repo; class X { void F() { new Repo(); } }";
+    expect(await found(source)).toContain("a.cs#X.F instantiates o.cs#Repo");
+  });
+
+  it("no vale fuera de su namespace", async () => {
+    const source = `namespace Third { using Repo = Other.Repo; class Y {} }
+namespace App.Sub { class X { void F() { new Repo(); } } }`;
+    expect(await found(source)).toContain("a.cs#App.Sub.X.F instantiates r.cs#Repo");
+  });
+
+  it("a un tipo de fuera tapa a los del proyecto", async () => {
+    const source =
+      "namespace App.Sub { using Repo = External.Repo; class X { void F() { new Repo(); } } }";
+    expect((await found(source)).filter((line) => line.includes("X.F "))).toEqual([]);
   });
 });

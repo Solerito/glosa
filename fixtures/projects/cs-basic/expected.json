@@ -1678,7 +1678,7 @@
     "constants": [],
     "diagnostics": [],
     "scoped": {
-      "space": "",
+      "root": "global::",
       "declared": ["Glosa.Fixtures.Catalog"],
       "spaces": [
         { "symbol": "s:Catalog.cs#IShelf~0", "space": "Glosa.Fixtures.Catalog" },
@@ -1956,7 +1956,9 @@
             "routes": [],
             "isExcluded": false,
             "guards": [],
-            "isQualified": false
+            "isQualified": false,
+            "isRenamed": false,
+            "signature": [null]
           },
           {
             "symbol": "s:Catalog.cs#Shelf.Walk~0",
@@ -1973,7 +1975,9 @@
             "routes": [],
             "isExcluded": false,
             "guards": [],
-            "isQualified": false
+            "isQualified": false,
+            "isRenamed": false,
+            "signature": []
           },
           {
             "symbol": "s:Catalog.cs#Shelf.CountAsync~0",
@@ -1990,7 +1994,9 @@
             "routes": [],
             "isExcluded": false,
             "guards": [],
-            "isQualified": false
+            "isQualified": false,
+            "isRenamed": false,
+            "signature": [null]
           }
         ],
         "routes": [],
@@ -2730,7 +2736,7 @@
     "constants": [],
     "diagnostics": [],
     "scoped": {
-      "space": "",
+      "root": "global::",
       "declared": ["Glosa.Fixtures.Old", "Glosa.Fixtures.Compat"],
       "spaces": [
         { "symbol": "s:Compat.cs#Glosa.Fixtures.Old.Store~0", "space": "Glosa.Fixtures.Old" },
@@ -2879,7 +2885,9 @@
             "routes": [],
             "isExcluded": false,
             "guards": [],
-            "isQualified": false
+            "isQualified": false,
+            "isRenamed": false,
+            "signature": []
           },
           {
             "symbol": "s:Compat.cs#Glosa.Fixtures.Old.Store.Modern~0",
@@ -2896,7 +2904,9 @@
             "routes": [],
             "isExcluded": false,
             "guards": [],
-            "isQualified": false
+            "isQualified": false,
+            "isRenamed": false,
+            "signature": []
           },
           {
             "symbol": "s:Compat.cs#Glosa.Fixtures.Old.Store.Legacy~0",
@@ -2913,7 +2923,9 @@
             "routes": [],
             "isExcluded": false,
             "guards": [],
-            "isQualified": false
+            "isQualified": false,
+            "isRenamed": false,
+            "signature": []
           },
           {
             "symbol": "s:Compat.cs#Glosa.Fixtures.Old.Store.lock~0",
@@ -2930,7 +2942,9 @@
             "routes": [],
             "isExcluded": false,
             "guards": [],
-            "isQualified": false
+            "isQualified": false,
+            "isRenamed": false,
+            "signature": ["int"]
           }
         ],
         "routes": [],
@@ -3419,7 +3433,7 @@
     "constants": [],
     "diagnostics": [],
     "scoped": {
-      "space": "",
+      "root": "global::",
       "declared": ["Glosa.Fixtures"],
       "spaces": [
         { "symbol": "s:Library.cs#Book~0", "space": "Glosa.Fixtures" },
@@ -4450,7 +4464,7 @@
     "constants": [],
     "diagnostics": [],
     "scoped": {
-      "space": "",
+      "root": "global::",
       "declared": ["Glosa.Fixtures.Catalog"],
       "spaces": [
         { "symbol": "s:Money.cs#Money~0", "space": "Glosa.Fixtures.Catalog" },
@@ -4598,7 +4612,9 @@
             "routes": [],
             "isExcluded": false,
             "guards": [],
-            "isQualified": false
+            "isQualified": false,
+            "isRenamed": false,
+            "signature": ["Money"]
           },
           {
             "symbol": "s:Money.cs#TaxedPrice.CompareTo~0",
@@ -4615,7 +4631,9 @@
             "routes": [],
             "isExcluded": false,
             "guards": [],
-            "isQualified": false
+            "isQualified": false,
+            "isRenamed": false,
+            "signature": ["TaxedPrice"]
           },
           {
             "symbol": "s:Money.cs#TaxedPrice.Describe~0",
@@ -4632,7 +4650,9 @@
             "routes": [],
             "isExcluded": false,
             "guards": [],
-            "isQualified": false
+            "isQualified": false,
+            "isRenamed": false,
+            "signature": ["int"]
           }
         ],
         "routes": [],
@@ -4939,7 +4959,7 @@
     "constants": [],
     "diagnostics": [],
     "scoped": {
-      "space": "",
+      "root": "global::",
       "declared": [],
       "spaces": [{ "symbol": "s:Program.cs#Program~0", "space": "" }],
       "opens": [

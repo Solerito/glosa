@@ -127,6 +127,13 @@ const RELEVANT = [
   "method_declaration",
 ];
 /** Hojas en las que no hay nada que mirar: puede haber cientos de miles. */
+/** Lo que envuelve a un tipo sin cambiar cuál es. */
+const WRAPPERS: ReadonlySet<string> = new Set([
+  "nullable_type",
+  "ref_type",
+  "array_type",
+  "pointer_type",
+]);
 const INERT: ReadonlySet<string> = new Set([
   "identifier",
   "predefined_type",
@@ -155,6 +162,8 @@ class Walk {
   private readonly seen = new Set<string>();
   private readonly types: TypeUse[] = [];
   private readonly seenTypes = new Set<string>();
+  /** Los nodos de tipo ya mirados. */
+  private readonly seenNodes = new Set<number>();
   private readonly spaces: ScopedModule["spaces"] = [];
   private readonly opens: ScopedOpen[] = [];
   private readonly members: ScopedModule["members"] = [];
@@ -211,7 +220,7 @@ class Walk {
       imports: this.imports,
       references,
       scoped: {
-        space: "",
+        root: "global::",
         declared: [...new Set(this.namespaces.names.values())],
         spaces: this.spaces,
         opens: this.opens,
@@ -504,54 +513,44 @@ class Walk {
     if (node.type === "predefined_type") {
       return textOf(this.source, node) === "object" ? null : OUTSIDE;
     }
-    if (node.type === "tuple_type") {
-      this.push(frame, childrenOf(node));
-      return null;
-    }
+    this.typesIn(frame, node);
     const ref = typeRefOf(this.source, node);
     if (!ref) return null;
-    this.addType({ ...frame, node }, ref, {});
-    // Los argumentos genéricos, que pueden ir en cualquier tramo del nombre.
-    this.useTypeArguments(frame, node);
     const root = ref.name.split(".", 1)[0] as string;
     return isTypeParameter(frame.scope, root) ? null : ref;
   }
 
   /**
-   * Los argumentos genéricos, que pueden ir en cualquier tramo del nombre. Con tope y por los tramos
-   * del propio nombre: recorrer el subárbol en cada nivel de `A<A<A<…>>>` es cuadrático.
+   * Los tipos que hay en lo escrito, también por dentro de genéricos, tuplas y arrays. A un nodo se
+   * llega desde arriba y otra vez con el recorrido: se mira una sola vez en todo el archivo, o el
+   * coste se dobla con cada nivel de anidación.
    */
-  private useTypeArguments(frame: Frame, written: SyntaxNode): void {
+  private typesIn(frame: Frame, written: SyntaxNode): void {
     const pending = [written];
-    let lists = 0;
-    for (let next = 0; next < pending.length && lists < 32; next += 1) {
-      let node: SyntaxNode | null = pending[next] as SyntaxNode;
-      for (let step = 0; node && step < 32 && lists < 32; step += 1) {
-        const part: SyntaxNode | null =
-          node.type === "qualified_name" ? node.childForFieldName("name") : node;
-        const list = part?.type === "generic_name" ? childOf(part, "type_argument_list") : null;
-        if (list) {
-          lists += 1;
-          for (const child of childrenOf(list).slice(0, 16)) {
-            const inner = typeRefOf(this.source, child);
-            if (inner) this.addType({ ...frame, node: child }, inner, {});
-            if (child.type !== "tuple_type") pending.push(child);
-            else {
-              for (const element of childrenOf(child).slice(0, 16)) {
-                const type = element.childForFieldName("type");
-                const ref = type && typeRefOf(this.source, type);
-                if (type && ref) this.addType({ ...frame, node: type }, ref, {});
-                if (type) pending.push(type);
-              }
-            }
-          }
+    for (let next = 0; next < pending.length; next += 1) {
+      const node = pending[next] as SyntaxNode;
+      if (this.seenNodes.has(node.id)) continue;
+      this.seenNodes.add(node.id);
+      if (node.type === "tuple_type" || node.type === "function_pointer_type") {
+        for (const child of childrenOf(node)) {
+          const type = child.childForFieldName("type");
+          if (type) pending.push(type);
         }
-        node =
-          node.type === "qualified_name"
-            ? node.childForFieldName("qualifier")
-            : node.type === "nullable_type" || node.type === "array_type"
-              ? node.childForFieldName("type")
-              : null;
+      } else if (WRAPPERS.has(node.type)) {
+        const type = node.childForFieldName("type");
+        if (type) pending.push(type);
+      } else {
+        const ref = typeRefOf(this.source, node);
+        if (!ref) continue;
+        this.addType({ ...frame, node }, ref, {});
+        // Los argumentos genéricos, que pueden ir en cualquier tramo del nombre.
+        for (let at: SyntaxNode | null = node; at; ) {
+          const isQualified: boolean = at.type === "qualified_name";
+          const part: SyntaxNode | null = isQualified ? at.childForFieldName("name") : at;
+          const list = part?.type === "generic_name" ? childOf(part, "type_argument_list") : null;
+          for (const child of list ? childrenOf(list) : []) pending.push(child);
+          at = isQualified ? at.childForFieldName("qualifier") : null;
+        }
       }
     }
   }
@@ -698,16 +697,20 @@ class Walk {
     };
   }
 
-  /** Un nombre que puede ser el de un tipo: solo une archivos si lo es. */
+  /**
+   * Un nombre que puede ser el de un tipo o el de otra cosa: solo une archivos si es un tipo y nada lo
+   * tapa. Las variables se miran aquí; los miembros, al enlazar.
+   */
   private mayBeType(frame: Frame, node: SyntaxNode | undefined): void {
     if (!node || node.endIndex - node.startIndex > 500) return;
+    let ref: TypeRef | null = null;
     if (node.type === "identifier" || node.type === "generic_name") {
-      const ref = typeRefOf(this.source, node);
-      if (ref && !findLocal(frame.scope, ref.name)) this.addType({ ...frame, node }, ref, {});
+      ref = typeRefOf(this.source, node);
     } else if (node.type === "member_access_expression" || node.type === "qualified_name") {
-      const name = textOf(this.source, node).replace(/\s+/g, "");
-      this.addType({ ...frame, node }, { name, arity: 0 }, { isChain: true });
+      ref = { name: textOf(this.source, node).replace(/\s+/g, ""), arity: 0 };
     }
+    if (!ref || findLocal(frame.scope, ref.name.split(".", 1)[0] as string)) return;
+    this.addType({ ...frame, node }, ref, { isChain: true });
   }
 
   private invocation(frame: Frame): void {
@@ -990,9 +993,22 @@ class Walk {
     if (!this.routable.has(frame.type) || draft.visibility !== "public") return;
     if (draft.modifiers.includes("static") || draft.typeParameters.length > 0) return;
     if (draft.kind === "method") {
-      const action = actionOf(this.source, draft.name, attributesOf(this.source, frame.node));
+      const signature = parameters.map((parameter) => this.signatureOf(frame, parameter));
+      const attributes = attributesOf(this.source, frame.node);
+      const action = actionOf(this.source, draft.name, signature, attributes);
       this.actions.push({ symbol, span: draft.span, ...action });
     }
+  }
+
+  private signatureOf(frame: Frame, parameter: SyntaxNode): string | null {
+    const written = parameter.childForFieldName("type");
+    if (!written) return "";
+    const names = written.descendantsOfType("identifier");
+    if (names.some((name) => name && isTypeParameter(frame.scope, textOf(this.source, name)))) {
+      return null;
+    }
+    // La `?` de una referencia no cambia la firma.
+    return textOf(this.source, written).replace(/[\s?]|global::/g, "");
   }
 
   private typeDeclaration(frame: Frame): void {
@@ -1058,6 +1074,8 @@ class Walk {
       }
     }
     const isRecord = frame.node.type === "record_declaration";
+    // Una vez: con miles de parámetros y de modificadores, mirarlo en cada uno los multiplica.
+    const isPartial = this.isPartial(frame.node);
     for (const parameter of childrenOf(list)) {
       if (parameter.type !== "parameter") continue;
       const name = parameter.childForFieldName("name");
@@ -1071,7 +1089,7 @@ class Walk {
       } else if (!declared.has(textOf(this.source, name))) {
         declareLocal(frame.scope, nameOf(this.source, name), createLocal(ref));
         const written = nameOf(this.source, name);
-        if (written !== null && this.isPartial(frame.node)) {
+        if (written !== null && isPartial) {
           this.captured.push({
             symbol: this.idOf(frame.type) as SymbolId,
             name: written,

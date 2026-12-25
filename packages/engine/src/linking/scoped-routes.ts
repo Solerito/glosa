@@ -17,10 +17,11 @@ import type { Steps } from "./steps";
 import type { Group, ModuleTable, Tables } from "./tables";
 
 const MAX_PATH = 1_000;
+/** Rutas distintas de una clase. */
+const MAX_CLASS_ROUTES = 64;
 /** Constantes unas dentro de otras, y clases unas encima de otras. */
 const MAX_DEPTH = 8;
 const MAX_LEVELS = 64;
-const ANY_ARITY = -1;
 
 interface Resolved {
   text: string;
@@ -41,13 +42,31 @@ interface Info {
   area: string | null;
 }
 
+/** Lo escrito en un método, y en cuál: sus nombres se leen desde él. */
+type Written<T> = T & { from: SymbolId };
+
 interface Action {
   written: ScopedAction;
   symbol: ExtractedSymbol;
-  /** Sus atributos, si son del marco. */
-  verbs: ScopedAction["verbs"];
-  routes: RouteTemplate[];
+  /** Sus atributos, si son del marco, y los de los métodos que sustituye. */
+  verbs: Written<ScopedAction["verbs"][number]>[];
+  routes: Written<RouteTemplate>[];
+  name: string;
+  isRenamed: boolean;
+  isExcluded: boolean;
+  /** No se sabe seguro a qué método sustituye, o si lo sustituyen. */
+  isDoubtful: boolean;
 }
+
+/** Un método que otro de más abajo puede sustituir. */
+interface Target {
+  depth: number;
+  action: Action;
+}
+
+const OVERRIDABLE: ReadonlySet<string> = new Set(["virtual", "override", "abstract"]);
+/** Sobrecargas con el mismo número de parámetros que se comparan. */
+const MAX_OVERLOADS = 16;
 
 export class ScopedRoutes {
   private readonly tables: Tables;
@@ -145,11 +164,16 @@ export class ScopedRoutes {
       const isFramework =
         (isUsed || written.isQualified) &&
         !written.guards.some((name) => this.isOwn(place, name, attributeSuffix));
+      const from = symbol.id;
       const action: Action = {
         written,
         symbol,
-        verbs: isFramework ? written.verbs : [],
-        routes: isFramework ? written.routes : [],
+        verbs: isFramework ? written.verbs.map((verb) => ({ ...verb, from })) : [],
+        routes: isFramework ? written.routes.map((route) => ({ ...route, from })) : [],
+        name: written.name,
+        isRenamed: written.isRenamed === true,
+        isExcluded: written.isExcluded,
+        isDoubtful: false,
       };
       const same = this.actions.get(group);
       if (same) same.push(action);
@@ -196,23 +220,30 @@ export class ScopedRoutes {
     const dot = ref.lastIndexOf(".");
     const name = ref.slice(dot + 1);
     let holder: Group | null = null;
+    let doubtful = false;
     if (dot >= 0) {
-      const owner = this.scoped.typeOf(place, ref.slice(0, dot), ANY_ARITY);
+      const owner = this.scoped.holderOf(place, ref.slice(0, dot).split(".", MAX_LEVELS));
       const [type] = owner?.groups ?? [];
       if (owner?.groups.length === 1 && type) {
         const [found] = this.names.classMember(type, name, "all", false).found;
         holder = found?.kind === "group" ? found.group : null;
+        doubtful = owner.doubtful;
       }
     } else {
       for (let group = place.group; group && !holder; group = group.parent) {
         const [found] = this.names.classMember(group, name, "all", false).found;
         holder = found?.kind === "group" ? found.group : null;
+        // De una base de fuera puede venir otra con ese nombre.
+        if (!holder) doubtful ||= this.scoped.hasUnknownBase(group);
       }
     }
+    /** Lo que vale la constante encontrada, sin dar por seguro que sea esa. */
+    const seen = (value: Resolved | null) =>
+      value && doubtful ? { ...value, isExact: false } : value;
     const symbol = holder?.symbols.find(({ id }) => this.constants.has(id));
     if (!symbol) return null;
     let value = this.values.get(symbol.id);
-    if (value !== undefined) return value;
+    if (value !== undefined) return seen(value);
     if (depth >= MAX_DEPTH) return null;
     // Mientras se resuelve, no se sabe: así una que se nombra a sí misma termina.
     this.values.set(symbol.id, null);
@@ -220,7 +251,7 @@ export class ScopedRoutes {
     const at = this.scoped.placeAt(symbol);
     value = at && this.join(at, pieces, depth + 1);
     this.values.set(symbol.id, value);
-    return value;
+    return seen(value);
   }
 
   private join(place: Place, pieces: readonly PathPiece[], depth: number): Resolved {
@@ -249,6 +280,13 @@ export class ScopedRoutes {
     return { ...this.resolve(place, written), raw: written.raw };
   }
 
+  /** Una ruta leída desde el método donde se escribió, que puede no ser el que la atiende. */
+  private templateAt(from: SymbolId, written: RouteTemplate): Template | null {
+    const symbol = this.tables.symbol(from);
+    const table = symbol && this.tables.module(symbol.moduleId);
+    return table ? this.template(this.scoped.placeOf(table, from), written) : null;
+  }
+
   /** La clase y las que tiene encima, de abajo arriba. */
   private levels(group: Group): Group[] {
     const levels = [group];
@@ -269,29 +307,108 @@ export class ScopedRoutes {
     return levels;
   }
 
-  /** Las acciones propias y heredadas. Una que sustituye a otra se queda con sus atributos. */
+  /**
+   * Las acciones de una clase y sus bases. La que sustituye a otra se queda con sus atributos; si no
+   * se puede asegurar cuál sustituye, ninguna de ellas sale segura.
+   */
   private actionsOf(levels: readonly Group[]): Action[] {
-    const found = new Map<string, Action>();
-    /** Las que sustituyen a una de la base: heredan sus atributos. */
-    const overriding = new Set<string>();
-    for (const level of levels) {
+    const targets = new Map<string, Target[]>();
+    for (const [depth, level] of levels.entries()) {
       for (const action of this.actions.get(level) ?? []) {
-        if (!this.steps.spend()) return [...found.values()];
-        const types = action.symbol.callable?.parameters.map(({ type }) => type?.text) ?? [];
-        const key = `${action.symbol.name}(${types.join(",")})`.slice(0, MAX_PATH);
-        const derived = found.get(key);
-        if (derived && overriding.has(key)) {
-          const verbs = [...derived.verbs, ...action.verbs].slice(0, MAX_LEVELS);
-          const routes = [...derived.routes, ...action.routes].slice(0, MAX_LEVELS);
-          const isExcluded = derived.written.isExcluded || action.written.isExcluded;
-          const written = { ...derived.written, isExcluded };
-          found.set(key, { ...derived, written, verbs, routes });
-          if (!action.symbol.modifiers.includes("override")) overriding.delete(key);
-        } else if (!derived) {
-          found.set(key, action);
-          if (action.symbol.modifiers.includes("override")) overriding.add(key);
-        }
+        if (!this.steps.spend()) return [];
+        if (!action.symbol.modifiers.some((word) => OVERRIDABLE.has(word))) continue;
+        const key = overloadOf(action);
+        const same = targets.get(key);
+        if (!same) targets.set(key, [{ depth, action }]);
+        else if (same.length < MAX_OVERLOADS * levels.length) same.push({ depth, action });
       }
+    }
+    const claimed = new Set<Action>();
+    const doubtful = new Set<Action>();
+    const signatures = new Set<string>();
+    const found: Action[] = [];
+    for (const [depth, level] of levels.entries()) {
+      for (const action of this.actions.get(level) ?? []) {
+        if (!this.steps.spend()) return found;
+        if (claimed.has(action)) continue;
+        // La de la base con la misma firma queda tapada.
+        const signature = `${action.symbol.name}(${typesOf(action)})`.slice(0, MAX_PATH);
+        if (signatures.has(signature)) continue;
+        signatures.add(signature);
+        const own = doubtful.has(action) ? { ...action, isDoubtful: true } : action;
+        found.push(this.overridden(own, depth, targets, claimed, doubtful));
+      }
+    }
+    return found;
+  }
+
+  /** El único sitio donde se decide a qué método sustituye otro. */
+  private overridden(
+    action: Action,
+    depth: number,
+    targets: ReadonlyMap<string, readonly Target[]>,
+    claimed: Set<Action>,
+    doubtful: Set<Action>,
+  ): Action {
+    let merged = action;
+    let current = action;
+    let at = depth;
+    while (current.symbol.modifiers.includes("override")) {
+      let best = 0;
+      let picks: Target[] = [];
+      for (const target of targets.get(overloadOf(current)) ?? []) {
+        if (!this.steps.spend()) return merged;
+        if (target.depth <= at || claimed.has(target.action)) continue;
+        const score = likeness(current, target.action);
+        if (score > best) {
+          best = score;
+          picks = [target];
+        } else if (score === best && target.depth === picks[0]?.depth) picks.push(target);
+      }
+      const [pick] = picks;
+      if (!pick) break;
+      if (picks.length > 1) {
+        for (const other of picks) doubtful.add(other.action);
+        return { ...merged, isDoubtful: true };
+      }
+      claimed.add(pick.action);
+      merged = {
+        ...merged,
+        verbs: this.capped([...merged.verbs, ...pick.action.verbs], verbKey),
+        routes: this.capped([...merged.routes, ...pick.action.routes], routeKey),
+        name: merged.isRenamed || !pick.action.isRenamed ? merged.name : pick.action.name,
+        isRenamed: merged.isRenamed || pick.action.isRenamed,
+        isExcluded: merged.isExcluded || pick.action.isExcluded,
+        isDoubtful: merged.isDoubtful || best === 1,
+      };
+      current = pick.action;
+      at = pick.depth;
+    }
+    return merged;
+  }
+
+  /** Sin repetir y con el mismo tope que las de una clase. */
+  private capped<T>(items: readonly T[], keyOf: (item: T) => string): T[] {
+    const found = new Map(items.map((item) => [keyOf(item), item]));
+    this.missing ||= found.size > MAX_CLASS_ROUTES;
+    return [...found.values()].slice(0, MAX_CLASS_ROUTES);
+  }
+
+  /**
+   * Las rutas de una clase sin repetir y con tope: se cruzan con cada acción, y miles de partes de
+   * un `partial` pueden traer miles.
+   */
+  private distinct(routes: readonly Template[]): Template[] {
+    const found = new Map<string, Template>();
+    for (const route of routes) {
+      if (!this.steps.spend()) break;
+      const key = `${route.isExact} ${route.text}`;
+      if (found.has(key)) continue;
+      if (found.size >= MAX_CLASS_ROUTES) {
+        this.missing = true;
+        break;
+      }
+      found.set(key, route);
     }
     return [...found.values()];
   }
@@ -307,35 +424,36 @@ export class ScopedRoutes {
       const isPublic = group.symbols.some((it) => it.visibility === "public");
       const isAbstract = group.symbols.some((it) => it.modifiers.includes("abstract"));
       if (!isPublic || isAbstract || symbol.typeParameters.length > 0) continue;
-      // ASP.NET no descubre las anidadas en otra clase.
+      // El marco no descubre las anidadas en otra clase.
       const parent = symbol.parentId && this.tables.symbol(symbol.parentId);
       if (parent && parent.kind !== "namespace") continue;
       const levels = this.levels(group);
       const infos = levels.flatMap((level) => this.infos.get(level) ?? []);
       if (!infos.some(({ isMarked, hasBase }) => isMarked || hasBase)) continue;
       if (infos.some(({ isExcluded }) => isExcluded)) continue;
-      const routes = infos.find((info) => info.routes.length > 0)?.routes ?? [];
+      const routes = this.distinct(infos.find((info) => info.routes.length > 0)?.routes ?? []);
       const area = infos.find((info) => info.area !== null)?.area ?? null;
       const name = this.infos.get(group)?.name ?? symbol.name;
       for (const action of this.actionsOf(levels)) {
         if (!this.steps.spend()) return;
-        if (action.written.isExcluded) continue;
+        if (action.isExcluded) continue;
         if (!this.emit(action, { name, area, routes }, add)) return;
       }
     }
   }
 
   private emit(
-    { written, symbol, verbs, routes }: Action,
+    { written, symbol, verbs, routes, name, isDoubtful }: Action,
     controller: { name: string; area: string | null; routes: readonly Template[] },
     add: (endpoint: Endpoint) => boolean,
   ): boolean {
-    type Entry = ScopedAction["verbs"][number];
+    type Entry = Action["verbs"][number];
     const plain = verbs.filter(({ template }) => template === null);
     const entries: Entry[] = verbs.filter(({ template }) => template !== null);
     for (const template of routes) {
-      if (plain.length === 0) entries.push({ method: "ANY", template, isUnknown: false });
-      else for (const verb of plain) entries.push({ ...verb, template });
+      const { from } = template;
+      if (plain.length === 0) entries.push({ method: "ANY", template, isUnknown: false, from });
+      else for (const verb of plain) entries.push({ ...verb, template, from });
     }
     if (routes.length === 0) entries.push(...plain);
     // Sin nada escrito, solo se llega a él si la ruta de la clase lleva su nombre.
@@ -343,15 +461,20 @@ export class ScopedRoutes {
       // Sin `[Route]` en ningún sitio, se llega por una ruta convencional, que no se adivina.
       this.missing ||= controller.routes.length === 0;
       if (!controller.routes.some(({ raw }) => /\[action\]/i.test(raw))) return true;
-      entries.push({ method: "ANY", template: null, isUnknown: false });
+      entries.push({ method: "ANY", template: null, isUnknown: false, from: symbol.id });
     }
     const table = this.tables.module(symbol.moduleId);
-    const place = table && this.scoped.placeOf(table, symbol.id);
     const framework = table?.extraction.scoped?.routes.framework;
-    if (!table || !place || !framework) return true;
+    if (!table || !framework) return true;
     const { slots } = framework;
-    for (const { method, template, isUnknown } of entries) {
-      const own = template && this.template(place, template);
+    // Un atributo repetido no da otra ruta, y cruzarlo con las de la clase multiplica el trabajo.
+    const unique = new Map<string, Omit<Entry, "template"> & { own: Template | null }>();
+    for (const { template, ...entry } of entries) {
+      if (!this.steps.spend()) return false;
+      const own = template && this.templateAt(entry.from, template);
+      unique.set(`${entry.method} ${entry.isUnknown} ${own?.raw} ${own?.text}`, { ...entry, own });
+    }
+    for (const { method, own, isUnknown } of unique.values()) {
       const isAbsolute = !!own && own.text.startsWith("/");
       let bases: readonly (Template | null)[] = isAbsolute ? [null] : controller.routes;
       if (bases.length === 0) {
@@ -364,12 +487,13 @@ export class ScopedRoutes {
       }
       for (const base of bases) {
         if (!this.steps.spend()) return false;
-        let isExact = !isUnknown && (base?.isExact ?? true) && (own?.isExact ?? true);
+        let isExact =
+          !isDoubtful && !isUnknown && (base?.isExact ?? true) && (own?.isExact ?? true);
         const fill = (text: string) =>
           text.replace(/\[[^[\]]{1,40}\]/g, (token) => {
             const key = token.toLowerCase();
             if (key === slots.controller) return controller.name;
-            if (key === slots.action) return written.name;
+            if (key === slots.action) return name;
             if (key !== slots.area) return token;
             if (controller.area === null) isExact = false;
             return controller.area ?? token;
@@ -412,6 +536,30 @@ export class ScopedRoutes {
     };
   }
 }
+
+const typesOf = ({ symbol }: Action): string =>
+  (symbol.callable?.parameters ?? []).map(({ type }) => type?.text).join(",");
+
+/** Por nombre y número de parámetros: solo entre estos puede uno sustituir a otro. */
+const overloadOf = ({ symbol, written }: Action): string =>
+  `${symbol.name}/${written.signature?.length ?? 0}`;
+
+/**
+ * Cuánto se parecen las firmas: 4, escritas igual; 3, iguales sin contar la nulabilidad; 2, la de la
+ * base admite un parámetro de tipo; 1, no se sabe (un alias, un nombre calificado).
+ */
+function likeness(derived: Action, base: Action): number {
+  if (typesOf(derived) === typesOf(base)) return 4;
+  const own = derived.written.signature ?? [];
+  const other = base.written.signature ?? [];
+  if (own.every((type, at) => type !== null && type === other[at])) return 3;
+  return own.every((type, at) => other[at] === null || type === other[at]) ? 2 : 1;
+}
+
+const routeKey = ({ raw, from }: Written<RouteTemplate>): string => `${from} ${raw}`;
+
+const verbKey = ({ method, isUnknown, template, from }: Action["verbs"][number]): string =>
+  template ? `${method} ${isUnknown} ${from} ${template.raw}` : `${method} ${isUnknown}`;
 
 /** Empieza por `/`, sin barras repetidas ni final. Una pasada. */
 function pathOf(text: string): string {

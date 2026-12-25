@@ -7,6 +7,7 @@ import type { ImportResolution, OpenName, ProjectIndex, ProjectUnit } from "../t
 /** De un archivo de proyecto; más allá no se lee. */
 const MAX_TEXT = 1_000_000;
 const MAX_ITEMS = 2_000;
+const MAX_NAME_PARTS = 64;
 const MAX_VALUE = 300;
 /** Carpetas hacia arriba. */
 const MAX_DEPTH = 64;
@@ -21,7 +22,7 @@ interface Projects {
   files: Map<string, FilePath[]>;
   /** Los `Directory.Build.props`, por carpeta. */
   props: Map<string, FilePath>;
-  units: Map<string, ProjectUnit & { packages: string[] }>;
+  units: Map<string, ProjectUnit & { packages: Set<string> }>;
   folders: Map<string, string>;
   items: Map<FilePath, Items>;
 }
@@ -144,11 +145,11 @@ function unitFor(projects: Projects, index: ProjectIndex, folder: string) {
     if (props || at === "") break;
     at = folderOf(at);
   }
-  const packages: string[] = [];
+  const packages = new Set<string>();
   const opens: OpenName[] = [];
   for (const source of sources) {
     const items = itemsOf(projects, index, source);
-    for (const name of items.packages) packages.push(name);
+    for (const name of items.packages) packages.add(name);
     for (const open of items.usings) opens.push(open);
   }
   found = { folder, packages, opens };
@@ -179,9 +180,13 @@ export function resolveImport(
   }
   if (isWithin(specifier, "System")) return { kind: "external", packageName: null };
   const projects = projectsOf(index);
-  let found: string | null = null;
-  for (const name of unitFor(projects, index, folderFor(projects, from)).packages) {
-    if (isWithin(specifier, name) && name.length > (found?.length ?? 0)) found = name;
+  const { packages } = unitFor(projects, index, folderFor(projects, from));
+  // Se prueban sus comienzos, del más largo al más corto, y no cada paquete: el coste es el del
+  // nombre, que es lo que el enlazador ya gasta en `Steps` al pedirlo.
+  let name = specifier;
+  for (let part = 0; part < MAX_NAME_PARTS && name !== ""; part += 1) {
+    if (packages.has(name)) return { kind: "external", packageName: name };
+    name = name.slice(0, Math.max(name.lastIndexOf("."), 0));
   }
-  return { kind: "external", packageName: found };
+  return { kind: "external", packageName: null };
 }

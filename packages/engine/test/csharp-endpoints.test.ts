@@ -276,3 +276,93 @@ describe("nameof en una plantilla", () => {
     expect((await run({ "a.cs": source })).lines).toEqual(["GET /r/Get exact AController.Get"]);
   });
 });
+
+describe("constantes de ruta que pueden ser otra cosa (L2)", () => {
+  const paths = 'static class Paths { public const string Base = "/wrong"; }\n';
+  const run_ = async (source: string) => (await run({ "a.cs": source })).lines;
+
+  it("un miembro que se llama como la clase de la constante la tapa", async () => {
+    const source = `${paths}class Settings { public string Base; }
+class A { Settings Paths; void M(WebApplication w) { w.MapGet(Paths.Base, () => 1); } }`;
+    expect(await run_(source)).toEqual(["GET /{Paths.Base} inferred -"]);
+  });
+
+  it("con una base de fuera, la de la clase que la contiene no es segura", async () => {
+    const source = `class Outer { const string Path = "/outer";
+  class A : External { void M(WebApplication w) { w.MapGet(Path, () => 1); } } }`;
+    expect(await run_(source)).toEqual(["GET /outer inferred -"]);
+  });
+
+  it("la propia y la calificada siguen siendo seguras", async () => {
+    const source = `${paths}class A : External { const string Own = "/own";
+  void M(WebApplication w) { w.MapGet(Own, () => 1); w.MapGet(Paths.Base, () => 1); } }`;
+    expect(await run_(source)).toEqual(["GET /own exact -", "GET /wrong exact -"]);
+  });
+});
+
+describe("qué método sustituye a cuál", () => {
+  const base = (members: string, derived: string, head = "B<T>", used = "B<Book>") => `${mvc}
+[ApiController][Route("[controller]/[action]")]
+public abstract class ${head} : ControllerBase { ${members} }
+public class CController : ${used} { ${derived} }
+public class Book {}`;
+
+  it("dos que podrían ser la sustituida: ninguna sale segura ni se quita", async () => {
+    const source = base(
+      "[HttpGet] public virtual void G(T a) {} [HttpPost] public virtual void G(U a) {}",
+      "[NonAction] public override void G(Book a) {}",
+      "B<T, U>",
+      "B<Book, Book>",
+    );
+    expect(await lines(source)).toEqual(["GET /C/G inferred B.G", "POST /C/G inferred B.G~1"]);
+  });
+
+  it("con el tipo escrito de otra forma no es segura", async () => {
+    const source = base(
+      "[HttpGet] public virtual void G(Models.Book a) {}",
+      "public override void G(Book a) {}",
+    );
+    expect(await lines(source)).toEqual(["GET /C/G inferred CController.G"]);
+  });
+
+  it("la que coincide gana a la que solo podría", async () => {
+    const source = base(
+      "[HttpGet] public virtual void G(T a) {} [HttpPost] public virtual void G(int a) {}",
+      "[NonAction] public override void G(int a) {}",
+    );
+    expect(await lines(source)).toEqual(["GET /C/G exact B.G"]);
+  });
+
+  it("int y int? son dos firmas si la base tiene las dos", async () => {
+    const source = base(
+      "[HttpGet] public virtual void G(int a) {} [HttpPost] public virtual void G(int? a) {}",
+      "[NonAction] public override void G(int? a) {}",
+    );
+    expect(await lines(source)).toEqual(["GET /C/G exact B.G"]);
+  });
+
+  it("sustituir a través de una clase intermedia genérica", async () => {
+    const source = `${mvc}
+[ApiController][Route("[controller]")]
+public abstract class A<T> : ControllerBase { [HttpPut] public virtual void G(T a) {} }
+public abstract class M : A<Book> { public override void G(Book a) {} }
+public class CController : M { public override void G(Book a) {} }
+public class Book {}`;
+    expect(await lines(source)).toEqual(["PUT /C exact CController.G"]);
+  });
+
+  it("solo los de object y los filtros de Controller no son acciones", async () => {
+    const source = `${mvc}
+[Route("a/[action]")] public class XController : Controller {
+  public override bool Equals(object? o) => true;
+  public override int GetHashCode() => 1;
+  public override string ToString() => "";
+  public override void OnActionExecuting(ActionExecutingContext c) {}
+  public void Equals(int a, int b) {}
+  public void OnActionExecuted(int id) {} }`;
+    expect(await lines(source)).toEqual([
+      "ANY /a/Equals exact XController.Equals~1",
+      "ANY /a/OnActionExecuted exact XController.OnActionExecuted",
+    ]);
+  });
+});

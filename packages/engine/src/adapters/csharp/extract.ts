@@ -132,7 +132,7 @@ function fillUsage(result: FileExtraction, usage: Usage, free: number): boolean 
     return fitted.kept;
   };
   result.scoped = {
-    space: scoped.space,
+    ...(scoped.root !== undefined && { root: scoped.root }),
     declared: keep(scoped.declared),
     spaces: keep(has(scoped.spaces)),
     opens: keep(scoped.opens),

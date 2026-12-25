@@ -16,7 +16,7 @@ import type {
 import { Names } from "./names";
 import { type Outcome, References } from "./references";
 import { Routes } from "./routes";
-import { Scoped } from "./scoped";
+import { type Heritage, Scoped } from "./scoped";
 import { Steps } from "./steps";
 import { type ModuleTable, Tables } from "./tables";
 
@@ -132,19 +132,19 @@ class Linker {
       this.linkImports(table);
     }
     // La herencia de todos va antes que las llamadas de cualquiera.
+    const scopedHeritage: Heritage[] = [];
     for (const table of tables.modules) {
       for (const reference of table.extraction.references) {
         if (reference.kind !== "extends" && reference.kind !== "implements") continue;
         if (!steps.spend()) break;
-        if (!table.extraction.scoped) {
-          this.inherited.set(reference, references.inheritance(table, reference));
-          continue;
-        }
-        const found = this.scoped.inheritance(table, reference);
-        this.inherited.set(reference, found?.outcome ?? null);
-        if (found) this.kinds.set(reference, found.kind);
+        if (table.extraction.scoped) scopedHeritage.push({ table, reference });
+        else this.inherited.set(reference, references.inheritance(table, reference));
       }
     }
+    this.scoped.inheritAll(scopedHeritage, ({ reference }, found) => {
+      this.inherited.set(reference, found?.outcome ?? null);
+      if (found) this.kinds.set(reference, found.kind);
+    });
     this.scoped.isReady = true;
     for (const table of tables.modules) {
       relations.startModule();

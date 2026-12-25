@@ -102,8 +102,8 @@ export interface TypeUse extends TypeRef {
  * archivo que lo trae. El enlazador busca en ellos con sus propias reglas.
  */
 export interface ScopedModule {
-  /** El de lo que se escribe fuera de todo tipo. */
-  space: string;
+  /** Lo que va delante de un nombre escrito completo, desde el espacio global. */
+  root?: string;
   /** Todos los que declara, tengan o no tipos. */
   declared: string[];
   /** El de cada símbolo de primer nivel. */
@@ -154,6 +154,13 @@ export interface ScopedAction {
   symbol: SymbolId;
   /** Lo que sustituye a `[action]`. */
   name: string;
+  /** El nombre está escrito en un atributo: lo hereda quien sustituya al método. */
+  isRenamed?: boolean;
+  /**
+   * El tipo de cada parámetro, escrito siempre igual, para saber qué método sustituye a cuál; `null`
+   * si depende de un parámetro de tipo.
+   */
+  signature?: (string | null)[];
   verbs: { method: Endpoint["method"]; template: RouteTemplate | null; isUnknown: boolean }[];
   routes: RouteTemplate[];
   isExcluded: boolean;

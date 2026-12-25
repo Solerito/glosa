@@ -334,3 +334,31 @@ describe("using dentro del namespace", () => {
     ).toEqual([expect.stringContaining("calls l.cs#Repo.Load")]);
   });
 });
+
+describe("miembros de dos tipos con el mismo nombre (L1)", () => {
+  const config = (space: string, loader: string) =>
+    `namespace ${space} { public static class Config { public static ${loader} Current; }
+public class ${loader} { public void Load() {} } }`;
+
+  it("abiertos los dos, ninguno es seguro", async () => {
+    const found = await relations({
+      "a.cs": config("A", "One"),
+      "b.cs": config("B", "Two"),
+      "c.cs": "using A; using B; class X { void F() { Config.Current.Load(); } }",
+    });
+    expect(found.filter((line) => line.startsWith("c.cs#X.F calls"))).toEqual([
+      "c.cs#X.F calls a.cs#One.Load|b.cs#Two.Load ambiguous",
+    ]);
+  });
+
+  it("si solo uno tiene el miembro, sigue sin ser seguro", async () => {
+    const found = await relations({
+      "a.cs": config("A", "One"),
+      "b.cs": "namespace B { public static class Config { } }",
+      "c.cs": "using A; using B; class X { void F() { Config.Current.Load(); } }",
+    });
+    expect(found.filter((line) => line.startsWith("c.cs#X.F calls"))).toEqual([
+      "c.cs#X.F calls a.cs#One.Load inferred",
+    ]);
+  });
+});

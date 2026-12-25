@@ -203,7 +203,16 @@ type OnlyPython =
 
 /** De la 3.4: solo los pone C#. */
 type OnlyCsharp =
-  "args" | "arity" | "isAttribute" | "isChain" | "receiverArity" | "scoped" | "through";
+  | "args"
+  | "arity"
+  | "isAttribute"
+  | "isChain"
+  | "isRenamed"
+  | "receiverArity"
+  | "root"
+  | "scoped"
+  | "signature"
+  | "through";
 
 export type NoGaps = [
   Expect<Gaps<StoredProject>>,

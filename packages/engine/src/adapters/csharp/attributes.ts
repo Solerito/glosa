@@ -144,20 +144,33 @@ export function verbOf(source: string, node: SyntaxNode): Endpoint["method"] | n
   return found ? methodOf(found[1] as string) : null;
 }
 
-/** Los verbos, rutas y exclusiones de un método; los dos primeros vacíos si no dice nada. */
-/** Los de `object` y los filtros de `Controller`: se sustituyen, y no son acciones. */
-const NOT_ACTIONS: ReadonlySet<string> = new Set([
-  "ToString",
-  "GetHashCode",
-  "Equals",
-  "OnActionExecuting",
-  "OnActionExecuted",
-  "OnActionExecutionAsync",
+/**
+ * Los de `object` y los filtros de `Controller`, con los tipos de sus parámetros: se sustituyen, y no
+ * son acciones. Una sobrecarga propia con el mismo nombre sí lo es.
+ */
+const NOT_ACTIONS: ReadonlyMap<string, readonly string[]> = new Map([
+  ["ToString", []],
+  ["GetHashCode", []],
+  ["Equals", ["object"]],
+  ["OnActionExecuting", ["actionexecutingcontext"]],
+  ["OnActionExecuted", ["actionexecutedcontext"]],
+  ["OnActionExecutionAsync", ["actionexecutingcontext", "actionexecutiondelegate"]],
 ]);
 
+const isNotAction = (name: string, signature: readonly (string | null)[]) => {
+  const types = NOT_ACTIONS.get(name);
+  return (
+    types !== undefined &&
+    types.length === signature.length &&
+    types.every((type, at) => signature[at]?.split(".").at(-1)?.toLowerCase() === type)
+  );
+};
+
+/** Los verbos, rutas y exclusiones de un método; los dos primeros vacíos si no dice nada. */
 export function actionOf(
   source: string,
   name: string,
+  signature: (string | null)[],
   attributes: readonly Attribute[],
 ): Omit<ScopedAction, "symbol" | "span"> {
   const ours = attributes.filter(isFramework);
@@ -165,6 +178,7 @@ export function actionOf(
   const routes = routesOf(source, ours);
   // ASP.NET quita el `Async` del final.
   let action = name.replace(/(?<=.)Async$/, "");
+  let isRenamed = false;
   let isExcluded = false;
   const guards: string[] = [];
   let qualified = false;
@@ -187,11 +201,12 @@ export function actionOf(
       const value = positional[0];
       if (value && isText(value)) action = templateOf(source, value).raw;
       else if (value?.type === "identifier") action = nameOf(source, value) ?? action;
+      isRenamed = true;
     } else if (attribute.name !== "Route") continue;
     guards.push(attribute.name);
     qualified ||= isQualified(attribute);
   }
-  // Los que solo se sustituyen no son acciones.
-  isExcluded ||= NOT_ACTIONS.has(name);
-  return { name: action, verbs, routes, isExcluded, guards, isQualified: qualified };
+  isExcluded ||= isNotAction(name, signature);
+  const found = { name: action, verbs, routes, isExcluded, guards, isQualified: qualified };
+  return { ...found, isRenamed, signature };
 }
