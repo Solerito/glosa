@@ -1,0 +1,116 @@
+// R11 de la 3.6, con 1 MB de cualquier texto en menos de 1 s, y las propiedades que valen para
+// cualquiera: no mueve líneas, tapar dos veces es como una y `hideSecrets` mide lo mismo.
+import * as fc from "fast-check";
+import { describe, expect, it } from "vitest";
+import { redactSecrets } from "../src";
+import { hideSecrets, maskHidden } from "../src/security/redact";
+import { KNOWN, RANDOM } from "./secrets-helpers";
+import { fastest, SECRETS_LIMIT, SECRETS_TIMEOUT } from "./timing";
+
+const MB = 1_048_576;
+const fill = (unit: string) => unit.repeat(Math.ceil(MB / unit.length));
+
+const HOSTILE: [string, string][] = [
+  ["corchetes abiertos", `password = ${"[".repeat(MB)}`],
+  ["corchetes abiertos con nombre", fill("password = [")],
+  ["paréntesis abiertos con nombre", fill("password=(")],
+  ["llaves abiertas con nombre", fill("password: {")],
+  ["anidados y cerrados", `${"password=[".repeat(50_000)}${"]".repeat(50_000)}`],
+  ["sumas", `password = ${fill('"a" + ')}"a"`],
+  ["sumas sin nombre", fill('"a" + ')],
+  ["textos pegados", `password = ${fill('"a1b2" ')}`],
+  ["trozos de un formato", fill('"AKIA" + ')],
+  ["comillas sin cerrar", `password = ["${fill("'x ")}`],
+  ["comillas escapadas", `password = [${fill('"\\')}`],
+  ["comillas sueltas", `password = ${"\"'".repeat(MB / 2)}`],
+  ["tres comillas", fill('password = ["""')],
+  ["condicionales", `password = ${fill("a ? ")}`],
+  ["condicionales completos", fill("password = a ? b : ")],
+  ["condicionales de Python", `password = ${fill('"a1b2" if x else ')}`],
+  ["lambdas", `password = ${fill("lambda: ")}`],
+  ["flechas", `password = ${fill("x => ")}`],
+  ["funciones", fill("password = function () { return ")],
+  ["new", fill("password = new ")],
+  ["comentarios de bloque sin cerrar", `password = [${fill("/* ")}`],
+  ["comentarios con nombre", fill("password = /* ")],
+  ["auth", fill("auth=(")],
+  ["auth de lista", fill("auth: [")],
+  ["NetworkCredential", fill("NetworkCredential(")],
+  ["parámetros", `https://a.test/?${fill("token=a&")}`],
+  ["parámetros seguidos", fill("?token=a")],
+  ["opciones -e", fill("-e PASSWORD=")],
+  ["-e sin nombre", fill("-e ")],
+  ["curl -u", fill("curl -u ")],
+  ["muchos curl", fill("curl ")],
+  ["-u dentro de una orden", `curl ${fill("-u a:b ")}`],
+  ["cabeceras", fill('"X-Api-Key: ')],
+  ["Basic", fill("Authorization: Basic ")],
+  ["textos al azar", fill(`"${RANDOM.mixed}" `)],
+  ["textos al azar sueltos", fill(`${RANDOM.mixed} `)],
+  ["una tira enorme", fill(RANDOM.mixed)],
+  ["tira entre comillas sin cerrar", `"${fill(`${RANDOM.mixed} `)}`],
+  ["cortos sin llegar", fill(`${RANDOM.mixed.slice(0, 31)} `)],
+  ["claves partidas", fill(`"${KNOWN.aws[0]}" + "${KNOWN.aws[1]}" `)],
+  ["una lista enorme", `PASSWORDS = [${fill('"a1b2c3", ')}]`],
+  ["objetos enormes", `password = {${fill('a: "b1c2d3", ')}}`],
+  ["paréntesis con una comilla al final", `${fill("password=(")}"a1b2"`],
+  ["corchetes con comillas", fill('password=["a1b2",')],
+  ["llamadas con comillas", fill('password=a("x",')],
+  // Volver atrás por la línea en cada nombre es cuadrático (A2).
+  ["índice con nombre y asignación", fill('password: a[token="y"]="x";')],
+  ["índice tras índice", fill('password["token"]="x";')],
+  ["plantillas de varias líneas", fill("password = [`\n")],
+  ["comentarios tras el signo", fill("password = // a\n")],
+  ["expresiones regulares", fill('s.replace(/"/g, ""); password = "a1b2";')],
+  ["barras de división", fill("password = a / ")],
+  ["condiciones encadenadas", `password = ${fill('a > 1 ? "a1b2" : ')}`],
+];
+
+describe("R11: 1 MB en menos de 1 s", () => {
+  it.each(HOSTILE)("R11: %s", { timeout: SECRETS_TIMEOUT }, (_, text) => {
+    expect(fastest(() => redactSecrets(text), SECRETS_LIMIT)).toBeLessThan(SECRETS_LIMIT);
+    expect(fastest(() => hideSecrets(text), SECRETS_LIMIT)).toBeLessThan(SECRETS_LIMIT);
+  });
+});
+
+const piece = fc.oneof(
+  fc.constantFrom("password", "tokens", "auth", "api_key", "curl", " -u ", "-e ", "a:b1c2d3"),
+  fc.constantFrom("=", ":", " = ", "?", "?token=", "&", "+", " + ", ",", "=>", " if ", " else "),
+  fc.constantFrom("(", ")", "[", "]", "{", "}", "<", ">", ".", ".join(", "new ", "lambda "),
+  fc.constantFrom('"', "'", "`", '"""', "\\", "\\n", "\n", "\r\n", " ", "// ", "# ", "/* ", "*/"),
+  fc.constantFrom("abc123", "hunter2!", "letmein", RANDOM.mixed, RANDOM.hex32, KNOWN.aws[0]),
+  fc.constantFrom(KNOWN.aws[1], "Authorization: Basic ", "dXNlcjpwYXNz", "-----BEGIN ", "***"),
+  fc.string({ maxLength: 4 }),
+);
+const source = fc.array(piece, { maxLength: 30 }).map((pieces) => pieces.join(""));
+
+describe("R5, R9 y R10: con cualquier texto", () => {
+  it("R9: los saltos no cambian y tapar dos veces es como una", async () => {
+    await fc.assert(
+      fc.property(source, fc.boolean(), (text, extended) => {
+        const once = redactSecrets(text, { extended });
+        expect(redactSecrets(once.text, { extended })).toEqual({ text: once.text, count: 0 });
+        expect(once.text.split("\n")).toHaveLength(text.split("\n").length);
+        if (once.count === 0) expect(once.text).toBe(text);
+      }),
+      { numRuns: 4_000 },
+    );
+  });
+
+  it("R10: `hideSecrets` mide lo mismo y no mueve líneas ni barras", async () => {
+    await fc.assert(
+      fc.property(source, fc.boolean(), (text, extended) => {
+        const hidden = hideSecrets(text, { extended });
+        expect(hidden).toHaveLength(text.length);
+        for (let at = 0; at < text.length; at += 1) {
+          if (hidden[at] !== text[at]) expect("\r\n\\").not.toContain(text[at]);
+        }
+        const masked = maskHidden(hidden);
+        expect(redactSecrets(masked.text, { extended }).text.split("\n")).toHaveLength(
+          text.split("\n").length,
+        );
+      }),
+      { numRuns: 2_000 },
+    );
+  });
+});

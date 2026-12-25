@@ -1,6 +1,6 @@
 // Las claves privadas en PEM: se conservan las líneas de marca y el número de líneas. Sirve igual
 // para una clave escrita en una cadena con `\n`.
-import type { Finding } from "./finding";
+import { type Finding, type Group, newGroup } from "./finding";
 
 const BEGIN = /-----BEGIN [A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----/g;
 /** Saltos de línea, escritos o de verdad. */
@@ -44,7 +44,7 @@ function redactBody(
   body: string,
   offset: number,
   closed: boolean,
-  group: number,
+  group: Group,
   isCode: boolean,
 ): Finding[] {
   const isKey = isCode ? isKeyLineInCode : isKeyLine;
@@ -85,6 +85,6 @@ export function privateKeys(text: string, found: Finding[], isCode = false): voi
     const next = starts[index + 1]?.index ?? text.length;
     const closed = end >= 0 && end <= next;
     const body = text.slice(from, closed ? end : next);
-    for (const finding of redactBody(body, from, closed, index, isCode)) found.push(finding);
+    for (const finding of redactBody(body, from, closed, newGroup(), isCode)) found.push(finding);
   }
 }
