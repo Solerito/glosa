@@ -4,7 +4,7 @@ import { createRequire } from "node:module";
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import { analyzeToReference, goToSection, heading, openFolder, openHome } from "./app.ts";
-import { expect, test } from "./fixtures.ts";
+import { expect, settled, test } from "./fixtures.ts";
 
 // `fflate` es del motor. Los bytes, sin decodificar: `strFromU8` quitaría la marca de orden.
 const { unzipSync } = createRequire(
@@ -195,7 +195,7 @@ test("R9 R12: taking every section of Glosa out gives the original, without a ne
   await openHome(page);
   await openFolder(page, FILES);
   await analyzeToReference(page);
-  await page.waitForLoadState("networkidle");
+  await settled(page);
   await context.setOffline(true);
   await openReadme(page);
   await button(page, "Ver diferencias en Instalación").click();

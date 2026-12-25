@@ -1,7 +1,7 @@
 /** El recorrido entero de la 1.12: de la portada a borrar, con y sin red. */
 import type { Page, Request } from "@playwright/test";
 import { analyzeToReference, goToSection, heading, openHome, openSample } from "./app.ts";
-import { expect, test } from "./fixtures.ts";
+import { expect, settled, test } from "./fixtures.ts";
 import { brokenLinks, download } from "./zip.ts";
 
 const SAVED = "Guardado en este navegador.";
@@ -114,7 +114,7 @@ for (const [how, reload] of [
     if (reload) await page.reload();
     await expect(heading(page, "Referencia")).toBeVisible();
     // Lo que se descarga tarde llega solo, sin haber visitado ninguna de sus pantallas.
-    await page.waitForLoadState("networkidle");
+    await settled(page);
 
     await context.setOffline(true);
     await lookAround(page);

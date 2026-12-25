@@ -1,4 +1,4 @@
-import { test as base, expect, type Page } from "@playwright/test";
+import { test as base, expect, type Page, type Request } from "@playwright/test";
 
 declare global {
   interface Window {
@@ -12,7 +12,50 @@ interface Watch {
   requests: string[];
 }
 
-export const test = base.extend<{ watch: Watch; repoGuard: undefined }>({
+/** Lo que cada página está descargando y cuándo cambió por última vez. */
+const traffic = new WeakMap<Page, { pending: Set<Request>; changed: number }>();
+
+/** Sigue las descargas de una página. La de la prueba ya se sigue; las de otro contexto, no. */
+export function track(page: Page) {
+  const state = { pending: new Set<Request>(), changed: Date.now() };
+  traffic.set(page, state);
+  const over = (request: Request) => {
+    state.pending.delete(request);
+    state.changed = Date.now();
+  };
+  page.on("request", (request) => {
+    // Lo que sale de la memoria no usa la red.
+    if (!/^https?:/.test(request.url())) return;
+    state.pending.add(request);
+    state.changed = Date.now();
+  });
+  page.on("requestfinished", over);
+  page.on("requestfailed", over);
+}
+
+/**
+ * Espera a que no quede nada por descargar. `waitForLoadState("networkidle")` no sirve sin otra
+ * navegación: si la red ya estuvo quieta una vez, responde al momento con descargas en marcha.
+ */
+export async function settled(page: Page) {
+  const state = traffic.get(page);
+  if (!state) throw new Error("Falta `track(page)` antes de abrir nada.");
+  await expect
+    .poll(() => (state.pending.size === 0 ? Date.now() - state.changed : 0), {
+      message: "sin descargas pendientes",
+      timeout: 30_000,
+    })
+    .toBeGreaterThan(500);
+}
+
+export const test = base.extend<{ watch: Watch; repoGuard: undefined; tracked: undefined }>({
+  tracked: [
+    async ({ page }, use) => {
+      track(page);
+      await use(undefined);
+    },
+    { auto: true },
+  ],
   // Toda prueba simula `/api/repo`: si una petición se escapa, no llega al servidor y falla.
   repoGuard: [
     async ({ context }, use) => {

@@ -762,6 +762,7 @@ Solo lo puede hacer él.
   - Usar un método de extensión no une los archivos en el diagrama de dependencias: solo cuentan los tipos nombrados (R3).
   - Un tipo con 16.300 niveles de `[]` hace fallar ese archivo.
 - A mano, en Brave, con `davidfowl/TodoApi`, público y con Minimal APIs: sus once rutas con `MapGet`, `MapPost`, `MapPut` y `MapDelete`, contrastadas con el código, y el diagrama de dependencias. Sin errores en la consola.
+- La CI falló en WebKit por las pruebas, no por la web: `networkidle` responde al momento si la red ya estuvo quieta, y se cortaba la red con descargas en marcha. Ahora esperan con `settled` (`apps/web/e2e/fixtures.ts`).
 - Sin comprobar: los archivos que tumban la gramática, en el navegador; el comportamiento esperado de ASP.NET, contra un .NET en marcha.
 - Pendiente:
   - 3.5: la web con los cuatro lenguajes.

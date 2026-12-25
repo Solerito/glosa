@@ -5,7 +5,7 @@ import type { Download, Page } from "@playwright/test";
 import { goToSection, heading } from "./app.ts";
 import { grid, openProject, SHOP } from "./diagrams.ts";
 import { chooseType, drawing, openFilters } from "./diagrams-screen.ts";
-import { expect, test } from "./fixtures.ts";
+import { expect, settled, test } from "./fixtures.ts";
 
 const SLACK = process.env.CI ? 3 : 1;
 
@@ -92,7 +92,7 @@ test("R1 R2 R3 R14 R15: the five types, their filters and what the address says,
   test.slow();
   await openProject(page, APP);
   await expect(page.getByText("Guardado en este navegador.")).toBeVisible();
-  await page.waitForLoadState("networkidle");
+  await settled(page);
   await context.setOffline(true);
   await goToSection(page, "Diagramas");
   for (const [label, name] of TYPES) {
@@ -213,7 +213,7 @@ test("R10 R11 R12 R13: what is downloaded is what is seen, and nothing is asked 
   await openFilters(page);
   await page.getByRole("checkbox", { name: "Enseñar paquetes externos" }).check();
   await expect(page.getByText("4 cajas y 4 líneas.")).toBeVisible();
-  await page.waitForLoadState("networkidle");
+  await settled(page);
   context.on("request", (request) => requests.push(request.url()));
 
   let downloads = 0;

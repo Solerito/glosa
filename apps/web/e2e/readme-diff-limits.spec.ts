@@ -4,7 +4,7 @@ import { createRequire } from "node:module";
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import { analyzeToReference, goToSection, heading, openFolder, openHome } from "./app.ts";
-import { expect, test } from "./fixtures.ts";
+import { expect, settled, test } from "./fixtures.ts";
 
 // `fflate` es del motor.
 const { unzipSync } = createRequire(
@@ -139,7 +139,7 @@ test("R14 security: a hostile README asks for nothing, runs nothing and stays ou
   await expect(page.locator("[data-result]")).toContainText("evil.test/foto.png");
   await expect(page.locator("main :is(img, iframe, script, style, object)")).toHaveCount(0);
   await expect(page.locator('main a[href^="javascript:" i]')).toHaveCount(0);
-  await page.waitForLoadState("networkidle");
+  await settled(page);
   expect(await page.evaluate(() => (window as { pwned?: number }).pwned)).toBeUndefined();
   expect(watch.requests.filter((url) => !/^(blob:)?http:\/\/localhost:3100\//.test(url))).toEqual(
     [],

@@ -5,7 +5,7 @@ import type { Page } from "@playwright/test";
 import { goToSection, heading } from "./app.ts";
 import { openProject } from "./diagrams.ts";
 import { chooseType, drawing, openFilters } from "./diagrams-screen.ts";
-import { expect, test } from "./fixtures.ts";
+import { expect, settled, test } from "./fixtures.ts";
 
 async function open(page: Page, files: Record<string, string>) {
   await openProject(page, files);
@@ -91,7 +91,7 @@ test("R10 R11 R12: the PNG looks like the SVG in both themes, with any name", as
   await openFilters(page);
   await page.getByRole("checkbox", { name: "Enseñar paquetes externos" }).check();
   await expect(page.getByText("5 cajas y 5 líneas.")).toBeVisible();
-  await page.waitForLoadState("networkidle");
+  await settled(page);
   const before = watch.requests.length;
   for (const theme of ["Claro", "Oscuro"]) {
     await page.getByRole("radio", { name: theme }).check();

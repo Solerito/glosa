@@ -3,7 +3,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { test as bare, type Page } from "@playwright/test";
 import { goToSection, heading } from "./app.ts";
 import { box, canvas, grid, muteLayout, openDiagram, openProject, SHOP, seen } from "./diagrams.ts";
-import { expect, test } from "./fixtures.ts";
+import { expect, settled, test, track } from "./fixtures.ts";
 
 const SLACK = process.env.CI ? 3 : 1;
 
@@ -26,7 +26,7 @@ test("R3 R9 to R13 R15 R16: keyboard, documentation and back, and the table, als
   await openProject(page, SHOP);
   await expect(page.getByText("Guardado en este navegador.")).toBeVisible();
   // Con el proyecto abierto y lo suyo descargado, sin red.
-  await page.waitForLoadState("networkidle");
+  await settled(page);
   await context.setOffline(true);
   await openDiagram(page);
   await expect(page.getByText("4 cajas y 3 líneas. Nada se oculta por tamaño.")).toBeVisible();
@@ -230,10 +230,11 @@ bare(
   "R1 R16: after a timeout without network, another worker places the diagram",
   async ({ page, context, browserName }) => {
     bare.skip(browserName !== "chromium", "WebKit no lee su caché con la red simulada apagada");
+    track(page);
     await muteLayout(page);
     await openProject(page, SHOP);
     await expect(page.getByText("Guardado en este navegador.")).toBeVisible();
-    await page.waitForLoadState("networkidle");
+    await settled(page);
     await context.setOffline(true);
     await goToSection(page, "Diagramas");
     await expect(page.getByText("ha tardado más de 5 segundos")).toBeVisible({ timeout: 10_000 });
