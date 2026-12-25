@@ -37,7 +37,7 @@ const MAX_USES = 100_000;
 
 /** Los que declaran una ruta cuando se les da la función: `app.get("/x")(f)`. */
 const ROUTE_DECORATORS: ReadonlySet<string> = new Set(
-  "get post put patch delete head options route api_route".split(" "),
+  "get post put patch delete head options route api_route websocket".split(" "),
 );
 
 /** Los que meten rutas en `urlpatterns`, y en qué argumento van. */
@@ -50,6 +50,8 @@ const LIST_METHODS: ReadonlyMap<string, number> = new Map([
 /** Los métodos que declaran o montan rutas. */
 const ROUTE_CALLS: ReadonlySet<string> = new Set([
   "add_url_rule",
+  "add_api_route",
+  "add_api_websocket_route",
   "include_router",
   "register_blueprint",
   "mount",
@@ -112,6 +114,11 @@ export interface Made {
   isConditional: boolean;
 }
 
+/** `self.x = algo(…)`. */
+export interface Saved extends Pick<Made, "name" | "call" | "at" | "scope"> {
+  cls: ClassInfo;
+}
+
 export interface Usage {
   module: Scope;
   imports: FoundImport[];
@@ -121,6 +128,7 @@ export interface Usage {
   /** Los decoradores con paréntesis y las llamadas que pueden montar rutas. */
   calls: CallSite[];
   made: Made[];
+  saved: Saved[];
   decorators: Decorator[];
   returns: { scope: Scope; name: string }[];
   /** Lo que se asigna o se suma a `urlpatterns` en el módulo. */
@@ -174,6 +182,7 @@ class Walk {
       uses: [],
       calls: [],
       made: [],
+      saved: [],
       decorators: [],
       returns: [],
       urlpatterns: [],
@@ -744,6 +753,10 @@ class Walk {
           bound.writes += 1;
         } else if (value) {
           this.write(bound, scope, assigned, node.startIndex, frame.fallback);
+        }
+        if (value?.type === "call" && targets.length === 1) {
+          const at = node.startIndex;
+          this.usage.saved.push({ cls: found.cls, name: found.name, scope, call: value, at });
         }
       } else this.unknown(scope, left, frame.fallback);
     }
