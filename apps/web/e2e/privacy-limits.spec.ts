@@ -70,7 +70,7 @@ test("R7: after deleting everything, nothing is left in any storage", async ({ p
   await expect(page.getByText("Hay 3 proyectos guardados en este navegador.")).toBeVisible();
   await eraseAll(page);
   const left = await leftovers(page);
-  expect(left.records).toEqual({ "glosa/contents": 0, "glosa/projects": 0 });
+  expect(left.records).toEqual({ "glosa/contents": 0, "glosa/drafts": 0, "glosa/projects": 0 });
   expect([left.local, left.cookies, left.caches]).toEqual([0, "", []]);
   // Lo que Next pueda dejar no es del proyecto.
   expect(left.session.join()).not.toMatch(/uno|dos|sum|glosa/i);
@@ -150,12 +150,20 @@ test("R7: deleting from another tab leaves nothing, and the first one notices", 
   await other.goto("/privacidad");
   await expect(other.getByText("Hay 1 proyecto guardado en este navegador.")).toBeVisible();
   await eraseAll(other);
-  expect((await leftovers(other)).records).toEqual({ "glosa/contents": 0, "glosa/projects": 0 });
+  expect((await leftovers(other)).records).toEqual({
+    "glosa/contents": 0,
+    "glosa/drafts": 0,
+    "glosa/projects": 0,
+  });
 
   await page.bringToFront();
   await page.reload();
   await expect(page.getByRole("heading", { level: 1 })).not.toHaveText("Referencia");
-  expect((await leftovers(page)).records).toEqual({ "glosa/contents": 0, "glosa/projects": 0 });
+  expect((await leftovers(page)).records).toEqual({
+    "glosa/contents": 0,
+    "glosa/drafts": 0,
+    "glosa/projects": 0,
+  });
 });
 
 test("R7: the confirmation is accessible at 360 px and 200 % text", async ({ page }) => {

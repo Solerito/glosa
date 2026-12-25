@@ -395,6 +395,97 @@ export const es = {
     failed:
       "No se ha podido preparar el zip; puede haber faltado memoria. El proyecto sigue abierto. Reintenta y, si vuelve a fallar, copia los módulos que necesites desde la referencia.",
   },
+  readme: {
+    section: "README",
+    title: "README",
+    metaTitle: "README · Glosa",
+    loading: "Redactando el README…",
+    loadingLabel: "README",
+    failed: "No se ha podido preparar el README. Comprueba la conexión y reintenta.",
+    retry: "Reintentar",
+    existing: (path: string) =>
+      `El proyecto ya tiene un README en ${path}. Lo de aquí no lo cambia ni lo mezcla con él.`,
+    template: "Plantilla",
+    templates: {
+      essential: { name: "Esencial", what: "Lo justo para instalar y usar el proyecto." },
+      complete: { name: "Completa", what: "Todo lo que se ha encontrado, para trabajar en él." },
+      portfolio: { name: "Portfolio", what: "Para enseñarlo, con demo y decisiones técnicas." },
+    },
+    copy: "Copiar",
+    download: "Descargar README.md",
+    pendingCount: (count: number) =>
+      count === 1 ? "Queda 1 pendiente en el texto." : `Quedan ${count} pendientes en el texto.`,
+    /** Como lo escribe el generador. */
+    pendingMark: "> **Pendiente:**",
+    edit: "Editar",
+    view: "Ver",
+    up: "Subir",
+    down: "Bajar",
+    remove: "Quitar",
+    add: "Añadir",
+    named: (action: string, name: string) => `${action} ${name}`,
+    /** El título de la primera sección es el nombre del proyecto. */
+    intro: "Título y descripción",
+    field: (name: string) => `Markdown de ${name}`,
+    emptyText: "Vacía: no sale en el README.",
+    outside: "Secciones que no entran",
+    noData: "sin datos",
+    none: "Has quitado todas las secciones. Añade alguna para tener un README.",
+    moved: (name: string, position: number, total: number) =>
+      `${name}: posición ${position} de ${total}.`,
+    added: (name: string, position: number, total: number) =>
+      `${name} añadida en la posición ${position} de ${total}.`,
+    removed: (name: string, left: number) =>
+      `${name} quitada. ${left === 1 ? "Queda 1 sección" : `Quedan ${left} secciones`}.`,
+    notes: (name: string) => `Notas de ${name}`,
+    data: "De dónde sale",
+    noSources: "Sin datos del proyecto.",
+    edited: "Editada a mano. Los datos de partida eran estos:",
+    editedPlain: "Editada a mano. No había datos de partida.",
+    line: (path: string, line: number) => `${path}, línea ${line}`,
+    lines: (path: string, start: number, end: number) => `${path}, líneas ${start} a ${end}`,
+    conflict: "No coincide entre archivos.",
+    missing: "Falta:",
+    omitted: (count: number) =>
+      count === 1 ? "1 elemento no cabe." : `${count} elementos no caben.`,
+    more: (left: string) => `Ver más datos (quedan ${left})`,
+    moreSources: (count: number) => (count === 1 ? "1 origen más" : `${count} orígenes más`),
+    revert: "Volver a lo generado",
+    revertQuestion: (name: string) =>
+      `¿Cambiar tu texto de ${name} por el generado? Lo que escribiste se pierde.`,
+    revertNo: "Seguir con mi texto",
+    revertYes: "Sí, volver a lo generado",
+    draft: {
+      idle: "Los cambios se guardan solos en este navegador.",
+      saving: "Guardando el borrador…",
+      saved: "Borrador guardado.",
+      waiting: "El borrador se guardará cuando termine de guardarse el proyecto.",
+      noProject:
+        "El proyecto no está guardado: tus cambios duran hasta que cierres o recargues la pestaña, o abras otro proyecto.",
+      failed:
+        "No se ha podido guardar el borrador. Sigue en esta pestaña hasta que la cierres o recargues: copia o descarga el README para no perderlo.",
+      gone: "El proyecto guardado ya no está y no se guarda el borrador. Tus cambios duran hasta que cierres o recargues la pestaña, o abras otro proyecto.",
+      "too-large":
+        "No se guarda el borrador: pasa de un millón de caracteres. Sigue en esta pestaña hasta que la cierres o recargues; acórtalo para que se guarde.",
+      near: {
+        failed: "Esto no se está guardando. Copia o descarga el README para no perderlo.",
+        gone: "Esto no se guarda: el proyecto guardado ya no está.",
+        "too-large": "Esto no se guarda: el borrador pasa de un millón de caracteres.",
+      },
+      damaged: "El borrador guardado no se entiende. Se empieza de nuevo desde lo generado.",
+      unreadable: "No se ha podido leer el borrador guardado. Se enseña lo generado.",
+    },
+  },
+  markdown: {
+    loading: "Preparando la vista previa…",
+    failed: "No se ha podido cargar la vista previa. Comprueba la conexión y reintenta.",
+    retry: "Reintentar la vista previa",
+    image: (alt: string) => (alt ? `[Imagen: ${alt}]` : "[Imagen sin texto alternativo]"),
+    noLink: "(no se puede seguir desde aquí)",
+    newTab: "(se abre en otra pestaña)",
+    table: "Tabla",
+    code: "Bloque de código",
+  },
   copy: {
     button: "Copiar en Markdown",
     done: "Copiado en Markdown.",
@@ -411,16 +502,16 @@ export const es = {
       note: "No sale de este equipo.",
       body: [
         "El código, el análisis y lo que exportas o copias.",
-        "Cada proyecto que analizas se guarda automáticamente, con su código, en este navegador, y aparece en la portada. En un equipo compartido, bórralo al terminar.",
+        "Cada proyecto que analizas se guarda automáticamente, con su código y lo que cambies en su README, en este navegador, y aparece en la portada. En un equipo compartido, bórralo al terminar.",
         "Lo que va detrás de # en la dirección, como el archivo o la función que estás viendo: el navegador no lo envía al servidor.",
       ],
     },
     leaves: {
       title: "Lo que sale",
-      note: "Va al servidor de Glosa, a GitHub o a ambos.",
+      note: "Va al servidor de Glosa, a GitHub o adonde lleve un enlace que pulses.",
       body: [
         "Al abrir un repositorio de GitHub, el dueño, el nombre y la rama van al servidor de Glosa y de ahí a GitHub. El código del repositorio vuelve en un .zip que pasa por el servidor, sin guardarse.",
-        "Un enlace a GitHub que pulses te lleva allí.",
+        "Un enlace que pulses te lleva a su destino: a GitHub o, dentro de un README que estés viendo, a cualquier sitio o dirección de correo que ponga el texto.",
         "La página pide a Glosa sus propios archivos, entre ellos el analizador de cada lenguaje de tu proyecto: el servidor puede saber qué lenguajes has abierto. No pide nada a otros dominios.",
         "La explicación con IA todavía no existe. Cuando exista, pedirá un código de acceso y avisará antes de enviar nada.",
       ],

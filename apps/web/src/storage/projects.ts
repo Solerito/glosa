@@ -7,7 +7,7 @@ import type { ProjectOrigin, StoredProject } from "@glosa/engine";
 import { type DBSchema, type IDBPDatabase, openDB } from "idb";
 
 export const DB_NAME = "glosa";
-export const DB_VERSION = 1;
+export const DB_VERSION = 2;
 /** Abrir no debería tardar: si no contesta, se sigue sin guardar. */
 const OPEN_TIME_MS = 10_000;
 
@@ -35,11 +35,27 @@ export const MAX_SAVED_CHARS = 60_000_000;
 interface Schema extends DBSchema {
   projects: { key: string; value: unknown };
   contents: { key: string; value: unknown };
+  /** Lo cambiado en el README de cada proyecto, con su misma clave. */
+  drafts: { key: string; value: unknown };
 }
 
 let opening: Promise<IDBPDatabase<Schema>> | undefined;
 
+/** Lo borrado, aquí o en otra pestaña. Los identificadores no se repiten. */
+const removed = new Set<string>();
+let channel: BroadcastChannel | undefined;
+
+/** Las demás pestañas se enteran de lo borrado antes de que se les ocurra escribir en ello. */
+function listen() {
+  if (channel || typeof window === "undefined" || typeof BroadcastChannel === "undefined") return;
+  channel = new BroadcastChannel(DB_NAME);
+  channel.onmessage = ({ data }) => {
+    for (const id of data as string[]) removed.add(id);
+  };
+}
+
 function database(): Promise<IDBPDatabase<Schema>> {
+  listen();
   if (opening) return opening;
   const created = new Promise<IDBPDatabase<Schema>>((resolve, reject) => {
     const forget = () => {
@@ -59,6 +75,7 @@ function database(): Promise<IDBPDatabase<Schema>> {
           db.createObjectStore("projects", { keyPath: "id" });
           db.createObjectStore("contents");
         }
+        if (oldVersion < 2) db.createObjectStore("drafts");
       },
       // Otra pestaña con una versión vieja no suelta la base.
       blocked: giveUp,
@@ -144,9 +161,29 @@ function readEntry(value: unknown): ListEntry {
     : { id: String(id), damaged: true };
 }
 
+/**
+ * Un borrador sin su proyecto no debería existir. Si queda alguno, se quita al listar: solo se leen
+ * las claves.
+ */
+async function sweepDrafts(db: IDBPDatabase<Schema>): Promise<void> {
+  const transaction = db.transaction(["projects", "drafts"], "readwrite");
+  const [projects, drafts] = await Promise.all([
+    transaction.objectStore("projects").getAllKeys(),
+    transaction.objectStore("drafts").getAllKeys(),
+  ]);
+  const kept = new Set(projects);
+  const orphans = drafts.filter((key) => !kept.has(key));
+  await Promise.all([
+    ...orphans.map((key) => transaction.objectStore("drafts").delete(key)),
+    transaction.done,
+  ]);
+}
+
 /** Los más recientes primero. Lanza si no se puede usar la base. */
 export async function listProjects(): Promise<ListEntry[]> {
   const db = await database();
+  // Que la limpieza falle no quita la lista.
+  await sweepDrafts(db).catch(() => {});
   const entries = (await db.getAll("projects")).map(readEntry);
   const when = (entry: ListEntry) => ("savedAt" in entry ? entry.savedAt : 0);
   return entries.sort((a, b) => when(b) - when(a));
@@ -158,24 +195,68 @@ export async function readContent(id: string): Promise<unknown> {
   return db.get("contents", id);
 }
 
+const deletionListeners = new Set<(id: string | null) => void>();
+
+/** Avisa tras borrar desde esta pestaña. `null`: todo. */
+export function onDeleted(listener: (id: string | null) => void): void {
+  deletionListeners.add(listener);
+}
+
+function announceDeleted(id: string | null, ids: string[]) {
+  for (const gone of ids) removed.add(gone);
+  channel?.postMessage(ids);
+  for (const listener of deletionListeners) listener(id);
+}
+
 export async function deleteProject(id: string): Promise<void> {
   const db = await database();
-  const transaction = db.transaction(["projects", "contents"], "readwrite");
+  const transaction = db.transaction(["projects", "contents", "drafts"], "readwrite");
   await Promise.all([
     transaction.objectStore("projects").delete(id),
     transaction.objectStore("contents").delete(id),
+    transaction.objectStore("drafts").delete(id),
     transaction.done,
   ]);
+  announceDeleted(id, [id]);
 }
 
 export async function deleteAllProjects(): Promise<void> {
   const db = await database();
-  const transaction = db.transaction(["projects", "contents"], "readwrite");
-  await Promise.all([
+  const transaction = db.transaction(["projects", "contents", "drafts"], "readwrite");
+  const [ids] = await Promise.all([
+    transaction.objectStore("projects").getAllKeys(),
     transaction.objectStore("projects").clear(),
     transaction.objectStore("contents").clear(),
+    transaction.objectStore("drafts").clear(),
     transaction.done,
   ]);
+  announceDeleted(null, ids);
+}
+
+/** Sin comprobar: lo valida quien lo usa. `undefined`: no hay. */
+export async function readDraft(id: string): Promise<unknown> {
+  const db = await database();
+  return db.get("drafts", id);
+}
+
+/**
+ * `false`: el proyecto ya no está guardado, y no queda borrador. La escritura sale entera y con
+ * `commit`, sin esperar ninguna respuesta: al recargar o cerrar no hay tiempo, y esperarla perdería lo
+ * último escrito. De lo borrado en otra pestaña llega un aviso; si aún no ha llegado, lo escrito se
+ * quita después y, si la página se va antes, en el siguiente listado.
+ */
+export async function saveDraft(id: string, draft: unknown): Promise<boolean> {
+  const db = await database();
+  if (removed.has(id)) return false;
+  const transaction = db.transaction(["projects", "drafts"], "readwrite");
+  const found = transaction.objectStore("projects").count(id);
+  const written = transaction.objectStore("drafts").put(draft, id);
+  transaction.commit();
+  const [projects] = await Promise.all([found, written, transaction.done]);
+  if (projects > 0) return true;
+  removed.add(id);
+  await db.delete("drafts", id);
+  return false;
 }
 
 export const storage = {

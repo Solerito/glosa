@@ -491,3 +491,175 @@
     }
   }
 }
+
+/*
+ * README: cada sección en su hoja, con una llave que la abarca y apunta a sus notas. En estrecho la
+ * llave se tumba entre las dos.
+ */
+@layer components {
+  .readme-section {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.5rem;
+  }
+
+  .readme-sheet {
+    min-width: 0;
+    padding: 0.5rem 1rem 1rem;
+    border-radius: 0.25rem;
+    background-color: var(--color-leaf);
+  }
+
+  .readme-notes {
+    display: grid;
+    min-width: 0;
+    justify-items: start;
+    gap: 0.5rem;
+    padding-inline: 1rem;
+    color: var(--color-faded);
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+  }
+
+  .readme-brace {
+    display: none;
+    color: var(--color-verdigris);
+  }
+
+  .readme-brace svg {
+    flex: none;
+    overflow: visible;
+  }
+
+  .readme-brace span {
+    flex: 1;
+    margin-left: 7.375px;
+    border-left: 1.25px solid;
+  }
+
+  .readme-flow-brace {
+    padding-inline: 1rem;
+  }
+
+  @container (min-width: 48rem) {
+    .readme-section {
+      grid-template-columns: minmax(0, 1fr) 1.125rem clamp(12rem, 28cqi, 17rem);
+      column-gap: 1rem;
+    }
+
+    .readme-brace {
+      display: flex;
+      flex-direction: column;
+    }
+
+    .readme-flow-brace {
+      display: none;
+    }
+
+    .readme-notes {
+      align-self: center;
+      padding-inline: 0;
+    }
+  }
+
+  /* La vista previa del Markdown. */
+  .markdown {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .markdown > * + *,
+  .markdown blockquote > * + * {
+    margin-top: 0.75rem;
+  }
+
+  .markdown [data-level] {
+    font-weight: 600;
+  }
+
+  .markdown [data-level="1"] {
+    font-size: 1.5rem;
+    line-height: 2rem;
+  }
+
+  .markdown [data-level="2"] {
+    font-size: 1.25rem;
+    line-height: 1.75rem;
+  }
+
+  .markdown [data-level="3"] {
+    font-size: 1.0625rem;
+  }
+
+  .markdown ul {
+    list-style: disc;
+    padding-left: 1.25rem;
+  }
+
+  .markdown ol {
+    list-style: decimal;
+    padding-left: 1.5rem;
+  }
+
+  .markdown a {
+    color: var(--color-verdigris);
+    text-decoration: underline;
+    text-underline-offset: 4px;
+  }
+
+  .markdown .md-nolink {
+    text-decoration: underline dotted;
+    text-underline-offset: 4px;
+  }
+
+  .markdown blockquote {
+    padding-left: 0.75rem;
+    border-left: 2px solid var(--color-faded);
+  }
+
+  .markdown code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+  }
+
+  .markdown .md-scroll {
+    overflow-x: auto;
+  }
+
+  .markdown pre {
+    width: max-content;
+    min-width: 100%;
+    padding: 0.5rem 0.75rem;
+    border-radius: 0.25rem;
+    background-color: var(--color-paper);
+  }
+
+  .markdown table {
+    border-collapse: collapse;
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+    overflow-wrap: normal;
+  }
+
+  .markdown th,
+  .markdown td {
+    padding: 0.25rem 0.75rem 0.25rem 0;
+    border-bottom: 1px solid var(--color-tint);
+    text-align: left;
+    vertical-align: top;
+  }
+
+  .markdown th[align="center"],
+  .markdown td[align="center"] {
+    text-align: center;
+  }
+
+  .markdown th[align="right"],
+  .markdown td[align="right"] {
+    text-align: right;
+  }
+
+  .markdown hr {
+    border-top: 1px solid var(--color-faded);
+  }
+}

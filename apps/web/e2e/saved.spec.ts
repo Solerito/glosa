@@ -170,7 +170,7 @@ test("R15: deleting in another tab does not break this one", async ({ page, cont
   const upgraded = await other.evaluate(
     () =>
       new Promise<string>((resolve) => {
-        const opening = indexedDB.open("glosa", 2);
+        const opening = indexedDB.open("glosa", 3);
         opening.onblocked = () => resolve("blocked");
         opening.onsuccess = () => resolve("upgraded");
       }),

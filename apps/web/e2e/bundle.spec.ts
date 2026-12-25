@@ -7,8 +7,16 @@ import { expect, test } from "./fixtures.ts";
 const LIMIT = 200_000;
 const chunks = fileURLToPath(new URL("../.next/static/chunks/", import.meta.url));
 
-/** Un texto de `fflate` y otro que solo escribe el generador de Markdown. */
-const NOT_ON_HOME = { fflate: "invalid distance", markdown: "Hereda la documentaci" };
+/**
+ * Un texto de `fflate`, otro que solo escribe el generador de Markdown y los de las dos librerías de
+ * la vista previa (R22 de la 2.3).
+ */
+const NOT_ON_HOME = {
+  fflate: "invalid distance",
+  markdown: "Hereda la documentaci",
+  "markdown-it": "preset, can't be empty",
+  dompurify: "SAFE_FOR_TEMPLATES",
+};
 
 /** El tope, aparte para poder darle una medida que no lo cumpla. */
 function withinBudget(bytes: number) {

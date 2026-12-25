@@ -2,7 +2,7 @@
 
 El detalle de cada tarea (archivos, dependencias, criterios y verificación) está en la sección 10 de `PLAN.md`.
 
-**Siguiente: 2.3.** Primero su especificación, aprobada por Unai.
+**Siguiente: 2.4.** Primero su especificación, aprobada por Unai.
 
 Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `implementador-web`.
 
@@ -33,7 +33,7 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
 
 - **2.1** Hechos del proyecto (M). Depende de: 1.6. Estado: `hecha`
 - **2.2** Generador de README (M). Depende de: 2.1. Estado: `hecha`
-- **2.3** Editor de README (W). Depende de: 2.2. Estado: `pendiente`
+- **2.3** Editor de README (W). Depende de: 2.2. Estado: `hecha`
 - **2.4** Diferencias con el README existente (W). Depende de: 2.3. Estado: `pendiente`
 - **2.5** Grafos (M). Depende de: 1.6. Estado: `pendiente`
 - **2.6** Entidad-relación (M). Depende de: 1.6. Estado: `pendiente`
@@ -65,6 +65,11 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
 - **5.4** Accesibilidad y móvil (W). Depende de: 4.5 y 5.2. Estado: `pendiente`
 - **5.5** Auditoría de seguridad (guardian, arregla quien toque). Depende de: 5.4. Estado: `pendiente`
 - **5.6** Glosa documenta Glosa y versión 1.0 (W y documentador). Depende de: 5.5. Estado: `pendiente`
+
+## Para Unai
+Solo lo puede hacer él.
+- Revisar y fusionar los pull requests, en orden.
+- Revisar las decisiones del final de `docs/specs/fase-2/2.3-editor-de-readme.md` («Decisiones por revisar» y «Cambios tras aprobarla»).
 
 ## Registro de tareas cerradas
 
@@ -490,5 +495,23 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
 - Límites conocidos: los del final de la especificación.
 - Sin comprobar: cómo dibuja GitHub el resultado.
 - Pendiente:
-  - 2.3: `buildReadme` da también las secciones que no entran, para poder activarlas. El título sin nombre conocido no lleva origen.
+  - Resuelto en la 2.3: `buildReadme` da también las secciones que no entran, para poder activarlas. El título sin nombre conocido no lleva origen.
   - 2.4: avisar antes de `generated` de lo que se pierde (`coveredBy.entryId`).
+
+### 2.3 Editor de README (2026-12-24)
+- Rama: `tarea/2.3-editor-de-readme`.
+- Especificación: `docs/specs/fase-2/2.3-editor-de-readme.md`, pendiente de que Unai la revise. Autorizó programar sin aprobarla. Sus cambios, al final, también.
+- Hecho: editor de README en `#vista=readme` (`apps/web/src/features/readme`), `SafeMarkdown`, borradores en IndexedDB (la base pasa a la versión 2, con `drafts`) y capturas en `docs/capturas/2.3/`. Dependencias nuevas de la web, ya en `PLAN.md` 3.1: `markdown-it` 15.2.0 y `dompurify` 3.5.2. El motor no cambia. Detalle en `docs/arquitectura.md`.
+- Comprobado: `pnpm check`, `typecheck`, `test` (2994 pruebas en el motor y 484 en la web), `build` y `e2e` (769 pasan y 158 se saltan) en Windows, con Playwright a 2 workers. En la primera pasada de los E2E se cerró un proceso de Playwright (`0xC0000409`) sin fallar ninguna comprobación; esa prueba pasó 30 de 30 y la batería entera, repetida, salió en verde. La CI, en el pull request.
+- Medidas: JavaScript inicial de `/`, 167,5 kB.
+- A mano, en Brave: mover, editar, vista previa con HTML, enlace e imagen, y volver tras navegar. Sin peticiones externas ni errores en la consola.
+- Hallazgos corregidos, en una ronda:
+  - Medio (`probador`): quedaba un borrador huérfano al borrar el proyecto en otra pestaña.
+  - Medio (`guardian`): una sesión vieja pisaba el borrador nuevo, y se perdía lo no guardado al volver.
+  - Leves: el ancla de un título con enlace, los títulos repetidos, un aviso que no se iba, un aviso lejos del campo, el texto de `/privacidad` y orígenes que no se podían abrir.
+- Tras la ronda no hubo otra pasada de `probador` ni de `guardian`: lo comprobó la sesión principal.
+- Límites conocidos: los del final de la especificación.
+- Sin comprobar: lector de pantalla real, alto contraste de Windows y `beforeunload` en Safari real.
+- Pendiente:
+  - 2.4: el README existente ya se guarda en `sources`.
+  - 2.4: el borrador pasa a versión 2.
