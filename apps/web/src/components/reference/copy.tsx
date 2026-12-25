@@ -41,9 +41,11 @@ function ByHand({ text }: { text: string }) {
 export function CopyMarkdown({
   write,
   label = texts.button,
+  done = texts.done,
 }: {
   write: () => string | null;
   label?: string;
+  done?: string;
 }) {
   const [result, setResult] = useState<Result>("idle");
   /** El plazo de la copia en curso: solo ella puede pintar. */
@@ -87,7 +89,7 @@ export function CopyMarkdown({
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-x-4">
         <Button onClick={copy}>{label}</Button>
-        <p role="status">{result === "copied" && texts.done}</p>
+        <p role="status">{result === "copied" && done}</p>
       </div>
       {typeof result === "object" && <ByHand text={result.text} />}
     </div>

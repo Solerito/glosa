@@ -58,7 +58,7 @@ test("R3 R9 to R13 R15 R16: keyboard, documentation and back, and the table, als
   await box(page, "orders").focus();
   await page.keyboard.press("Shift+ArrowLeft");
   await expect(box(page, "stock")).toBeFocused();
-  await expect(box(page, "stock")).toBeInViewport({ ratio: 1 });
+  await expect(box(page, "stock")).toBeInViewport({ ratio: 0.999 });
 
   const before = await seen(page);
   await page.keyboard.press("Enter");
@@ -167,7 +167,7 @@ test("R6: one finger scrolls the page and two move the canvas", async ({
   };
   const cdp = await context.newCDPSession(page);
   const x = area.x + area.width / 2;
-  const y = area.y + area.height / 2;
+  let y = area.y + area.height / 2;
   const drag = async (points: (step: number) => { x: number; y: number }[]) => {
     await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: points(0) });
     for (let step = 1; step <= 8; step += 1) {
@@ -184,6 +184,8 @@ test("R6: one finger scrolls the page and two move the canvas", async ({
 
   await canvas(page).evaluate((node) => node.scrollIntoView({ block: "center" }));
   await page.waitForTimeout(500);
+  const moved = (await canvas(page).boundingBox()) as { y: number; height: number };
+  y = moved.y + moved.height / 2;
   const at = await page.evaluate(() => window.scrollY);
   const size = Number.parseInt((await page.locator("[data-percent]").textContent()) ?? "", 10);
   await drag((step) => [

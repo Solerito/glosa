@@ -2,7 +2,7 @@
 
 El detalle de cada tarea (archivos, dependencias, criterios y verificación) está en la sección 10 de `PLAN.md`.
 
-**Siguiente: 2.9.** Primero su especificación, aprobada por Unai.
+**Siguiente: 3.1.** Primero su especificación, aprobada por Unai.
 
 Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `implementador-web`.
 
@@ -39,7 +39,7 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
 - **2.6** Entidad-relación (M). Depende de: 1.6. Estado: `hecha`
 - **2.7** Colocación y formatos (M). Depende de: 2.5 y 2.6. Estado: `hecha`
 - **2.8** Lienzo (W). Depende de: 2.7. Estado: `hecha`
-- **2.9** Pantalla de diagramas (W). Depende de: 2.8. Estado: `pendiente`
+- **2.9** Pantalla de diagramas (W). Depende de: 2.8. Estado: `hecha`
 
 ## Fase 3: Python y C#
 
@@ -75,6 +75,8 @@ Solo lo puede hacer él.
 - Revisar lo mismo en `docs/specs/fase-2/2.6-entidad-relacion.md`.
 - Revisar lo mismo en `docs/specs/fase-2/2.7-colocacion-y-formatos.md`.
 - Revisar lo mismo en `docs/specs/fase-2/2.8-lienzo.md`.
+- Revisar lo mismo en `docs/specs/fase-2/2.9-pantalla-de-diagramas.md`.
+- Descargar un SVG y un PNG a mano, también en un iPhone.
 - Pegar en GitHub los cinco diagramas del ejemplo en Mermaid, para ver que los pinta.
 - Probar los diagramas en un móvil de verdad y con VoiceOver.
 
@@ -610,7 +612,7 @@ Solo lo puede hacer él.
   - Resuelto en la 2.8: contestar `layout-timeout` desde el worker (R6 y R7).
   - Resuelto en la 2.8: recortar cada caja como el SVG.
   - Resuelto en la 2.8: vigilar que dagre no entre en el JavaScript inicial de `/`.
-  - 2.9: un diagrama puede medir 29.000 px de ancho; tenerlo en cuenta en el PNG.
+  - Resuelto en la 2.9: un diagrama puede medir 29.000 px de ancho; el PNG baja de tamaño.
 
 ### 2.8 Lienzo (2026-12-25)
 - Rama: `tarea/2.8-lienzo`.
@@ -631,6 +633,29 @@ Solo lo puede hacer él.
 - Límites conocidos: hasta la 2.9 solo sale el diagrama de dependencias, y abrir o cerrar un grupo avisa de que no está disponible.
 - Sin comprobar: un móvil real, el pellizco en Safari, un lector de pantalla y el alto contraste de Windows reales, y un proyecto guardado con una versión anterior.
 - Pendiente:
-  - 2.9: abrir y cerrar grupos.
-  - 2.9: recordar un diagrama por petición y no uno por proyecto.
+  - Resuelto en la 2.9: abrir y cerrar grupos.
+  - Resuelto en la 2.9: recordar un diagrama por petición y no uno por proyecto.
   - 1.4 (motor): un `import` con comillas escapadas en la ruta no da línea.
+
+### 2.9 Pantalla de diagramas (2026-12-25)
+- Rama: `tarea/2.9-pantalla-de-diagramas`.
+- Especificación: `docs/specs/fase-2/2.9-pantalla-de-diagramas.md`, pendiente de que Unai la revise. Autorizó programar sin aprobarla. Sus cambios, al final, también.
+- Hecho: los cinco diagramas en `#vista=diagramas`, con filtros, grupos, ciclos, función de partida y descarga en SVG, PNG y Mermaid; «Ver sus llamadas en un diagrama» en la ficha; grafo de los proyectos grandes en el worker de colocación; capturas en `docs/capturas/2.9/`. El motor no cambia. Cierra la fase 2. Detalle en `docs/arquitectura.md`.
+- Comprobado: `pnpm check`, `typecheck`, `test` (3515 pruebas en el motor y 681 en la web), `build` y `e2e` (924 pasan y 240 se saltan) en Windows, con Playwright a 2 workers. Portada: 163,9 kB de JavaScript (tope, 200). La CI, en el pull request.
+- Medidas en Chromium, con 5.000 módulos y 30.000 funciones, sin ninguna tarea de más de 50 ms: dependencias, 259 ms en total; clases, 76; arquitectura, 60; llamadas, 866 la lista de funciones y 137 el diagrama. Portada: 163,9 kB de JavaScript.
+- A mano, en Brave (sesión principal), con este repositorio (285 módulos): los cinco tipos, elegir un ciclo, carpeta y función, y volver. Sin errores en la consola. Las descargas y copiar Mermaid no se probaron a mano: solo con los E2E. StepScope y finance-web, tampoco se probaron.
+- Hallazgos corregidos, en una ronda:
+  - Grave (`guardian`): con una carpeta elegida, la pantalla decía «No hay ciclos» y «ningún archivo importa otro» cuando solo había mirado esa carpeta.
+  - Medio (`guardian`): otros textos de vacío falsos.
+  - Medio (`guardian`): el foco se perdía al elegir función.
+  - Medio (`guardian`): el PNG podía ignorar en silencio partes del SVG.
+  - Medio (`guardian`): el recorte del modelo no tenía prueba suficiente.
+  - Medio (`guardian`): se retenía memoria del proyecto anterior.
+  - Medio (`probador`): desplazamiento lateral a 360 px con la letra al 200 %.
+  - De la sesión principal, en Brave y en las capturas: filtros plegados en móvil, ciclo elegido centrado, función de partida señalada y el texto del sentido.
+- Tras la ronda no hubo otra pasada de `probador` ni de `guardian`. En las pruebas de `probador` se quitó una regla de axe desactivada y se añadió abrir los filtros, que ahora empiezan plegados en móvil.
+- Sin comprobar: Safari de iOS real (el lienzo vacío solo está simulado), un móvil y un lector de pantalla reales, el alto contraste de Windows y un proyecto guardado antes de la 2.6 en el navegador.
+- Pendiente:
+  - Sin tarea (motor): el SVG, el PNG y el Mermaid salen sin la marca de la función de partida.
+  - Sin tarea: `file-name.ts` repite reglas de `zipName` porque el motor no lo exporta.
+  - Sin tarea (motor): el diagrama enseña dos ciclos de imports del propio motor: `adapters/registry` con `adapters/typescript`, y otro dentro de `adapters/typescript`.

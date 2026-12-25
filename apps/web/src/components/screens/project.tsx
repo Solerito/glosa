@@ -8,6 +8,7 @@ import { loadDiff } from "../../features/readme/diff/load";
 import { ReadmeScreen } from "../../features/readme/readme-screen";
 import { readySession } from "../../features/readme/session";
 import {
+  entryKey,
   readRoute,
   takeScroll,
   useHash,
@@ -193,7 +194,8 @@ export function Project() {
       >
         <div className={wide ? "diagram-column" : undefined}>{notice}</div>
         {screen}
-        <Place key={hash} line={null} />
+        {/* En diagramas, afinar un filtro cambia la dirección y no mueve la página. */}
+        <Place key={shown === "diagramas" ? `diagramas:${entryKey()}` : hash} line={null} />
       </main>
     </>
   );

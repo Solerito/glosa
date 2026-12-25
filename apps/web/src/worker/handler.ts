@@ -1,7 +1,9 @@
 /** Lo que hace el worker con cada mensaje, separado de `self` para poder probarlo. */
 import {
   analyzeProject,
+  buildDiagram,
   type CodeParser,
+  cyclesOf,
   type EngineEvent,
   type EngineRequest,
   exportProject,
@@ -15,6 +17,12 @@ import {
   readStoredProject,
 } from "@glosa/engine";
 import type { FolderFile } from "../input/sources";
+import {
+  createModelAssembler,
+  type DiagramJob,
+  type WebEvent,
+  type WebRequest,
+} from "./diagram-model";
 import { createReadAhead } from "./read-ahead";
 import type { ExportRequest, HighlightRequest } from "./supervisor";
 
@@ -64,6 +72,24 @@ export function createHandler({ parser, highlighter, post, now, hash }: HandlerC
   let opened:
     | { key: string | undefined; project: OpenedInput; sources: Map<string, BinarySource> }
     | undefined;
+
+  const assembler = createModelAssembler();
+  /** Por el mismo canal salen además los grafos, que no están en el protocolo del motor. */
+  const postWeb = post as (event: WebEvent) => void;
+
+  /** Síncrono, como colocar. Las partes del modelo llegan antes, en orden. */
+  function diagram(job: DiagramJob) {
+    if (job.type === "diagram-forget") return assembler.clear();
+    if (job.type !== "diagram") return assembler.add(job);
+    const { jobId, request, cycles } = job;
+    const model = assembler.model();
+    postWeb({
+      type: "diagram",
+      jobId,
+      graph: buildDiagram(model, request),
+      cycles: cycles && request.kind === "dependencies" ? cyclesOf(model, request.tests) : [],
+    });
+  }
 
   async function open(jobId: string, input: ProjectInput) {
     const key = inputKey(jobId);
@@ -163,7 +189,15 @@ export function createHandler({ parser, highlighter, post, now, hash }: HandlerC
     });
   }
 
-  async function run(request: EngineRequest): Promise<void> {
+  async function run(request: WebRequest): Promise<void> {
+    if (
+      request.type === "diagram" ||
+      request.type === "diagram-part" ||
+      request.type === "diagram-facts" ||
+      request.type === "diagram-forget"
+    ) {
+      return diagram(request);
+    }
     if (request.type === "layout") return lay(request);
     if (request.type === "highlight") return highlight(request as HighlightRequest);
     if (request.type === "open") return restore(request.jobId, request.stored);
@@ -202,9 +236,10 @@ export function createHandler({ parser, highlighter, post, now, hash }: HandlerC
     }
   }
 
-  return (request: EngineRequest): Promise<void> =>
+  return (request: WebRequest): Promise<void> =>
     run(request).catch(() => {
       // Sin el mensaje de la excepción: podría llevar nombres o código.
-      post({ type: "failure", jobId: request.jobId, code: "internal", params: {} });
+      const jobId = "jobId" in request ? request.jobId : "diagram:part";
+      post({ type: "failure", jobId, code: "internal", params: {} });
     });
 }

@@ -5,6 +5,7 @@ import {
   type DiagramLayout,
   type DiagramScene,
   diagramScene,
+  fitLabel,
 } from "@glosa/engine";
 import {
   type FocusEvent,
@@ -28,6 +29,7 @@ import { isDirection, nearest, readingOrder } from "./navigate";
 import { Box, Edge, EdgeLabel, Frame, Legend, type Tone } from "./parts";
 import { useGestures } from "./use-gestures";
 import {
+  centreView,
   clampView,
   fitView,
   type Rect,
@@ -35,6 +37,7 @@ import {
   type Size,
   START_SCALE,
   startView,
+  unionOf,
   type View,
   viewAt,
   viewCentre,
@@ -60,7 +63,14 @@ interface Item {
 const NOTHING_HIDDEN = { nodes: 0, edges: 0 };
 
 /** Las cajas y, detrás, las cabeceras de los grupos abiertos; y quién está unido con quién. */
-function read(graph: DiagramGraph, layout: DiagramLayout, scene: DiagramScene) {
+function read(
+  graph: DiagramGraph,
+  layout: DiagramLayout,
+  scene: DiagramScene,
+  origin: string | null,
+) {
+  // La arquitectura no abre ni cierra sus grupos.
+  const foldable = graph.kind !== "architecture";
   const nodes = new Map(graph.nodes.map((node) => [node.id, node]));
   const counts = new Map(graph.nodes.map(({ id }) => [id, { into: 0, out: 0, cycle: false }]));
   for (const { from, to, inCycle } of graph.edges) {
@@ -80,26 +90,31 @@ function read(graph: DiagramGraph, layout: DiagramLayout, scene: DiagramScene) {
   const items: Item[] = scene.nodes.map((box) => {
     const node = nodes.get(box.id);
     const { into, out, cycle } = counts.get(box.id) ?? { into: 0, out: 0, cycle: false };
-    const type = box.texts.find(({ role }) => role === "type")?.text ?? "";
     const isGroup = closed.has(box.id);
-    const label = node?.label ?? "";
     // La ruta, si es la que distingue dos cajas con el mismo nombre.
-    const path = box.texts.some(({ role }) => role === "path") ? ` ${node?.path}` : "";
+    const path = box.texts.some(({ role }) => role === "path") ? (node?.path ?? null) : null;
     // La carpeta, que en el dibujo es el marco. Con la ruta delante ya está dicha.
-    const found = node && !path ? placeOf(node) : null;
+    const found = node && path === null ? placeOf(node) : null;
+    // El nombre empieza por lo que se ve, tal cual (quien manda por voz lo dice así), y si algo se
+    // ha cortado con «…», sigue entero.
+    const seen = box.texts.map(({ text }) => text).join(" ");
+    const cut = [node?.label, path, ...(node?.rows ?? [])].filter(
+      (one) => one && fitLabel(one) !== one,
+    );
+    const name = texts.box(
+      cut.length > 0 ? `${seen}. ${texts.whole} ${cut.join(", ")}` : seen,
+      found ? `${found.lead} ${found.name}` : "",
+      into,
+      out,
+      cycle,
+    );
     return {
       id: box.id,
       rect: box,
-      name: texts.box(
-        `${type} ${label}${path}`,
-        found ? `${found.lead} ${found.name}` : "",
-        into,
-        out,
-        cycle,
-      ),
+      name: box.id === origin ? `${name} ${texts.origin}` : name,
       ref: node?.ref ?? null,
       target: node ? targetOf(node) : null,
-      group: isGroup ? box.id : null,
+      group: isGroup && foldable ? box.id : null,
     };
   });
   const boxes = items.length;
@@ -112,7 +127,7 @@ function read(graph: DiagramGraph, layout: DiagramLayout, scene: DiagramScene) {
       name: isFolder(group.id) ? texts.folderName(label) : label,
       ref: null,
       target: null,
-      group: group.id,
+      group: foldable && isFolder(group.id) ? group.id : null,
     });
   }
 
@@ -161,6 +176,9 @@ export function DiagramCanvas({
   label,
   onOpen,
   onToggleGroup,
+  highlight = null,
+  highlightScroll,
+  origin = null,
   children,
 }: {
   graph: DiagramGraph;
@@ -168,6 +186,12 @@ export function DiagramCanvas({
   label: string;
   onOpen: (ref: string) => void;
   onToggleGroup: (groupId: string) => void;
+  /** Las cajas de un ciclo elegido en la lista: el resto se atenúa. */
+  highlight?: ReadonlySet<string> | null;
+  /** Lo pone quien acaba de elegir el ciclo: solo entonces se baja hasta el lienzo. */
+  highlightScroll?: { current: boolean };
+  /** La caja de la que parten las llamadas. */
+  origin?: string | null;
   /** Lo que va en la misma fila que los controles de tamaño. */
   children?: ReactNode;
 }): ReactNode {
@@ -175,7 +199,7 @@ export function DiagramCanvas({
     () => diagramScene({ ...graph, omitted: NOTHING_HIDDEN }, layout),
     [graph, layout],
   );
-  const model = useMemo(() => read(graph, layout, scene), [graph, layout, scene]);
+  const model = useMemo(() => read(graph, layout, scene, origin), [graph, layout, scene, origin]);
   const { items, near, ends, rects, order, first } = model;
   const bounds = useMemo<Rect>(
     () => ({ x: model.left, y: 0, width: model.right - model.left, height: layout.height }),
@@ -269,6 +293,8 @@ export function DiagramCanvas({
         ? viewAt(seen, seen.k, size.current)
         : startView(bounds, size.current, rects[model.busiest]),
     );
+    // Con otro grafo, la caja en la que se estaba sigue a la vista.
+    if (!seen && chosenAt >= 0) reveal(chosenAt);
     // Con otro grafo y el foco dentro, la caja que sigue lo conserva.
     if (focused) {
       focus(current);
@@ -379,14 +405,36 @@ export function DiagramCanvas({
     else show(at);
   }
 
+  // Las cajas del ciclo elegido, juntas en el centro.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: al elegir otro o cambiar el dibujo.
+  useEffect(() => {
+    if (!highlight) return;
+    const chosenNow = highlightScroll?.current ?? false;
+    if (highlightScroll) highlightScroll.current = false;
+    // Con el foco en una caja, redibujar no se la lleva de la vista.
+    if (!chosenNow && svg.current?.contains(document.activeElement)) return;
+    const found = rects.filter((_, i) => highlight.has(items[i]?.id ?? ""));
+    if (found.length === 0) return;
+    apply(centreView(view.current, unionOf(found), size.current));
+    if (chosenNow) svg.current?.scrollIntoView?.({ block: "nearest" });
+  }, [highlight, layout]);
+
   const active = hovered ?? (focused ? current : null);
   const toneOf = (at: number): Tone => {
-    if (active === null || active >= model.boxes) return "plain";
+    if (active === null || active >= model.boxes) {
+      if (!highlight) return "plain";
+      return highlight.has(items[at]?.id ?? "") ? "near" : "dim";
+    }
     if (at === active) return "active";
     return near[active]?.has(at) ? "near" : "dim";
   };
   const edgeTone = (id: string): Tone => {
-    if (active === null || active >= model.boxes) return "plain";
+    if (active === null || active >= model.boxes) {
+      if (!highlight) return "plain";
+      const [a = -1, b = -1] = ends.get(id) ?? [];
+      const inside = highlight.has(items[a]?.id ?? "") && highlight.has(items[b]?.id ?? "");
+      return inside ? "active" : "dim";
+    }
     return ends.get(id)?.includes(active) ? "active" : "dim";
   };
 
@@ -453,6 +501,7 @@ export function DiagramCanvas({
                 group={group}
                 index={model.boxes + i}
                 name={items[model.boxes + i]?.name ?? ""}
+                toggles={Boolean(items[model.boxes + i]?.group)}
                 isCurrent={current === model.boxes + i}
               />
             ))}
@@ -471,6 +520,7 @@ export function DiagramCanvas({
                 opens={items[i]?.group ? "group" : items[i]?.ref ? "doc" : "nothing"}
                 tone={toneOf(i)}
                 isCurrent={current === i}
+                isOrigin={one.id === origin}
               />
             ))}
             {/* biome-ignore lint/a11y/noAriaHiddenOnFocusable: un `g` sin `tabindex` no recibe el foco. */}
@@ -483,7 +533,11 @@ export function DiagramCanvas({
         </svg>
       </div>
       <div className="diagram-column space-y-2">
-        <Legend label={texts.legend} keys={scene.legend} />
+        <Legend
+          label={texts.legend}
+          keys={scene.legend}
+          origin={items.some(({ id }) => id === origin) ? texts.originKey : null}
+        />
         {/* Según con qué se apunte, sin preguntarlo desde JavaScript (R14b). */}
         <p id={help} className="max-w-prose text-faded text-sm">
           <span className="pointer-coarse:hidden">{texts.help}</span>

@@ -870,6 +870,13 @@
     fill: var(--color-faded);
   }
 
+  /* La función de partida de las llamadas: un segundo borde, que no depende del color. */
+  .dg-origin {
+    fill: none;
+    stroke: var(--color-ink);
+    stroke-width: 2px;
+  }
+
   .dg-paper {
     fill: var(--color-paper);
   }
@@ -922,6 +929,155 @@
 
   .dg-head-triangle {
     fill: var(--color-paper);
+  }
+
+  /* Los cinco diagramas: el elegido lleva raya gruesa y negrita, además del color. */
+  .dg-types {
+    display: flex;
+    flex-wrap: wrap;
+    column-gap: 0.25rem;
+  }
+
+  .dg-types li {
+    display: grid;
+    align-content: start;
+  }
+
+  .dg-type {
+    display: flex;
+    min-height: 2.75rem;
+    align-items: center;
+    padding-inline: 0.5rem;
+    border-top: 3px solid var(--color-tint);
+    color: var(--color-verdigris);
+    text-decoration: underline;
+    text-underline-offset: 4px;
+  }
+
+  .dg-type:hover {
+    background-color: var(--color-tint);
+  }
+
+  .dg-type[aria-current="page"] {
+    border-top-color: var(--color-verdigris);
+    color: var(--color-ink);
+    font-weight: 700;
+    text-decoration: none;
+  }
+
+  .dg-gloss {
+    display: none;
+    padding: 0 0.5rem;
+    color: var(--color-faded);
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+  }
+
+  @media (min-width: 900px) {
+    .dg-types {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      column-gap: 0.75rem;
+    }
+
+    .dg-gloss {
+      display: block;
+    }
+
+    .dg-gloss-current {
+      display: none;
+    }
+  }
+
+  .dg-check {
+    display: inline-flex;
+    min-height: 2.75rem;
+    align-items: center;
+    gap: 0.5rem;
+  }
+
+  .dg-check input {
+    width: 1.125rem;
+    height: 1.125rem;
+    accent-color: var(--color-verdigris);
+  }
+
+  /* En ancho, abiertos y sin nada que plegar. */
+  @media (min-width: 900px) {
+    .dg-filters > summary {
+      display: none;
+    }
+  }
+
+  /* La etiqueta y su lista: con la letra grande, la lista baja y no ensancha la página. */
+  .dg-field {
+    display: flex;
+    min-width: 0;
+    max-width: 100%;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: 0.5rem;
+  }
+
+  .dg-select {
+    min-height: 2.75rem;
+    min-width: 0;
+    max-width: 100%;
+    padding-inline: 0.5rem;
+    border: 1px solid var(--color-faded);
+    border-radius: 0.25rem;
+    background-color: var(--color-leaf);
+    color: var(--color-ink);
+  }
+
+  .dg-option,
+  .dg-folder,
+  .dg-cycle {
+    min-height: 2.75rem;
+    overflow-wrap: anywhere;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .dg-option {
+    width: 100%;
+    padding: 0.25rem 0.5rem;
+  }
+
+  .dg-folder > span:first-child {
+    color: var(--color-verdigris);
+    text-decoration: underline;
+    text-underline-offset: 4px;
+  }
+
+  /* Sigue siendo `list-item`, para conservar su triángulo. */
+  .dg-summary {
+    padding-block: 0.625rem;
+    color: var(--color-verdigris);
+    cursor: pointer;
+  }
+
+  /* La llave a la izquierda marca el ciclo destacado. */
+  .dg-cycle {
+    width: 100%;
+    padding: 0.25rem 0.75rem;
+    border-left: 3px solid var(--color-tint);
+  }
+
+  .dg-cycle[aria-pressed="true"] {
+    border-left: 6px solid var(--color-minium);
+    background-color: var(--color-tint);
+  }
+
+  .dg-option:hover,
+  .dg-folder:hover,
+  .dg-cycle:hover {
+    background-color: var(--color-tint);
+  }
+
+  /* El dibujo de antes, mientras llega el nuevo. Solo él: lo demás sigue activo. */
+  [data-stale] .diagram-drawing {
+    opacity: 0.45;
   }
 
   .diagram-table {
@@ -1005,6 +1161,7 @@
 
     .dg-box,
     .dg-frame,
+    .dg-origin,
     [data-tone] > .dg-box {
       stroke: CanvasText;
     }

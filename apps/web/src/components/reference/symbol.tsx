@@ -40,6 +40,8 @@ import {
 const texts = referenceTexts;
 /** Las que se llaman desde código: de las demás no se dice que nadie las llama. */
 const CALLABLE = new Set(["function", "method", "constructor", "class"]);
+/** Las que son una caja en el diagrama de llamadas. */
+const DRAWN = new Set(["function", "method", "constructor"]);
 /** Las que tienen un tipo que se puede haber dejado sin escribir. */
 const TYPED = new Set(["constant", "field", "property", "variable"]);
 /** Dos sobrecargas con menos líneas en medio se enseñan en un solo bloque. */
@@ -508,6 +510,14 @@ export function SymbolView({
         <h2 className="font-semibold text-lg leading-7">{texts.code}</h2>
         <Code project={project} data={data} entry={entry} />
       </section>
+
+      {DRAWN.has(first.kind) && (
+        <p>
+          <Go to={{ view: "diagramas", type: "llamadas", symbol: first.id }}>
+            {texts.callDiagram}
+          </Go>
+        </p>
+      )}
 
       {(called || !isEmpty(symbol.calls)) && (
         <>

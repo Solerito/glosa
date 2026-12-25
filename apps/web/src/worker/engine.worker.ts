@@ -1,18 +1,14 @@
 /// El único punto que crea el parser: nadie más llama a `Parser.init` en este worker.
-import {
-  createCodeParser,
-  createHighlighter,
-  type EngineEvent,
-  type EngineRequest,
-} from "@glosa/engine";
+import { createCodeParser, createHighlighter } from "@glosa/engine";
+import type { WebEvent, WebRequest } from "./diagram-model";
 import { createFetchGrammarHost } from "./grammar-host";
 import { createHandler, sha256 } from "./handler";
 
 /** `lib` trae el DOM y no el worker: aquí va lo que se usa de `self`. */
 interface WorkerScope {
   location: { origin: string };
-  onmessage: ((event: { data: EngineRequest }) => void) | null;
-  postMessage(event: EngineEvent, transfer?: ArrayBuffer[]): void;
+  onmessage: ((event: { data: WebRequest }) => void) | null;
+  postMessage(event: WebEvent, transfer?: ArrayBuffer[]): void;
 }
 const scope = self as unknown as WorkerScope;
 

@@ -47,6 +47,7 @@ export const Box = memo(function Box({
   opens,
   tone,
   isCurrent,
+  isOrigin,
 }: {
   box: DiagramSceneBox;
   index: number;
@@ -55,6 +56,8 @@ export const Box = memo(function Box({
   opens: "doc" | "group" | "nothing";
   tone: Tone;
   isCurrent: boolean;
+  /** La función de la que parten las llamadas: lleva doble borde. */
+  isOrigin: boolean;
 }) {
   const { x, y, width, height, divider } = box;
   const role = opens === "doc" ? "link" : opens === "group" ? "button" : "img";
@@ -73,6 +76,16 @@ export const Box = memo(function Box({
         className={opens === "nothing" ? "dg-item" : "dg-item dg-opens"}
       >
         <rect x={x} y={y} width={width} height={height} rx={4} className="dg-box" />
+        {isOrigin && (
+          <rect
+            x={x - 5}
+            y={y - 5}
+            width={width + 10}
+            height={height + 10}
+            rx={8}
+            className="dg-origin"
+          />
+        )}
         {/* Un `svg` dentro de otro recorta lo suyo; con la misma `viewBox`, las coordenadas no cambian. */}
         <svg
           x={x}
@@ -117,11 +130,14 @@ export const Frame = memo(function Frame({
   group,
   index,
   name,
+  toggles,
   isCurrent,
 }: {
   group: DiagramSceneGroup;
   index: number;
   name: string;
+  /** Se puede cerrar. */
+  toggles: boolean;
   isCurrent: boolean;
 }) {
   const { x, y, width, height, label } = group;
@@ -129,14 +145,14 @@ export const Frame = memo(function Frame({
     <g>
       <rect x={x} y={y} width={width} height={height} rx={8} className="dg-frame" />
       <Words text={label} className="dg-quiet" hidden />
-      {/* biome-ignore lint/a11y/useSemanticElements: dentro de un SVG no hay `button`. */}
+      {/* biome-ignore lint/a11y/useAriaPropsSupportedByRole: los dos papeles admiten nombre. */}
       <g
         data-item={index}
-        role="button"
+        role={toggles ? "button" : "img"}
         aria-label={name}
-        aria-expanded={true}
+        aria-expanded={toggles ? true : undefined}
         tabIndex={isCurrent ? 0 : -1}
-        className="dg-item dg-opens"
+        className={toggles ? "dg-item dg-opens" : "dg-item"}
       >
         <rect x={x} y={y} width={width} height={GROUP_HEADER} fill="transparent" />
         <rect x={x} y={y} width={width} height={GROUP_HEADER} rx={8} className="dg-ring" />
@@ -168,7 +184,16 @@ export function EdgeLabel({ label }: { label: NonNullable<DiagramSceneEdge["labe
   );
 }
 
-export function Legend({ keys, label }: { keys: DiagramSceneKey[]; label: string }) {
+export function Legend({
+  keys,
+  label,
+  origin,
+}: {
+  keys: DiagramSceneKey[];
+  label: string;
+  /** Qué es el doble borde, si hay una caja que lo lleve. */
+  origin: string | null;
+}) {
   return (
     <ul aria-label={label} className="flex flex-wrap gap-x-6 gap-y-1 text-faded text-sm">
       {keys.map(({ sample, text }) => (
@@ -187,6 +212,15 @@ export function Legend({ keys, label }: { keys: DiagramSceneKey[]; label: string
           {text.text}
         </li>
       ))}
+      {origin && (
+        <li className="flex items-center gap-2">
+          <svg className="flex-none" width="28" height="16" viewBox="0 0 28 16" aria-hidden="true">
+            <rect x="1" y="1" width="26" height="14" rx="4" className="dg-origin" />
+            <rect x="5" y="5" width="18" height="6" rx="2" className="dg-box" />
+          </svg>
+          {origin}
+        </li>
+      )}
     </ul>
   );
 }

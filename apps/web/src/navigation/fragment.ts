@@ -26,11 +26,28 @@ export interface Route {
   module: string | null;
   symbol: string | null;
   line: number | null;
+  /** Solo en diagramas, tal como vienen: quien los usa los comprueba. */
+  diagram?: {
+    type: string | null;
+    folder: string | null;
+    depth: string | null;
+    way: string | null;
+  };
   /** El fragmento no se entiende: se dice, en lugar de enseñar otra cosa. */
   broken: boolean;
 }
 
-export type Target = { view?: ViewId; module?: string; symbol?: string; line?: number };
+export type Target = {
+  view?: ViewId;
+  module?: string;
+  symbol?: string;
+  line?: number;
+  /** Los cuatro de diagramas. */
+  type?: string;
+  folder?: string;
+  depth?: number;
+  way?: string;
+};
 
 /** El guardado abierto. Va al final del fragmento y no dice nada de lo que se está viendo. */
 let projectId: string | null = null;
@@ -56,11 +73,16 @@ export function setProjectId(id: string | null) {
   notify();
 }
 
-export function routeHref({ view = "referencia", module, symbol, line }: Target): string {
+export function routeHref(target: Target): string {
+  const { view = "referencia", module, symbol, line, type, folder, depth, way } = target;
   const params = new URLSearchParams({ vista: view });
+  if (type !== undefined) params.set("tipo", type);
+  if (folder !== undefined) params.set("carpeta", folder);
   if (module !== undefined) params.set("modulo", module);
   if (symbol !== undefined) params.set("simbolo", symbol);
   if (line !== undefined) params.set("linea", String(line));
+  if (depth !== undefined) params.set("nivel", String(depth));
+  if (way !== undefined) params.set("sentido", way);
   return withProject(`#${params}`);
 }
 
@@ -86,7 +108,15 @@ export function readRoute(hash: string): Route {
   if (module === "" || symbol === "" || (line !== null && !/^[1-9]\d{0,6}$/.test(line))) {
     return nowhere(view, true);
   }
-  return { view, module, symbol, line: line === null ? null : Number(line), broken: false };
+  const diagram = {
+    type: params.get("tipo"),
+    folder: params.get("carpeta"),
+    depth: params.get("nivel"),
+    way: params.get("sentido"),
+  };
+  const at = line === null ? null : Number(line);
+  const route = { view, module, symbol, line: at, broken: false };
+  return view === "diagramas" ? { ...route, diagram } : route;
 }
 
 export const readView = (hash: string): ViewId => readRoute(hash).view;
@@ -170,6 +200,13 @@ function push(href: string) {
 }
 
 export const goTo = (target: Target) => push(routeHref(target));
+
+/** Cambia la dirección sin añadir otra entrada al historial: para lo que se afina. */
+export function replaceTo(target: Target) {
+  watch();
+  window.history.replaceState({ glosaEntry: entry }, "", routeHref(target));
+  notify();
+}
 export const goToView = (view: ViewId) => push(viewHref(view));
 
 /** Para los enlaces a una vista. Con Ctrl, mayúsculas u otro botón decide el navegador. */

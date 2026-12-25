@@ -91,6 +91,25 @@ export function clampView({ k, x, y }: View, bounds: Rect, size: Size): View {
   };
 }
 
+/** El rectángulo que los contiene a todos. */
+export function unionOf(rects: readonly Rect[]): Rect {
+  const x = Math.min(...rects.map((one) => one.x));
+  const y = Math.min(...rects.map((one) => one.y));
+  return {
+    x,
+    y,
+    width: Math.max(...rects.map((one) => one.x + one.width)) - x,
+    height: Math.max(...rects.map((one) => one.y + one.height)) - y,
+  };
+}
+
+/** `rect` en el centro; si al tamaño que hay no cabe, se aleja hasta que quepa. */
+export function centreView(view: View, rect: Rect, { width, height }: Size): View {
+  const fits = Math.min((width - 2 * EDGE) / rect.width, (height - 2 * EDGE) / rect.height);
+  const k = between(Math.min(view.k, fits), MIN_SCALE, MAX_SCALE);
+  return viewAt(centreOf(rect), k, { width, height });
+}
+
 /** Lo justo para que `rect` se vea entero (R11); si no cabe, también se aleja. */
 export function revealView(view: View, rect: Rect, size: Size): View {
   const room = { width: size.width - 2 * EDGE, height: size.height - 2 * EDGE };

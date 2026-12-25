@@ -5,6 +5,7 @@
 import type {
   DiagramGraph,
   DiagramLayout,
+  DiagramRequest,
   EngineErrorCode,
   EngineEvent,
   EngineRequest,
@@ -16,6 +17,7 @@ import type {
   ProjectModel,
   StoredProject,
 } from "@glosa/engine";
+import { type Built, modelParts, type WebEvent, type WebRequest } from "./diagram-model";
 
 export interface WorkerLike {
   onmessage: ((event: { data: EngineEvent }) => void) | null;
@@ -23,6 +25,12 @@ export interface WorkerLike {
   onmessageerror: (() => void) | null;
   postMessage(request: EngineRequest): void;
   terminate(): void;
+}
+
+/** El worker de colocar entiende además lo de los diagramas, que es de la web y no del motor. */
+interface DrawerWorker extends Pick<WorkerLike, "onerror" | "onmessageerror" | "terminate"> {
+  onmessage: ((event: { data: WebEvent }) => void) | null;
+  postMessage(request: WebRequest): void;
 }
 
 export interface Clock {
@@ -110,6 +118,8 @@ export type LayoutOutcome =
   | { status: "failed"; code: "layout-timeout" | "internal" }
   | Cancelled;
 
+export type DiagramOutcome = ({ status: "done" } & Built) | { status: "failed" } | Cancelled;
+
 type ProgressEvent = Extract<EngineEvent, { type: "progress" }>;
 
 /**
@@ -163,6 +173,14 @@ export interface Supervisor {
    */
   layout(graph: DiagramGraph): Promise<LayoutOutcome>;
   cancelLayout(): void;
+  /**
+   * El grafo de un proyecto grande, en el worker de colocar: en la página la bloquearía. El modelo
+   * solo viaja la primera vez. Pedir otro cancela el anterior.
+   */
+  diagram(model: ProjectModel, request: DiagramRequest, cycles: boolean): Promise<DiagramOutcome>;
+  cancelDiagram(): void;
+  /** Suelta el modelo que se le haya mandado al worker, y la referencia que se guarda aquí. */
+  forgetDiagram(): void;
   /** Deja su worker arrancado, para que sin red también se pueda colocar. */
   prepareLayout(): void;
 }
@@ -583,7 +601,32 @@ export function createSupervisor(options: {
     resolve: (outcome: LayoutOutcome) => void;
   }
   /** `stale`: un diagrama que ya no se espera y que el worker sigue colocando. */
-  let drawer: { worker: WorkerLike; ready: boolean; stale?: Laying } | undefined;
+  let drawer:
+    | {
+        worker: DrawerWorker;
+        ready: boolean;
+        stale?: Laying;
+        /** El modelo que ya tiene entero. */
+        model?: ProjectModel;
+        loading?: boolean;
+        /** Cada envío del modelo lleva su número: soltarlo corta el que esté a medias. */
+        loads: number;
+        /** Grafos pedidos y sin contestar: hasta que acaba, no atiende otra cosa. */
+        preparing: number;
+      }
+    | undefined;
+  interface Building {
+    model: ProjectModel;
+    request: DiagramRequest;
+    cycles: boolean;
+    id: string;
+    /** Ya se le ha pedido al worker. */
+    sent: boolean;
+    timer: unknown;
+    resolve: (outcome: DiagramOutcome) => void;
+  }
+  let building: Building | undefined;
+  let builds = 0;
   let laying: Laying | undefined;
   let layouts = 0;
 
@@ -604,11 +647,71 @@ export function createSupervisor(options: {
     worker.onerror = null;
     worker.onmessageerror = null;
     worker.terminate();
+    // Con otro worker hay que volver a pedirlo.
+    if (building) building.sent = false;
+  }
+
+  function endBuild(outcome: DiagramOutcome) {
+    const current = building;
+    if (!current) return;
+    building = undefined;
+    clock.clearTimeout(current.timer);
+    current.resolve(outcome);
+  }
+
+  /** El diagrama que se espera sigue sin worker: se arranca otro. */
+  function revive() {
+    if (building && !drawer) {
+      spawnDrawer();
+      if (!drawer) endBuild({ status: "failed" });
+    }
+  }
+
+  /** El modelo, a trozos y soltando el hilo entre uno y otro. */
+  function load(target: NonNullable<typeof drawer>, model: ProjectModel) {
+    target.loading = true;
+    target.model = undefined;
+    target.loads += 1;
+    const mine = target.loads;
+    const parts = modelParts(model);
+    const step = () => {
+      if (drawer !== target || target.loads !== mine) return;
+      try {
+        const next = parts.next();
+        if (next.done) {
+          target.loading = false;
+          target.model = model;
+          return sendBuild();
+        }
+        target.worker.postMessage(next.value);
+      } catch {
+        endBuild({ status: "failed" });
+        dropDrawer();
+        return;
+      }
+      clock.setTimeout(step, 0);
+    };
+    step();
+  }
+
+  function sendBuild() {
+    const current = building;
+    if (!current || current.sent || !drawer?.ready || drawer.loading) return;
+    if (drawer.model !== current.model) return load(drawer, current.model);
+    current.sent = true;
+    const { id: jobId, request, cycles } = current;
+    try {
+      drawer.worker.postMessage({ type: "diagram", jobId, request, cycles });
+      drawer.preparing += 1;
+    } catch {
+      endBuild({ status: "failed" });
+    }
   }
 
   function failLayout(code: "layout-timeout" | "internal") {
     dropDrawer();
     endLayout({ status: "failed", code });
+    revive();
   }
 
   function watchLayout(current: Laying, ms: number, code: "layout-timeout" | "internal") {
@@ -619,7 +722,7 @@ export function createSupervisor(options: {
       else if (laying === current) failLayout(code);
       else return;
       // Colocando no atiende: otro, ya.
-      if (code === "layout-timeout") spawnDrawer();
+      if (code === "layout-timeout" && !drawer) spawnDrawer();
     }, ms);
   }
 
@@ -627,8 +730,12 @@ export function createSupervisor(options: {
   function sendLayout() {
     const current = laying;
     if (!current || !drawer?.ready) return;
-    // Detrás de uno que ya no se espera, sus 5 s empiezan cuando aquel acabe.
-    if (!drawer.stale) watchLayout(current, limits.layoutTimeMs, "layout-timeout");
+    // Detrás de uno que ya no se espera, sus 5 s empiezan cuando aquel acabe. Detrás de un grafo,
+    // también: mientras, solo se vigila que el worker no se haya quedado colgado.
+    if (!drawer.stale) {
+      const ms = drawer.preparing > 0 ? limits.stepTimeMs : limits.layoutTimeMs;
+      watchLayout(current, ms, "layout-timeout");
+    }
     try {
       drawer.worker.postMessage({ type: "layout", jobId: current.id, graph: current.graph });
     } catch {
@@ -637,19 +744,40 @@ export function createSupervisor(options: {
   }
 
   function spawnDrawer() {
-    let worker: WorkerLike;
+    let worker: DrawerWorker;
     try {
-      worker = createWorker();
+      worker = createWorker() as DrawerWorker;
     } catch {
       return;
     }
-    const created: NonNullable<typeof drawer> = { worker, ready: false };
+    const created: NonNullable<typeof drawer> = { worker, ready: false, loads: 0, preparing: 0 };
+    /** Ha acabado con un grafo: los 5 s de lo que se coloca empiezan ahora. */
+    const prepared = () => {
+      created.preparing -= 1;
+      if (created.preparing > 0 || created.stale || !laying) return;
+      watchLayout(laying, limits.layoutTimeMs, "layout-timeout");
+    };
     worker.onmessage = ({ data }) => {
+      // Este worker contesta además a lo de los diagramas.
       if (drawer !== created) return;
       if (data.type === "ready") {
         if (created.ready) return;
         created.ready = true;
         sendLayout();
+        sendBuild();
+      } else if (data.type === "diagram") {
+        prepared();
+        if (data.jobId !== building?.id) return;
+        endBuild({ status: "done", graph: data.graph, cycles: data.cycles });
+      } else if (data.type === "failure" && data.jobId === "diagram:part") {
+        // Le falta un trozo del modelo: otro worker, y la próxima vez se manda entero.
+        endBuild({ status: "failed" });
+        dropDrawer();
+        spawnDrawer();
+        if (!drawer) endLayout({ status: "failed", code: "internal" });
+      } else if (data.type === "failure" && data.jobId.startsWith("diagram:")) {
+        prepared();
+        if (data.jobId === building?.id) endBuild({ status: "failed" });
       } else if (data.type === "result" || data.type === "failure") {
         // Contestan en orden: con cualquier respuesta, el que ya no se esperaba ha terminado.
         clock.clearTimeout(created.stale?.timer);
@@ -665,7 +793,10 @@ export function createSupervisor(options: {
       }
     };
     const dead = () => {
-      if (drawer === created) failLayout("internal");
+      if (drawer !== created) return;
+      // Puede haber sido la memoria: no se vuelve a intentar solo.
+      endBuild({ status: "failed" });
+      failLayout("internal");
     };
     worker.onerror = (event) => {
       event.preventDefault?.();
@@ -753,6 +884,45 @@ export function createSupervisor(options: {
       });
     },
     cancelLayout,
+    diagram(model, request, cycles) {
+      endBuild({ status: "cancelled" });
+      return new Promise((resolve) => {
+        builds += 1;
+        const id = `diagram:${builds}`;
+        const current: Building = {
+          model,
+          request,
+          cycles,
+          id,
+          sent: false,
+          timer: undefined,
+          resolve,
+        };
+        building = current;
+        current.timer = clock.setTimeout(() => {
+          if (building !== current) return;
+          endBuild({ status: "failed" });
+          dropDrawer();
+          spawnDrawer();
+        }, limits.bootTimeMs + limits.stepTimeMs);
+        if (!drawer) spawnDrawer();
+        if (!drawer) endBuild({ status: "failed" });
+        else sendBuild();
+      });
+    },
+    cancelDiagram: () => endBuild({ status: "cancelled" }),
+    forgetDiagram() {
+      endBuild({ status: "cancelled" });
+      if (!drawer || !(drawer.model || drawer.loading)) return;
+      drawer.model = undefined;
+      drawer.loading = false;
+      drawer.loads += 1;
+      try {
+        drawer.worker.postMessage({ type: "diagram-forget" });
+      } catch {
+        dropDrawer();
+      }
+    },
     prepareLayout() {
       if (!drawer) spawnDrawer();
     },

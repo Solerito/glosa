@@ -5,10 +5,21 @@ import { layoutDiagram } from "@glosa/engine";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DiagramsScreen } from "../src/features/diagrams/diagrams-screen";
-import { type Diagram, keepDiagram } from "../src/features/diagrams/session";
+import {
+  DEFAULT_CHOICES,
+  type Diagram,
+  keepDiagram,
+  requestFor,
+  requestKey,
+} from "../src/features/diagrams/session";
 
 vi.mock("../src/project/use-project", () => ({
-  projectStore: { layout: vi.fn(() => new Promise(() => {})), cancelLayout: vi.fn() },
+  projectStore: {
+    layout: vi.fn(() => new Promise(() => {})),
+    cancelLayout: vi.fn(),
+    diagram: vi.fn(() => new Promise(() => {})),
+    cancelDiagram: vi.fn(),
+  },
 }));
 
 beforeEach(() => {
@@ -45,12 +56,28 @@ const graph: DiagramGraph = {
   omitted: { nodes: 0, edges: 0 },
 };
 
-function show(diagram: Diagram) {
-  const project = { model: { modules: [] } } as unknown as StoredProject;
-  keepDiagram(project, diagram);
+/** La petición con la que se abre la pantalla. */
+const first = requestKey(
+  requestFor(
+    { kind: "dependencies", folder: null, symbol: null, depth: 2, direction: "both", ignored: [] },
+    DEFAULT_CHOICES,
+  ) as NonNullable<ReturnType<typeof requestFor>>,
+);
+
+function show(diagram: Omit<Diagram, "cycles">) {
+  const model = {
+    name: "tienda",
+    modules: [],
+    symbols: [],
+    relations: [],
+    files: [],
+    entities: [],
+  };
+  const project = { model } as unknown as StoredProject;
+  keepDiagram(project, first, { ...diagram, cycles: [] });
   return render(<DiagramsScreen project={project} />);
 }
-const drawn = (shown = graph): Diagram => ({
+const drawn = (shown = graph): Omit<Diagram, "cycles"> => ({
   graph: shown,
   outcome: { status: "done", layout: layoutDiagram(shown) },
 });
@@ -96,5 +123,42 @@ describe("DiagramsScreen", () => {
     retry.focus();
     fireEvent.click(retry);
     expect(document.activeElement).toBe(title());
+  });
+});
+
+describe("DiagramsScreen: choosing (2.9)", () => {
+  afterEach(() => window.history.replaceState(null, "", "#"));
+  const at = (hash: string) => window.history.replaceState(null, "", hash);
+
+  it("R1: offers the five types, with what each one shows, and starts with dependencies", () => {
+    show(drawn());
+    const nav = screen.getByRole("navigation", { name: "Tipo de diagrama" });
+    expect([...nav.querySelectorAll("a")].map((link) => link.textContent)).toEqual([
+      "Dependencias",
+      "Clases",
+      "Llamadas",
+      "Entidades",
+      "Arquitectura",
+    ]);
+    expect(nav.querySelector("[aria-current]")?.textContent).toBe("Dependencias");
+    expect(nav.textContent).toContain("Qué módulo importa a cuál.");
+  });
+
+  it("R2: says an unknown type and draws the default one", async () => {
+    at("#vista=diagramas&tipo=otro");
+    show(drawn());
+    expect(screen.getByText(/tipo de diagrama que no existe/)).toBeTruthy();
+    expect(await screen.findByRole("group", { name: "Diagrama de dependencias" })).toBeTruthy();
+  });
+
+  it("R5: keeps the previous drawing, dimmed, until the new one arrives", async () => {
+    at("#vista=diagramas");
+    const { container } = show(drawn());
+    await screen.findByRole("group", { name: "Diagrama de dependencias" });
+    expect(container.querySelector("[data-stale]")).toBeNull();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Enseñar paquetes externos" }));
+    expect(container.querySelector("[data-stale]")).toBeTruthy();
+    expect(screen.getByRole("group", { name: "Diagrama de dependencias" })).toBeTruthy();
+    expect(screen.getByText("Preparando el diagrama nuevo…")).toBeTruthy();
   });
 });
