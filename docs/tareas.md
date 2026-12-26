@@ -2,7 +2,7 @@
 
 El detalle de cada tarea (archivos, dependencias, criterios y verificación) está en la sección 10 de `PLAN.md`.
 
-**Siguiente: 3.9**, el repaso de todo lo hecho. Claude escribe su especificación, con permiso de Unai. La 3.8 está hecha. La fase 4 sigue bloqueada.
+**En marcha: 3.9**, el repaso de todo lo hecho: nueve rondas cerradas y 95 fallos apuntados (3 graves, 28 medios, 64 leves) en `docs/specs/fase-3/3.9-repaso.md`, sin arreglar todavía salvo dos pruebas que fallaban a veces. La 3.8 está hecha. La fase 4 sigue bloqueada.
 
 Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `implementador-web`.
 
@@ -51,7 +51,7 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
 - **3.6** Ampliar el tapado de claves, en todos los lenguajes (M). Añadida el 2026-12-25 a petición de Unai. Depende de: 3.5. Estado: `hecha`
 - **3.7** Rutas de FastAPI que faltan: `add_api_route` y `websocket` (M, y W para la prueba E2E). Añadida el 2026-12-25, al revisar Unai la 3.2. Especificación en `docs/specs/fase-3/3.7-rutas-de-fastapi-que-faltan.md`, aprobada por Unai el 2026-12-25. Depende de: 3.6. Estado: `hecha`
 - **3.8** Claves que siguen a la vista: los límites que dejó la 3.6 (M). Añadida el 2026-12-25 a petición de Unai. Especificación en `docs/specs/fase-3/3.8-claves-que-siguen-a-la-vista.md`, aprobada por Unai el 2026-12-25. Depende de: 3.7. Estado: `hecha`
-- **3.9** Repaso de todo lo hecho, de la 0.1 a la 3.8 (guardian y probador; arregla quien toque). Añadida el 2026-12-25 a petición de Unai. Depende de: 3.8. Estado: `pendiente`
+- **3.9** Repaso de todo lo hecho, de la 0.1 a la 3.8 (guardian y probador; arregla quien toque). Añadida el 2026-12-25 a petición de Unai. Depende de: 3.8. Estado: `en curso`
 
 ## Fase 4: explicaciones y comentarios
 
