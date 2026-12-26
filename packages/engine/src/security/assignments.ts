@@ -1,83 +1,120 @@
 // El texto fijo asignado a un nombre de contraseña, secreto, token o clave de API, en código, JSON,
-// YAML y `.env` (R21 y R22 de la 1.5). Una sola pasada hacia delante, y lo que mira desde cada
-// nombre está acotado o no se repite.
-import { type Finding, isPlaceholder } from "./finding";
+// YAML y `.env` (R21 y R22 de la 1.5, y R1 de la 3.6). Aquí se buscan los nombres y los valores sin
+// comillas; lo demás que puede valer un nombre lo lee `values.ts`.
+import type { Finding } from "./finding";
+import { isSecret, looksLikeKey, type Mode, SECRET_WORD } from "./judge";
+import {
+  closesOuter,
+  closingOf,
+  isLineComment,
+  isQuote,
+  isTriple,
+  isVerbatim,
+  quoteAt,
+  skipBlank,
+  tripleContent,
+} from "./literals";
+import { endsAsKey, KEY_NAME, namesPassword, numberedNames } from "./names";
+import { settingLines } from "./settings";
+import { findKeys, type Source, ValueReader } from "./values";
+import { zonesOf } from "./zones";
 
-const NAME =
-  /pass(?:word|wd|phrase)|pwd|secret[_-]?access[_-]?key|secret[_-]?key|secret|token|api[_-]?key/gi;
 /** Lo que seguiría si el nombre no acabara ahí. */
 const GOES_ON = /^(?:[A-Za-z0-9_$]|-[A-Za-z0-9])/;
 /** Entre el nombre y su valor: la comilla y el corchete de la clave, y el signo. */
-const OPERATOR = /["'`]?\]?(?:[?!](?!=))?[ \t]{0,20}(?::=|=>|=(?![=>])|:(?![:=]))[ \t]{0,40}/y;
+const OPERATOR =
+  /\\?["'`]?\]?(?:[?!](?!=))?[ \t]{0,20}(?::=|\+=|\?\?=|\|\|=|&&=|=>|=(?![=>])|:(?![:=]))[ \t]{0,40}/y;
+/** `{ get; set; }`: lo que separa una propiedad de C# de su valor inicial. */
+const PROPERTY =
+  /[ \t\r\n]{0,40}\{(?:[ \t\r\n]{0,40}(?:(?:private|protected|internal)[ \t]{1,8})?(?:get|set|init)[ \t]{0,4};){1,3}[ \t\r\n]{0,40}\}/y;
+/** `HOST=…` o `name: …`: lo que hay bajo un nombre sin valor es otra asignación. */
+const OTHER_NAME = /^[A-Za-z_][\w.-]{0,60}[ \t]{0,20}(?::=|=(?![=>])|:(?![:=]))/;
+/** Cuántas líneas de comentario se saltan entre un nombre y su valor. */
+const MAX_COMMENTS = 20;
 /** `token: string = "x"`. */
 const ANNOTATION =
   /(?:string|String|str)(?:[ \t]{0,4}\|[ \t]{0,4}(?:null|undefined)){0,2}[ \t]{0,4}=(?!=)[ \t]{0,40}/y;
-/** El tipo de una variable, como lo escribe Python: `Optional[str]`, `str | None` o `"Secret"`. */
-const ATOM = String.raw`[A-Za-z_][\w.]{0,60}(?:\[(?:[^[\]\n]|\[[^[\]\n]{0,80}\]){0,120}\])?`;
+/** El tipo de una variable, como `Optional[str]`, `str | None`, `"Secret"` o `Array<string>`. */
+const GENERICS = String.raw`(?:<[^<>\n]{0,60}(?:<[^<>\n]{0,40}>[^<>\n]{0,20})?>)?`;
+const BRACKETS = String.raw`(?:\[(?:[^[\]\n]|\[[^[\]\n]{0,80}\]){0,120}\])?`;
+const ATOM = String.raw`[A-Za-z_][\w.]{0,60}${GENERICS}${BRACKETS}`;
 const TYPED = new RegExp(
   String.raw`(?:${ATOM}|["'][\w.[\], |]{1,80}["'])(?:[ \t]{0,4}\|[ \t]{0,4}${ATOM}){0,4}[ \t]{0,4}=(?!=)[ \t]{0,40}`,
   "y",
 );
-const GAP = String.raw`[ \t\r\n]{0,40}`;
-const DEFAULT = String.raw`default[ \t]{0,4}=[ \t]{0,4}`;
-/** Lo que envuelve a un valor: `SecretStr(…)`, `Field(..., default=…)`. */
-const WRAPPER = String.raw`(?:str|bytes|SecretStr|SecretBytes|Secret|Field|field|Query|Header|Form|Cookie|Body)\(${GAP}(?:(?:\.\.\.|None)[ \t]{0,4},${GAP})?(?:${DEFAULT})?`;
-/** `Column(String(50), default=…)`: sin comillas por medio y con un solo paréntesis dentro. */
-const WITH_DEFAULT = String.raw`[A-Za-z_][\w.]{0,60}\((?:[^()"']|\([^()"']{0,40}\)){0,120}?\b${DEFAULT}`;
-const MAX_JOINED = 8;
+/**
+ * Con qué puede empezar un valor detrás de un tipo. Una palabra sola no basta, y en la línea de
+ * abajo, solo una cadena o un paréntesis: `[database]` es otra sección.
+ */
+const VALUE_START =
+  /(?:\r?\n[ \t]{0,40}(?=(?:[rRbBuUfF]{1,2}|[@$]{1,4})?["'`(]))?(?:(?:[rRbBuUfF]{1,2}|[@$]{1,4})?["'`]|[[({]|(?:lambda|new)(?![\w$])|[A-Za-z_$][\w$]{0,60}(?:[.([]|[ \t]{0,10}(?:\|\||\?\?|\?[ \t]|(?:or|if)(?![\w$]))))/y;
+/** `usuario, clave = …`: delante del nombre solo hay otros nombres. */
+const TARGETS = /^[ \t]{0,80}(?:[A-Za-z_][\w.]{0,60}[ \t]{0,4},[ \t]{0,4}){1,8}$/;
+/** Lo que separa un valor del siguiente en una asignación múltiple. */
+const NEXT_VALUE = /[ \t]{0,20},[ \t]{0,40}/y;
+const MAX_TARGETS = 8;
+/** Lo que puede ir delante del valor: una línea nueva y la marca de una lista de YAML. */
+const LEAD = /(?:[ \t]{0,40}\r?\n[ \t]{0,40}(?:-[ \t]{1,4})?)?/y;
+
+/** Dónde empieza el valor que sigue a un signo, saltando comentarios y a lo sumo una línea. */
+function valueStart(source: Source, at: number): number {
+  const { text, commentEnd, lineEnd } = source;
+  const stop = text.length;
+  let start = at;
+  let lines = 0;
+  for (let count = 0; count < MAX_COMMENTS; count += 1) {
+    start = skipBlank(text, start, { lines: false, stop, commentEnd, lineEnd });
+    // En `PASSWORD=#x1` la almohadilla es de la clave: un comentario lleva un blanco delante y detrás.
+    if (isLineComment(text, start) && /^(?:\/\/|#[ \t])/.test(text.slice(start, start + 2))) {
+      const end = lineEnd(start);
+      start = end < 0 ? stop : end;
+    }
+    if (lines > 0) return start;
+    LEAD.lastIndex = start;
+    const lead = LEAD.exec(text)?.[0] ?? "";
+    if (lead === "") return start;
+    start += lead.length;
+    lines += 1;
+    // Lo que sigue pueden ser más líneas de comentario, que no cuentan.
+    for (let more = 0; more < MAX_COMMENTS && isLineComment(text, start); more += 1) {
+      const end = lineEnd(start);
+      if (end < 0) return stop;
+      start = skipBlank(text, end + 1, { lines: false, stop, commentEnd, lineEnd });
+    }
+  }
+  return start;
+}
 
 /**
- * Las formas de leer un valor. Con `extended`, además, las de C#: `@"…"`, `$"…"`, las claves con
- * `:` y lo que lee la configuración. En TypeScript, JavaScript y Python no se miran (3.3).
+ * Lo que lee una variable de entorno o una clave de configuración con un respaldo detrás. Con
+ * `extended`, además, lo de C#: las claves con `:` y lo que lee la configuración.
  */
 function formsOf(extended: boolean) {
-  /** Lo que puede ir delante de la comilla de una cadena: `b"…"`, `rf"…"`, `@"…"`. */
-  const letters = "[rRbBuUfF]{1,2}";
-  const prefix = String.raw`(?:${extended ? `${letters}|[@$]{1,4}` : letters})?(?=["'\`])`;
-  /** Lo que lleva el nombre de una variable de entorno o de una clave de configuración. */
   const key = extended ? String.raw`[\w.:-]` : String.raw`[\w.-]`;
   const generic = String.raw`(?:<[\w.?]{1,40}>)?`;
-  const getValue = extended ? `|GetValue${generic}` : "";
-  /** El respaldo de una lectura: `os.getenv("X", …)`. */
-  const reader = String.raw`[\w.]{0,60}(?:getenv|\.get|setdefault|env|env\.str|config${getValue})\(${GAP}["']${key}{0,60}["'][ \t]{0,4},${GAP}(?:${DEFAULT})?`;
-  /** `process.env.X`, `env["X"]` u `os.getenv("X")`: cada paso empieza por un signo distinto. */
-  const term = String.raw`[A-Za-z_$][\w$]{0,60}(?:(?:\?\.|\.)[A-Za-z_$][\w$]{0,60}|\[[ \t]{0,4}["']${key}{1,60}["'][ \t]{0,4}\]|${extended ? generic : ""}\((?:[ \t]{0,4}["']${key}{0,60}["'](?:[ \t]{0,4},[ \t]{0,4}(?:None|["']${key}{0,60}["']))?[ \t]{0,4})?\)){0,8}`;
-  const calls = extended ? `|GetEnvironmentVariable${getValue}` : "";
+  const calls = extended ? `|GetEnvironmentVariable|GetValue${generic}` : "";
   const indexed = extended ? `|[Cc]onfig(?:uration)?` : "";
+  const gap = String.raw`[ \t\r\n]{0,40}`;
+  const letters = extended ? "(?:[rRbBuUfF]{1,2}|[@$]{1,4})?" : "(?:[rRbBuUfF]{1,2})?";
   return {
-    extended,
-    /** Del signo a la comilla. Un formateador puede haber dejado el texto en la línea de abajo. */
-    opening: new RegExp(
-      String.raw`(?:\r?\n[ \t]{0,40})?(?:\(${GAP})?(?:${WRAPPER}|${reader}|${WITH_DEFAULT})?${prefix}`,
-      "y",
-    ),
-    /** Las cadenas que siguen, pegadas o con `+`, son la misma: entre paréntesis, en otra línea. */
-    joined: new RegExp(String.raw`[ \t]{0,40}(?:\+[ \t]{0,40})?${prefix}`, "y"),
-    joinedWrapped: new RegExp(String.raw`[ \t\r\n]{0,80}(?:\+[ \t\r\n]{0,80})?${prefix}`, "y"),
-    bare: new RegExp(prefix, "y"),
     /** Detrás de un nombre secreto escrito como cadena: otro argumento, o un respaldo. */
     readAfter: new RegExp(
-      String.raw`["'](?:[ \t]{0,4}(?:,[ \t]{0,4}None[ \t]{0,4})?[\])][ \t]{0,10}(?:or(?!\w)|\|\||\?\?)[ \t]{0,10}|[ \t\r\n]{0,40},${GAP}(?:${DEFAULT})?)${prefix}`,
+      String.raw`["'](?:[ \t]{0,4}(?:,[ \t]{0,4}None[ \t]{0,4})?[\])][ \t]{0,10}(?:or(?!\w)|\|\||\?\?)[ \t]{0,10}|[ \t\r\n]{0,40},${gap}(?:default[ \t]{0,4}=[ \t]{0,4})?)(?=${letters}["'\`])`,
       "y",
     ),
     /** Lo que lo lee: `getenv("…`, `.get("…`, `getattr(x, "…` o `environ["…`. */
     readBefore: new RegExp(
       String.raw`(?:(?:getenv|\.get|setdefault|setenv|putenv|\benv|env\.str|\bconfig${calls})\([ \t\r\n]{0,40}|\bgetattr\([\w. \t\r\n]{0,60},[ \t\r\n]{0,40}|(?:\benv|environ${indexed})\[)["']${key}{0,60}$`,
     ),
-    /** Lo que va delante de un valor de respaldo: `x || "…"`, `x ?? "…"` y `x or "…"`. */
-    fallback: new RegExp(
-      String.raw`(?:${term}(?:[ \t]{0,10}(?:\|\||\?\?)|[ \t]{1,10}or(?=[ \t"']))[ \t]{0,10}){1,3}`,
-      "y",
-    ),
-    /** Lo que, delante de una cadena, dice que solo es fija su parte sin llaves. */
-    interpolated: extended ? /[fF$]/ : /[fF]/,
   };
 }
 
-type Forms = ReturnType<typeof formsOf>;
 const COMMON = formsOf(false);
 const EXTENDED = formsOf(true);
 
+/** Delante del nombre va un tipo, como en `public string? Password`. */
+const TYPE_BEFORE = /[\w>\]?][ \t]{1,8}$/;
+const NOT_A_TYPE = /(?<![\w$])(?:async|return|await|yield)[ \t]{1,8}$/;
 /** Lo que puede ir delante del nombre en una línea de configuración. */
 const LINE_PREFIX = /^\uFEFF?[ \t]*(?:-[ \t]+|export[ \t]+|ENV[ \t]+|ARG[ \t]+)?$/;
 /** Como en un `.env`: sin sangría. Con el nombre en mayúsculas, el valor puede llevar signos. */
@@ -91,15 +128,6 @@ const MAX_PLAIN = 300;
 /** Palabras que son un tipo o una variable, no un valor. */
 const NOT_A_VALUE =
   /^(?:string|number|boolean|str|bool|int|bytes|any|unknown|never|object|value|data|input|result|bigint|symbol|void|Buffer|ArrayBuffer|CryptoKey|KeyObject|SecretStr|SecretString|(?:Big)?(?:Ui|I)nt(?:8|16|32|64)(?:Clamped)?Array)$/i;
-const PATH = /^(?:\.{0,2}\/|~\/|[A-Za-z]:\\)|:\/\//;
-const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
-const GIT_HASH = /^[0-9a-f]{40}$/i;
-/** La clave de un texto traducido, como `auth.errors.password`. */
-const DOTTED = /^[a-z]+(?:\.[A-Za-z]+)+$/;
-/** La versión de un paquete, como la de `jsonwebtoken` en un `package.json`. */
-const VERSION =
-  /^(?:[~^]|[<>]=?)?v?\d{1,6}(?:\.(?:\d{1,6}|[xX*])){1,3}(?:[-+][\w.+-]{0,40})?$|^[~^]\d{1,6}$|^(?:workspace|catalog|npm|link|file):/;
-const SECRET_WORD = /password|passwd|secret|token|apikey/;
 /** `settings.api_key`: un campo de algo. */
 const MEMBER = /^[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+$/;
 const HOLDER =
@@ -115,64 +143,15 @@ const KEY_ARGUMENT = /(?<![\w.])Key[ \t]{0,4}=[ \t]{0,4}(?:[@$]{1,4})?(?=")/;
 /** `[ApiKey("…")]`: aquí la clave va sin nombre. */
 const KEY_POSITIONAL =
   /[[,][ \t]{0,4}(?:[A-Za-z_]\w{0,40}\.){0,4}[A-Za-z_]{0,40}?ApiKey(?:Auth)?(?:Attribute)?\([ \t]{0,4}(?:[@$]{1,4})?(?=")/g;
-/** Sin nombre, se tapa solo si tiene pinta de clave: `"X-Api-Key"` es una cabecera. */
-const looksLikeKey = (value: string) =>
-  value.length >= 8 && /[A-Za-z]/.test(value) && /\d/.test(value);
 /** Hasta dónde se busca el `Key` de un atributo, en su línea. */
 const MAX_ARGUMENTS = 200;
 /** `max_token: 4096` es cuántos, no cuál. */
 const COUNTED = /(?:max|min|num|count|limit|total)[_-]?(?:(?:new|output|input|completion)[_-]?)?$/i;
 
-/** `auth_token` o `x-api-key` dicen cómo se llama algo, no lo que vale. */
-const isLabel = (value: string) =>
-  !/\d/.test(value) &&
-  /^[A-Za-z_-]+$/.test(value) &&
-  SECRET_WORD.test(value.toLowerCase().replace(/[_-]/g, ""));
-
-function isSecret(value: string): boolean {
-  if (value.length < 4 || /\s/.test(value) || !/[A-Za-z0-9]/.test(value)) return false;
-  // Una expresión regular que valida contraseñas.
-  if (value.startsWith("^") || isPlaceholder(value)) return false;
-  const patterns = [PATH, UUID, GIT_HASH, DOTTED, VERSION];
-  return !patterns.some((pattern) => pattern.test(value)) && !isLabel(value);
-}
-
-/** Las posiciones de un carácter, pidiéndolas siempre hacia delante. */
-function forward(text: string, char: string): (from: number) => number {
-  let at = -2;
-  return (from) => {
-    if (at !== -1 && at < from) at = text.indexOf(char, from);
-    return at;
-  };
-}
-
-/** La comilla que cierra, sin las escapadas. `-1` si no está en la línea. */
-function closing(text: string, next: (from: number) => number, from: number, end: number): number {
-  for (let at = next(from); at >= 0 && at < end; at = next(at + 1)) {
-    let slashes = 0;
-    while (text.charAt(at - 1 - slashes) === "\\") slashes += 1;
-    if (slashes % 2 === 0) return at;
-  }
-  return -1;
-}
-
-/** `@"…"`, de C#: la barra no escapa y la comilla se escribe dos veces. */
-const isVerbatim = (text: string, quoteAt: number) =>
-  text.charAt(quoteAt - 1) === "@" ||
-  (text.charAt(quoteAt - 1) === "$" && text.charAt(quoteAt - 2) === "@");
-
-/** Como `closing`, pero mirando solo lo que mide un valor: se puede pedir hacia atrás. */
+/** La comilla que cierra, mirando solo lo que mide un valor: se puede pedir hacia atrás. */
 function closingNear(text: string, quote: string, from: number, extended: boolean): number {
-  const end = Math.min(text.length, from + MAX_PLAIN);
   const verbatim = extended && isVerbatim(text, from - 1);
-  for (let at = from; at < end; at += 1) {
-    const char = text.charAt(at);
-    if (char === "\n") return -1;
-    if (verbatim && char === quote && text.charAt(at + 1) === quote) at += 1;
-    else if (char === "\\" && !verbatim) at += 1;
-    else if (char === quote) return at;
-  }
-  return -1;
+  return closingOf(text, from, quote, verbatim, Math.min(text.length, from + MAX_PLAIN));
 }
 
 /** Dónde empieza el identificador que acaba en `end`, sin pasar de lo que se mira atrás. */
@@ -198,7 +177,12 @@ const isReference = (value: string) =>
   (HOLDER.test(value) || SECRET_WORD.test(value.toLowerCase().replace(/_/g, "")));
 
 /** El valor sin comillas del resto de una línea de `.env` o YAML. */
-function plainValue(line: string, operator: string, envLine: boolean): string | null {
+function plainValue(
+  line: string,
+  operator: string,
+  envLine: boolean,
+  isSetting = false,
+): string | null {
   const comment = line.search(/[ \t]#/);
   const value = (comment < 0 ? line : line.slice(0, comment)).trimEnd();
   const signs = envLine ? /[\s"'`]/ : /[\s(){}[\]<>,;"'`|]/;
@@ -209,49 +193,31 @@ function plainValue(line: string, operator: string, envLine: boolean): string | 
   // En `token: accessToken` es una variable; en `TOKEN=abc`, el valor.
   const isName = /^[\w$]+(?:\.[\w$]+)*$/.test(value);
   if (operator === "=" || /\d/.test(value) || !isName) return value;
-  const looksDeclared =
-    value.includes(".") || /[a-z][A-Z]/.test(value) || SECRET_WORD.test(value.toLowerCase());
+  if (value.includes(".")) return null;
+  // En una línea de configuración, `SuperSecret` bajo una contraseña es la clave (R1 de la 3.8).
+  if (isSetting && /^[A-Za-z_]+$/.test(value)) return value;
+  const looksDeclared = /[a-z][A-Z]/.test(value) || SECRET_WORD.test(value.toLowerCase());
   return looksDeclared ? null : value;
 }
 
 /** Dónde empieza el valor detrás de un tipo, o `at` si eso no era un tipo. */
-function afterType(text: string, at: number, forms: Forms): number {
+function afterType(text: string, at: number): number {
   ANNOTATION.lastIndex = at;
   if (ANNOTATION.test(text)) return ANNOTATION.lastIndex;
   TYPED.lastIndex = at;
   if (!TYPED.test(text)) return at;
-  // Solo si detrás hay una cadena: en `password: abc=def` todo es el valor.
+  // Solo si detrás hay un valor: en `password: abc=def` todo es el valor.
   const value = TYPED.lastIndex;
-  forms.opening.lastIndex = value;
-  forms.fallback.lastIndex = value;
-  return forms.opening.test(text) || forms.fallback.test(text) ? value : at;
+  VALUE_START.lastIndex = value;
+  return VALUE_START.test(text) ? value : at;
 }
-
-const isTriple = (text: string, at: number) => {
-  const quote = text.charAt(at);
-  return (quote === '"' || quote === "'") && text.startsWith(quote.repeat(3), at);
-};
-
-/** Lo de dentro de una cadena de tres comillas, sin los blancos ni las barras de los extremos. */
-function tripleContent(text: string, at: number): [number, number] | null {
-  let from = at + 3;
-  const close = text.slice(from, from + MAX_PLAIN).indexOf(text.slice(at, from));
-  if (close < 0) return null;
-  let to = from + close;
-  while (from < to && /[\s\\]/.test(text.charAt(from))) from += 1;
-  while (to > from && /[\s\\]/.test(text.charAt(to - 1))) to -= 1;
-  return [from, to];
-}
-
-/** De una `f"…"`, o una `$"…"`, solo es fijo lo que no va entre llaves. */
-const fixedPart = (text: string, quoteAt: number, value: string, forms: Forms): string =>
-  forms.interpolated.test(text.slice(Math.max(0, quoteAt - 2), quoteAt))
-    ? value.replace(/\{[^{}]{0,80}\}/g, "")
-    : value;
 
 /** Dónde empieza y acaba lo de dentro de la cadena de C# cuya comilla está en `at`. */
-function literalAt(text: string, at: number): [number, number] | null {
-  if (isTriple(text, at)) return tripleContent(text, at);
+function contentAt(text: string, at: number): [number, number] | null {
+  if (isTriple(text, at)) {
+    const content = tripleContent(text, at);
+    return content && [content[0], content[1]];
+  }
   const close = closingNear(text, '"', at + 1, true);
   return close < 0 ? null : [at + 1, close];
 }
@@ -259,7 +225,7 @@ function literalAt(text: string, at: number): [number, number] | null {
 /** Las claves que van en un atributo de C#. */
 function attributeKeys(text: string, found: Finding[]): void {
   const redact = (at: number, accepts: (value: string) => boolean) => {
-    const content = literalAt(text, at);
+    const content = contentAt(text, at);
     if (!content) return;
     const [start, end] = content;
     if (accepts(text.slice(start, end))) found.push({ start, end, group: null });
@@ -270,64 +236,77 @@ function attributeKeys(text: string, found: Finding[]): void {
     const argument = KEY_ARGUMENT.exec(rest);
     if (argument) redact(from + argument.index + argument[0].length, isSecret);
   }
+  // Sin nombre, se tapa solo si tiene pinta de clave: `"X-Api-Key"` es una cabecera.
   for (const match of text.matchAll(KEY_POSITIONAL)) {
     redact(match.index + match[0].length, (value) => looksLikeKey(value) && isSecret(value));
   }
 }
 
-export function assignments(text: string, found: Finding[], extended: boolean): void {
+interface Options {
+  /** Solo los nombres acabados en número, como `password2` (R4 de la 3.8). */
+  numbered?: boolean;
+  /** El texto es suelto: una línea suya puede ser de configuración, y no solo de código. */
+  isLoose?: boolean;
+}
+
+export function assignments(
+  source: Source,
+  found: Finding[],
+  { numbered = false, isLoose = false }: Options = {},
+): void {
+  const { text, extended } = source;
   const forms = extended ? EXTENDED : COMMON;
-  if (extended) attributeKeys(text, found);
-  const quotes = new Map(['"', "'", "`"].map((quote) => [quote, forward(text, quote)]));
+  if (extended && !numbered) attributeKeys(text, found);
+  const zone = zonesOf(text);
+  const isSettingLine = settingLines(text);
   const newline = forward(text, "\n");
-  const names = new RegExp(NAME);
+  const names = numbered ? numberedNames() : new RegExp(KEY_NAME, "gi");
   for (let match = names.exec(text); match; match = names.exec(text)) {
-    const [name] = match;
+    const name = match[1] ?? match[0];
     const { index } = match;
-    const end = names.lastIndex;
-    if (GOES_ON.test(text.slice(end, end + 2))) continue;
+    let end = names.lastIndex;
+    const isPlural = numbered
+      ? /^s/i.test(match[0].slice(name.length))
+      : /^s/i.test(text.charAt(end)) && !GOES_ON.test(text.slice(end + 1, end + 3));
+    if (isPlural && !numbered) end += 1;
+    else if (GOES_ON.test(text.slice(end, end + 2))) continue;
+    const isPassword = namesPassword(name);
+
+    const isToken = name.toLowerCase() === "token";
+    const isCount = (value: string) =>
+      isToken &&
+      /^\d{1,7}$/.test(value) &&
+      COUNTED.test(text.slice(Math.max(0, index - 30), index));
+    /** Tapa de `from` a `to` si es un secreto. */
+    const redact = (from: number, to: number, value = text.slice(from, to), relaxed = true) => {
+      if (isCount(value) || !isSecret(value, relaxed && isPassword)) return;
+      found.push({ start: from, end: to, group: null, added: !isSecret(value) });
+    };
+
     forms.readAfter.lastIndex = end;
     if (
       forms.readAfter.test(text) &&
       forms.readBefore.test(text.slice(Math.max(0, index - 160), end))
     ) {
-      const start = forms.readAfter.lastIndex;
-      const content = isTriple(text, start) ? tripleContent(text, start) : null;
-      const close = content
-        ? content[1]
-        : closingNear(text, text.charAt(start), start + 1, extended);
-      const from = content ? content[0] : start + 1;
-      if (close >= 0 && isSecret(fixedPart(text, start, text.slice(from, close), forms))) {
-        found.push({ start: from, end: close, group: null });
-      }
+      const reader = new ValueReader(source, forms.readAfter.lastIndex, null);
+      findKeys(reader.value(), found, undefined, isCount, isPassword);
       continue;
+    }
+    if (extended) {
+      PROPERTY.lastIndex = end;
+      if (PROPERTY.test(text)) end = PROPERTY.lastIndex;
     }
     OPERATOR.lastIndex = end;
     if (!OPERATOR.test(text)) continue;
     let at = OPERATOR.lastIndex;
     let operator = text.slice(end, at);
     if (operator.includes(":")) {
-      at = afterType(text, at, forms);
+      at = afterType(text, at);
       operator = text.slice(end, at);
     }
-    forms.opening.lastIndex = at;
-    const opened = forms.opening.exec(text)?.[0] ?? "";
-    const isBelow = opened.includes("\n");
-    at += opened.length;
 
-    /** Tapa de `from` a `to` si es un secreto, y dice si lo era. */
-    const redact = (from: number, to: number, value = text.slice(from, to)): boolean => {
-      const isCount =
-        name.toLowerCase() === "token" &&
-        /^\d{1,7}$/.test(value) &&
-        COUNTED.test(text.slice(Math.max(0, index - 30), index));
-      if (isCount || !isSecret(value)) return false;
-      found.push({ start: from, end: to, group: null });
-      return true;
-    };
-
-    // `"password = \"abc\""`: la clave va entre comillas escapadas.
-    if (extended && text.startsWith('\\"', at)) {
+    // `"password = \"abc\""` y el JSON escapado: la clave va entre comillas escapadas.
+    if ((extended || operator.startsWith("\\")) && text.startsWith('\\"', at)) {
       const close = text.slice(at + 2, at + 2 + MAX_PLAIN).indexOf('\\"');
       // Con una comilla dentro no es un valor: son dos cadenas que se suman.
       if (close >= 0 && !text.slice(at + 2, at + 2 + close).includes('"')) {
@@ -336,65 +315,103 @@ export function assignments(text: string, found: Finding[], extended: boolean): 
       }
     }
 
-    const quote = text.charAt(at);
-    const next = quotes.get(quote);
-    // La comilla con la que empieza la cadena en la que está el nombre, como en `"TOKEN=abc"`.
-    const outer = operator === "=" ? text.charAt(startOf(text, index, /[\w.-]/) - 1) : "";
-    if (next) {
-      // En `"token=" + x` la comilla la cierra.
-      if (outer === quote) continue;
-      if (isTriple(text, at)) {
-        const content = tripleContent(text, at);
-        if (content) redact(...content);
-        continue;
-      }
-      const lineEnd = newline(at) < 0 ? text.length : newline(at);
-      const close =
-        extended && isVerbatim(text, at)
-          ? closingNear(text, quote, at + 1, extended)
-          : closing(text, next, at + 1, lineEnd);
-      if (close < 0) continue;
-      let after = close + 1;
-      while (text.charAt(after) === " ") after += 1;
-      // `type Token = "a" | "b"` es un tipo, y en la línea de abajo, `"a":` es una clave.
-      if (text.charAt(after) === "|" || (isBelow && text.charAt(after) === ":")) continue;
-      const { prefix } = before(text, index, end);
-      if (/(?:^|\s)type[ \t]+$/.test(prefix ?? "")) continue;
-      if (!redact(at + 1, close, fixedPart(text, at, text.slice(at + 1, close), forms))) continue;
-      const joined = opened.includes("(") ? forms.joinedWrapped : forms.joined;
-      for (let piece = 0, from = close + 1; piece < MAX_JOINED; piece += 1) {
-        joined.lastIndex = from;
-        if (!joined.test(text) || isTriple(text, joined.lastIndex)) break;
-        const start = joined.lastIndex;
-        const stop = closingNear(text, text.charAt(start), start + 1, extended);
-        if (stop < 0) break;
-        if (stop > start + 1) found.push({ start: start + 1, end: stop, group: null });
-        from = stop + 1;
-      }
+    const start = valueStart(source, at);
+    const isBelow = text.slice(at, start).includes("\n");
+    if (isBelow && operator.includes("=") && OTHER_NAME.test(text.slice(start, start + 90))) {
       continue;
     }
-    if (quotes.has(outer)) {
+    const mark = quoteAt(text, start, extended);
+    const quote = mark < 0 ? "" : text.charAt(mark);
+    // La comilla con la que empieza la cadena en la que está el nombre, como en `"TOKEN=abc"`.
+    const outer = operator === "=" ? text.charAt(startOf(text, index, /[\w.-]/) - 1) : "";
+    // En `"token=" + x` la comilla la cierra.
+    if (quote && quote === outer) continue;
+    if (!quote && isQuote(outer)) {
       const close = closingNear(text, outer, at, extended);
       if (close >= 0) redact(at, close);
       continue;
     }
-    forms.fallback.lastIndex = at;
-    if (forms.fallback.test(text)) {
-      forms.bare.lastIndex = forms.fallback.lastIndex;
-      const start = forms.fallback.lastIndex + (forms.bare.exec(text)?.[0].length ?? 0);
-      const mark = text.charAt(start);
-      const close = quotes.has(mark) ? closingNear(text, mark, start + 1, extended) : -1;
-      if (close >= 0) {
-        redact(start + 1, close);
+
+    const { prefix, word } = before(text, index, end);
+    if (/(?:^|\s)type[ \t]+$/.test(prefix ?? "")) continue;
+    const first = text.charAt(start) || " ";
+    const bracket = "[({".includes(first);
+    // En la línea de abajo, tras `:`, una palabra es otra sentencia y no el valor.
+    const isName = /[A-Za-z_$!]/.test(first) && (!isBelow || operator.includes("="));
+    // `1 if x else "…"` y `-1 or "…"`.
+    const isSigned = /[\d!~+-]/.test(first) && !isBelow;
+    const isArrow = operator.includes("=>");
+    // `string Password => …` es el valor de una propiedad; `token => …`, una función.
+    const isMember = isArrow && TYPE_BEFORE.test(prefix ?? "") && !NOT_A_TYPE.test(prefix ?? "");
+    const opens =
+      quote !== "" ||
+      first === "(" ||
+      (isArrow
+        ? first === "[" || text.startsWith("new ", start) || (isMember && (isName || isSigned))
+        : bracket || isName || isSigned);
+    if (opens) {
+      // La cadena en la que está el nombre, si no se cierra antes del valor.
+      const { quote: around } = zone(index);
+      const enclosing = around && closingOf(text, index, around, false, start) < 0 ? around : null;
+      if (quote && quote === enclosing && closesOuter(text, mark)) continue;
+      const reader = new ValueReader(source, start, enclosing);
+      const keys = reader.value();
+      // En una asignación múltiple no se sabe cuál es el de la clave: todos.
+      let last = reader.at;
+      if (operator.trim() === "=" && TARGETS.test(prefix ?? "")) {
+        for (let count = 1; count < MAX_TARGETS; count += 1) {
+          NEXT_VALUE.lastIndex = last;
+          if (!NEXT_VALUE.test(text)) break;
+          const next = new ValueReader(source, NEXT_VALUE.lastIndex, enclosing);
+          for (const key of next.value()) keys.push(key);
+          last = next.at;
+        }
+      }
+      // En la línea de abajo, `"a":` es la clave de un objeto.
+      const isKey = isBelow && /^[ \t]{0,20}:/.test(text.slice(reader.at, reader.at + 21));
+      if (keys.length > 0 && !isKey) {
+        // De `tokens`, o de un tema con `token: { … }`, una palabra no es una clave.
+        const isWordy = isToken && (isPlural || text.charAt(start) === "{");
+        const mode: Mode | undefined = isWordy ? "token" : undefined;
+        findKeys(keys, found, mode, isCount, isPassword);
         continue;
       }
+      if (quote || keys.length > 0) continue;
     }
-    const { prefix, word } = before(text, index, end);
-    if (prefix === null || !LINE_PREFIX.test(prefix)) continue;
+
+    // Sin comillas, lo que se suma a una clave es una variable.
+    if (operator.includes("+=") || prefix === null || !LINE_PREFIX.test(prefix)) continue;
     const lineEnd = newline(at) < 0 ? text.length : newline(at);
     if (lineEnd - at > MAX_PLAIN) continue;
     const envLine = operator === "=" && ENV_PREFIX.test(prefix) && ENV_NAME.test(word);
-    const value = plainValue(text.slice(at, lineEnd), operator, envLine);
-    if (value !== null) redact(at, at + value.length);
+    // En YAML, `secrets: inherit` no es una clave.
+    if (isPlural && !envLine) continue;
+    // Sin comillas, `supersecret` es una clave en un texto suelto salvo que parezca código:
+    // `NOMBRE=valor` sin sangría, o un `nombre: valor` sin señales de serlo (R1 de la 3.8).
+    const line = text.slice(at, lineEnd);
+    const isSetting =
+      isLoose &&
+      isPassword &&
+      (operator === "="
+        ? ENV_PREFIX.test(prefix)
+        : !operator.includes("=") && isSettingLine(index, line.trim()));
+    const before36 = plainValue(line, operator, envLine);
+    const value = before36 ?? (isSetting ? plainValue(line, operator, envLine, true) : null);
+    // `password2 = password1`: otra variable de la misma familia.
+    if (numbered && value !== null && /^[A-Za-z_]+\d{1,4}$/.test(value) && endsAsKey(value)) {
+      continue;
+    }
+    if (value === null || isCount(value) || !isSecret(value, isSetting)) continue;
+    const added = before36 === null || !isSecret(value);
+    found.push({ start: at, end: at + value.length, group: null, added });
   }
+}
+
+/** Las posiciones de un carácter, pidiéndolas siempre hacia delante. */
+function forward(text: string, char: string): (from: number) => number {
+  let at = -2;
+  return (from) => {
+    if (at !== -1 && at < from) at = text.indexOf(char, from);
+    return at;
+  };
 }

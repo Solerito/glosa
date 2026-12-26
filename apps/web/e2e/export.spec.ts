@@ -95,12 +95,15 @@ test("R1: one download with the keyboard, however many presses, and cancel", asy
   await expect(button(page)).toHaveAttribute("aria-disabled", "true");
   await expect(button(page)).toBeFocused();
   await expect(page.getByRole("progressbar", { name: "Preparación del zip" })).toBeVisible();
-  expect(await page.evaluate(() => window.exportsSent)).toBe(1);
+  // La barra sale al pulsar; el envío espera a que el worker acabe los tonos que esté haciendo.
+  const sent = () => page.evaluate(() => window.exportsSent);
+  await expect.poll(sent).toBe(1);
 
   await cancel(page).focus();
   await page.keyboard.press("Enter");
   await expect(cancel(page)).toHaveCount(0);
   await expect(button(page)).toBeFocused();
+  expect(await sent()).toBe(1);
 
   // El proyecto sigue abierto y el siguiente sale de otro worker.
   await setMode(page, "pass");

@@ -2,7 +2,7 @@
 
 El detalle de cada tarea (archivos, dependencias, criterios y verificación) está en la sección 10 de `PLAN.md`.
 
-**Siguiente: 3.6**, con su especificación por escribir. La fase 4 está bloqueada.
+**Siguiente: 3.9**, el repaso de todo lo hecho. Claude escribe su especificación, con permiso de Unai. La 3.8 está hecha. La fase 4 sigue bloqueada.
 
 Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `implementador-web`.
 
@@ -48,11 +48,14 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
 - **3.3** C#: símbolos (M). Depende de: 1.6. Estado: `hecha`
 - **3.4** C#: relaciones y endpoints (M). Depende de: 3.3. Estado: `hecha`
 - **3.5** Lenguajes en la web (W, con una entrega previa de M). Depende de: 3.2 y 3.4. Estado: `hecha`
-- **3.6** Ampliar el tapado de claves, en todos los lenguajes (M). Añadida el 2026-12-25 a petición de Unai. Depende de: 3.5. Estado: `pendiente`
+- **3.6** Ampliar el tapado de claves, en todos los lenguajes (M). Añadida el 2026-12-25 a petición de Unai. Depende de: 3.5. Estado: `hecha`
+- **3.7** Rutas de FastAPI que faltan: `add_api_route` y `websocket` (M, y W para la prueba E2E). Añadida el 2026-12-25, al revisar Unai la 3.2. Especificación en `docs/specs/fase-3/3.7-rutas-de-fastapi-que-faltan.md`, aprobada por Unai el 2026-12-25. Depende de: 3.6. Estado: `hecha`
+- **3.8** Claves que siguen a la vista: los límites que dejó la 3.6 (M). Añadida el 2026-12-25 a petición de Unai. Especificación en `docs/specs/fase-3/3.8-claves-que-siguen-a-la-vista.md`, aprobada por Unai el 2026-12-25. Depende de: 3.7. Estado: `hecha`
+- **3.9** Repaso de todo lo hecho, de la 0.1 a la 3.8 (guardian y probador; arregla quien toque). Añadida el 2026-12-25 a petición de Unai. Depende de: 3.8. Estado: `pendiente`
 
 ## Fase 4: explicaciones y comentarios
 
-**Bloqueada por Unai (2026-12-25).** No se empieza, ni se hace ninguna prueba con IA, hasta que estén hechas la 3.6 y una revisión de todo lo que podría salir del navegador, y Unai dé el visto bueno.
+**Bloqueada por Unai (2026-12-25).** No se empieza, ni se hace ninguna prueba con IA, hasta que estén hechas la 3.6, la 3.8 y una revisión de todo lo que podría salir del navegador, y Unai dé el visto bueno.
 
 - **4.1** Contexto, prompt y validación (M). Depende de: 1.6. Estado: `pendiente`
 - **4.2** Servidor de IA (W). Depende de: 4.1. Estado: `pendiente`
@@ -71,23 +74,13 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
 
 ## Para Unai
 Solo lo puede hacer él.
-- Aprobar la especificación de la 3.6, ampliar el tapado de claves, que Claude escribe al cerrar la 3.5 (Unai la pidió el 2026-12-25). Comprobado el 2026-12-25, en todos los lenguajes: una contraseña sin formato conocido se ve si va en una lista, partida con `+`, en la segunda rama de un condicional, en una `lambda` o como argumento sin nombre (`auth=("admin", "…")`, `new NetworkCredential("admin", "…")`). Las de formato conocido (AWS, OpenAI…) se tapan en cualquier sitio, pero solo si van escritas enteras: partida con `+`, una así llega entera a la firma y a lo exportado, sin aviso. Además, el tapado a veces se come texto normal de alrededor (``"`password = '…'` y `fin`."``).
-- Revisar las decisiones del final de `docs/specs/fase-2/2.3-editor-de-readme.md` («Decisiones por revisar» y «Cambios tras aprobarla»).
-- Revisar lo mismo en `docs/specs/fase-2/2.4-diferencias-con-el-readme.md`.
-- Revisar lo mismo en `docs/specs/fase-2/2.5-grafos.md`.
-- Revisar lo mismo en `docs/specs/fase-2/2.6-entidad-relacion.md`.
-- Revisar lo mismo en `docs/specs/fase-2/2.7-colocacion-y-formatos.md`.
-- Revisar lo mismo en `docs/specs/fase-2/2.8-lienzo.md`.
-- Revisar lo mismo en `docs/specs/fase-2/2.9-pantalla-de-diagramas.md`.
-- Revisar lo mismo en `docs/specs/fase-3/3.1-python-simbolos.md`.
-- Revisar lo mismo en `docs/specs/fase-3/3.2-python-relaciones-y-endpoints.md`.
-- Revisar lo mismo en `docs/specs/fase-3/3.3-csharp-simbolos.md`.
-- Revisar lo mismo en `docs/specs/fase-3/3.4-csharp-relaciones-y-endpoints.md`.
-- Revisar «Cambios tras aprobarla» de `docs/specs/fase-3/3.5-lenguajes-en-la-web.md`.
-- Desplegar juntas la 3.1 con la 3.2, y la 3.3 con la 3.4: por separado, la web dice «No importa nada» en esos lenguajes.
 - Descargar un SVG y un PNG a mano, también en un iPhone.
 - Pegar en GitHub los cinco diagramas del ejemplo en Mermaid, para ver que los pinta.
 - Probar los diagramas en un móvil de verdad y con VoiceOver.
+- Revisar lo precisado en «Cambios tras aprobarla» de la 3.7, sobre todo si quiere que la ficha de función enseñe las rutas que atiende (R6). Recomendación: sí, para todos los lenguajes, como tarea aparte.
+- Revisar «Cambios tras aprobarla» de la 3.8.
+- Decidir si `"MyPassword123"` y parecidos (los que empiezan por `my`) se tapan. Recomendación: sí, dejando solo `my-password`, `my_secret` y parecidos exactos.
+- Decidir si entran `--db-password x`, `--api-key x` y `--token x`, separados por un espacio. Recomendación: sí, antes de la fase 4.
 
 ## Registro de tareas cerradas
 
@@ -314,7 +307,7 @@ Solo lo puede hacer él.
 
 ### 1.5 Endpoints, cobertura y secretos (2026-12-24)
 - Rama: `tarea/1.5-endpoints-cobertura-y-secretos`.
-- Especificación: `docs/specs/fase-1/1.5-endpoints-cobertura-y-secretos.md`, pendiente de que Unai la revise. Autorizó programar sin aprobarla.
+- Especificación: `docs/specs/fase-1/1.5-endpoints-cobertura-y-secretos.md`, programada sin aprobar, con su permiso, y aprobada por Unai el 2026-12-25.
 - Hecho: endpoints de Express, Fastify, NestJS y Next (`adapters/typescript/endpoints` y `linking/routes.ts`), `measureCoverage`, `redactSecrets`, `redactSymbol` y `redactDoc`, y `fixtures/projects/ts-api`. Detalle en `docs/arquitectura.md`.
 - Comprobado: 1.965 pruebas en el motor (antes 1.625) y 142 en web. `pnpm verify` en verde en Windows (sus cinco pasos, con Playwright a 2 workers), con 283 E2E pasados y 14 saltados. CI de GitHub en verde en el pull request 12.
 - Medida a mano, sin sobrar ni faltar endpoints: Navaja 0 (su API es FastAPI), StepScope 0 y finance-web 6.
@@ -338,7 +331,7 @@ Solo lo puede hacer él.
 
 ### 1.6 Referencia y Markdown (2026-12-24)
 - Rama: `tarea/1.6-referencia-y-markdown`.
-- Especificación: `docs/specs/fase-1/1.6-referencia-y-markdown.md`, pendiente de que Unai la revise. Autorizó programar sin aprobarla.
+- Especificación: `docs/specs/fase-1/1.6-referencia-y-markdown.md`, programada sin aprobar, con su permiso, y aprobada por Unai el 2026-12-25.
 - Hecho: `analyzeProject`, `buildReference` y `exportProject` (Markdown en un `.zip`), y las claves escondidas antes de analizar. Añadida `fflate` 0.8.4, solo en `generators/export`. Detalle en `docs/arquitectura.md`.
 - Comprobado: 2.055 pruebas en el motor (antes 1.965) y 142 en web. `pnpm verify` en verde en Windows (sus cinco pasos, con Playwright a 2 workers), con 283 E2E pasados y 14 saltados. CI de GitHub en verde en el pull request 13.
 - Medida en Node, en el portátil: con 1.000 archivos generados y 8 MB, 3,5 s analizar y 0,9 s exportar. StepScope, 0,5 s en total. Este repositorio, 0,8 s, con 267 páginas y 5.375 enlaces, ninguno roto.
@@ -358,7 +351,7 @@ Solo lo puede hacer él.
 
 ### 1.8 Subir, revisar y analizar (2026-12-24)
 - Rama: `tarea/1.8-subir-revisar-y-analizar`.
-- Especificación: `docs/specs/fase-1/1.8-subir-revisar-y-analizar.md`, pendiente de que Unai la revise. Autorizó programar sin aprobarla.
+- Especificación: `docs/specs/fase-1/1.8-subir-revisar-y-analizar.md`, programada sin aprobar, con su permiso, y aprobada por Unai el 2026-12-25.
 - Hecho: entrada en `/`, revisión, análisis y resumen en `/proyecto`; la web sobre el protocolo del motor, con lectura adelantada; ejemplo (`fixtures/projects/sample` y `scripts/pack-sample.mjs`); capturas en `docs/capturas/1.8/`. Borrados `/laboratorio` y el protocolo propio del worker. Detalle en `docs/arquitectura.md`.
 - Comprobado: 2064 pruebas en el motor y 146 en web. `pnpm verify` en verde en Windows (sus cinco pasos, con Playwright a 2 workers), con 433 E2E pasados y 35 saltados. Dos E2E de WebKit eran intermitentes: uno destapó que el título cogía el foco tarde (corregido) y el otro era de la prueba. CI de GitHub en verde en el pull request 14.
 - Medidas en Chromium, en el portátil, en `docs/pruebas/tree-sitter-en-worker.md`: 1.000 archivos en 5 s (17 s sin adelantar lecturas) y 3,6 s en caliente; JavaScript inicial de `/`, 171 kB.
@@ -378,7 +371,7 @@ Solo lo puede hacer él.
 
 ### 1.9 Repositorios de GitHub (2026-12-24)
 - Rama: `tarea/1.9-repositorios-de-github`.
-- Especificación: `docs/specs/fase-1/1.9-repositorios-de-github.md`, pendiente de que Unai la revise. Autorizó programar sin aprobarla.
+- Especificación: `docs/specs/fase-1/1.9-repositorios-de-github.md`, programada sin aprobar, con su permiso, y aprobada por Unai el 2026-12-25.
 - Hecho: campo de repositorio y rama en la portada, `POST /api/repo` (con `server/outbound.ts` y un límite por IP), `/api/repo` fuera del proxy, E2E sin salida a la red y capturas en `docs/capturas/1.9/`. Detalle en `docs/arquitectura.md`.
 - Comprobado: 340 pruebas en web (antes 146) y 2.064 en el motor. `pnpm verify` en verde en Windows (sus cinco pasos, con Playwright a 2 workers), con 504 E2E pasados y 57 saltados. CI de GitHub en verde en el pull request 15.
 - A mano, con el build local, antes y después de las correcciones: `jonschlinkert/is-odd`, 200 y 7 kB en 0,4 s. Antes de ellas, un repositorio que no existe, 404.
@@ -398,7 +391,7 @@ Solo lo puede hacer él.
 
 ### 1.10 Referencia y ficha de función (2026-12-24)
 - Rama: `tarea/1.10-referencia-y-ficha`.
-- Especificación: `docs/specs/fase-1/1.10-referencia-y-ficha.md`, pendiente de que Unai la revise. Autorizó programar sin aprobarla.
+- Especificación: `docs/specs/fase-1/1.10-referencia-y-ficha.md`, programada sin aprobar, con su permiso, y aprobada por Unai el 2026-12-25.
 - Hecho: referencia y ficha en `/proyecto#vista=referencia`, que se abre al terminar un análisis; resaltado en el motor (`createHighlighter`) y en el worker; código por tramos; capturas en `docs/capturas/1.10/`. Borrados `/muestras` y `e2e/samples.spec.ts`. Detalle en `docs/arquitectura.md`.
 - Comprobado: 2.109 pruebas en el motor (antes 2.064) y 369 en web (antes 340). `pnpm verify` en verde en Windows (sus cinco pasos, con Playwright a 2 workers), con 531 E2E pasados y 72 saltados.
 - CI: falló una vez en el pull request 16, porque la prueba de 600 archivos pasó de los 30 s generales en una máquina más lenta. Se le dio su propio tope (commit e665c83). La nueva CI pasó en verde.
@@ -425,7 +418,7 @@ Solo lo puede hacer él.
 
 ### 1.11 Buscador, cobertura y guardado (2026-12-24)
 - Rama: `tarea/1.11-buscador-cobertura-y-guardado`.
-- Especificación: `docs/specs/fase-1/1.11-buscador-cobertura-y-guardado.md`, pendiente de que Unai la revise. Autorizó programar sin aprobarla. Sus cambios, al final, también.
+- Especificación: `docs/specs/fase-1/1.11-buscador-cobertura-y-guardado.md`, programada sin aprobar, con su permiso, y aprobada por Unai el 2026-12-25 con sus cambios.
 - Hecho: buscador, vista `#vista=cobertura` y guardado en IndexedDB con la lista en la portada; capturas en `docs/capturas/1.11/`. Añadida `idb` 8.0.4, solo en la web. Detalle en `docs/arquitectura.md`.
 - Comprobado: los cinco pasos de `pnpm verify` en verde en Windows: 2.109 pruebas del motor, 415 de la web y 583 E2E (86 saltados).
 - CI: falló en el pull request 17. Los E2E no cabían en 15 minutos (ahora, 25) y una pulsación del buscador llegó a 105 ms. Se cambió `minisearch` por un índice propio. La nueva CI está pendiente.
@@ -518,7 +511,7 @@ Solo lo puede hacer él.
 
 ### 2.3 Editor de README (2026-12-24)
 - Rama: `tarea/2.3-editor-de-readme`.
-- Especificación: `docs/specs/fase-2/2.3-editor-de-readme.md`, pendiente de que Unai la revise. Autorizó programar sin aprobarla. Sus cambios, al final, también.
+- Especificación: `docs/specs/fase-2/2.3-editor-de-readme.md`, programada sin aprobar, con su permiso, y revisada por Unai el 2026-12-25 con sus cambios.
 - Hecho: editor de README en `#vista=readme` (`apps/web/src/features/readme`), `SafeMarkdown`, borradores en IndexedDB (la base pasa a la versión 2, con `drafts`) y capturas en `docs/capturas/2.3/`. Dependencias nuevas de la web, ya en `PLAN.md` 3.1: `markdown-it` 15.2.0 y `dompurify` 3.5.2. El motor no cambia. Detalle en `docs/arquitectura.md`.
 - Comprobado: `pnpm check`, `typecheck`, `test` (2994 pruebas en el motor y 484 en la web), `build` y `e2e` (769 pasan y 158 se saltan) en Windows, con Playwright a 2 workers. En la primera pasada de los E2E se cerró un proceso de Playwright (`0xC0000409`) sin fallar ninguna comprobación; esa prueba pasó 30 de 30 y la batería entera, repetida, salió en verde. La CI, en el pull request.
 - Medidas: JavaScript inicial de `/`, 167,5 kB.
@@ -536,7 +529,7 @@ Solo lo puede hacer él.
 
 ### 2.4 Diferencias con el README existente (2026-12-24)
 - Rama: `tarea/2.4-diferencias-con-el-readme`.
-- Especificación: `docs/specs/fase-2/2.4-diferencias-con-el-readme.md`, pendiente de que Unai la revise. Autorizó programar sin aprobarla. Sus cambios, al final, también.
+- Especificación: `docs/specs/fase-2/2.4-diferencias-con-el-readme.md`, programada sin aprobar, con su permiso, y revisada por Unai el 2026-12-25 con sus cambios.
 - Hecho: «Unir con el tuyo» y «Hacer uno nuevo» en el editor, diferencias por líneas, el README en el zip de Exportar, borrador versión 2, textos repartidos por pantalla en `apps/web/src/texts/` y capturas en `docs/capturas/2.4/`. Dependencia nueva de la web, ya en `PLAN.md` 3.1: `diff` 9.0.0. El motor no cambia. Detalle en `docs/arquitectura.md`.
 - Comprobado: `pnpm check`, `typecheck`, `test` (2994 pruebas en el motor y 531 en la web), `build` y `e2e` (828 pasan y 174 se saltan) en Windows, con Playwright a 2 workers. La CI, en el pull request.
 - CI: falló por una prueba de tiempo (106 ms con un tope de 100). Ahora admite 300 ms solo en la CI.
@@ -557,7 +550,7 @@ Solo lo puede hacer él.
 
 ### 2.5 Grafos (2026-12-24)
 - Rama: `tarea/2.5-grafos`.
-- Especificación: `docs/specs/fase-2/2.5-grafos.md`, pendiente de que Unai la revise. Autorizó programar sin aprobarla. Sus cambios, al final, también.
+- Especificación: `docs/specs/fase-2/2.5-grafos.md`, programada sin aprobar, con su permiso, y revisada por Unai el 2026-12-25 con sus cambios.
 - Hecho: `buildDiagram` y `cyclesOf` (`packages/engine/src/generators/diagrams`): dependencias, clases, llamadas y arquitectura. `DiagramGraph` gana `weight`, `type` y `path`. La web no cambia y todavía no los usa. Detalle en `docs/arquitectura.md`.
 - Comprobado: `pnpm check`, `typecheck`, `test` (3121 pruebas en el motor y 531 en la web), `build` y `e2e` (828 pasan y 174 se saltan) en Windows, con Playwright a 2 workers. La CI, en el pull request.
 - Medidas con 5.000 módulos, 100.000 símbolos y 150.000 relaciones (tope, 1 s): dependencias de 105 a 134 ms, clases de 55 a 59, llamadas de 480 a 610 y arquitectura de 47 a 51.
@@ -580,7 +573,7 @@ Solo lo puede hacer él.
 
 ### 2.6 Entidad-relación (2026-12-25)
 - Rama: `tarea/2.6-entidad-relacion`.
-- Especificación: `docs/specs/fase-2/2.6-entidad-relacion.md`, pendiente de que Unai la revise. Autorizó programar sin aprobarla. Sus cambios, al final, también. Antes de la revisión se amplió: índices únicos, bloques `DO`, `DELIMITER` y migraciones al lado del `.prisma`.
+- Especificación: `docs/specs/fase-2/2.6-entidad-relacion.md`, programada sin aprobar, con su permiso, y revisada por Unai el 2026-12-25 con sus cambios. Antes de la revisión se amplió: índices únicos, bloques `DO`, `DELIMITER` y migraciones al lado del `.prisma`.
 - Hecho: lectura de Prisma y SQL (`packages/engine/src/analysis/schemas`), `entities` en el modelo, diagrama `entities` en `buildDiagram`, `label` en las líneas, diagnóstico `schema-unsupported` y `fixtures/projects/db-basic`. En la web solo cambian textos; todavía no enseña las tablas. Detalle en `docs/arquitectura.md`.
 - Comprobado: `pnpm check`, `typecheck`, `test` (3388 pruebas en el motor y 531 en la web), `build` y `e2e` (828 pasan y 174 se saltan) en Windows, con Playwright a 2 workers. La CI, en el pull request.
 - Medidas: la peor entrada hostil de 1 MB, 130 ms (tope, 1 s).
@@ -604,7 +597,7 @@ Solo lo puede hacer él.
 
 ### 2.7 Colocación y formatos (2026-12-25)
 - Rama: `tarea/2.7-colocacion-y-formatos`.
-- Especificación: `docs/specs/fase-2/2.7-colocacion-y-formatos.md`, pendiente de que Unai la revise. Autorizó programar sin aprobarla. Sus cambios, al final, también.
+- Especificación: `docs/specs/fase-2/2.7-colocacion-y-formatos.md`, programada sin aprobar, con su permiso, y revisada por Unai el 2026-12-25 con sus cambios.
 - Hecho: `layoutDiagram`, `diagramScene`, `renderSvg`, `renderMermaid` y `fitLabel` (`packages/engine/src/generators/diagrams`), y `sideEffects` en el `package.json` del motor. Dependencias nuevas del motor, ya en `PLAN.md` 3.1: `@dagrejs/dagre` 3.1.5 y, solo para pruebas, `mermaid` 13.0.0. La web no cambia y todavía no los usa. Detalle en `docs/arquitectura.md`.
 - Comprobado: `pnpm check`, `typecheck`, `test` (3515 pruebas en el motor y 531 en la web), `build` y `e2e` (828 pasan y 174 se saltan) en Windows, con Playwright a 2 workers. La portada sigue en 161,8 kB de JavaScript. La CI, en el pull request.
 - Medidas en el portátil: 150 cajas y 400 líneas al azar, de 0,17 a 0,56 s (tope, 1 s); 22.350 líneas, de 0,8 a 1,3 s, con las que pasan de 1.000 en recto. dagre pesa 17,4 kB con gzip.
@@ -625,7 +618,7 @@ Solo lo puede hacer él.
 
 ### 2.8 Lienzo (2026-12-25)
 - Rama: `tarea/2.8-lienzo`.
-- Especificación: `docs/specs/fase-2/2.8-lienzo.md`, pendiente de que Unai la revise. Autorizó programar sin aprobarla. Sus cambios, al final, también.
+- Especificación: `docs/specs/fase-2/2.8-lienzo.md`, programada sin aprobar, con su permiso, y revisada por Unai el 2026-12-25 con sus cambios.
 - Hecho: lienzo y tabla del diagrama de dependencias en `#vista=diagramas` (`apps/web/src/features/diagrams`), colocación en un worker propio y capturas en `docs/capturas/2.8/`. Arreglado en `navigation/fragment.ts` el número de cada entrada del historial tras recargar. El motor no cambia. Detalle en `docs/arquitectura.md`.
 - Comprobado: `pnpm check`, `typecheck`, `test` (3515 pruebas en el motor y 599 en la web), `build` y `e2e` (881 pasan y 220 se saltan) en Windows, con Playwright a 2 workers. Portada: 162,3 kB de JavaScript (tope, 200). La CI, en el pull request.
 - Medidas: mover y ampliar con 150 cajas y 400 líneas, 25,8 ms el peor paso (tope, 50). Preparar el grafo de dependencias de 5.000 módulos, 50 ms en Node. JavaScript inicial de `/`, 162,3 kB. Contraste de lo atenuado, 6,48 como poco.
@@ -648,7 +641,7 @@ Solo lo puede hacer él.
 
 ### 2.9 Pantalla de diagramas (2026-12-25)
 - Rama: `tarea/2.9-pantalla-de-diagramas`.
-- Especificación: `docs/specs/fase-2/2.9-pantalla-de-diagramas.md`, pendiente de que Unai la revise. Autorizó programar sin aprobarla. Sus cambios, al final, también.
+- Especificación: `docs/specs/fase-2/2.9-pantalla-de-diagramas.md`, programada sin aprobar, con su permiso, y revisada por Unai el 2026-12-25 con sus cambios.
 - Hecho: los cinco diagramas en `#vista=diagramas`, con filtros, grupos, ciclos, función de partida y descarga en SVG, PNG y Mermaid; «Ver sus llamadas en un diagrama» en la ficha; grafo de los proyectos grandes en el worker de colocación; capturas en `docs/capturas/2.9/`. El motor no cambia. Cierra la fase 2. Detalle en `docs/arquitectura.md`.
 - Comprobado: `pnpm check`, `typecheck`, `test` (3515 pruebas en el motor y 681 en la web), `build` y `e2e` (924 pasan y 240 se saltan) en Windows, con Playwright a 2 workers. Portada: 163,9 kB de JavaScript (tope, 200). La CI, en el pull request.
 - Medidas en Chromium, con 5.000 módulos y 30.000 funciones, sin ninguna tarea de más de 50 ms: dependencias, 259 ms en total; clases, 76; arquitectura, 60; llamadas, 866 la lista de funciones y 137 el diagrama. Portada: 163,9 kB de JavaScript.
@@ -671,7 +664,7 @@ Solo lo puede hacer él.
 
 ### 3.1 Python: símbolos (2026-12-25)
 - Rama: `tarea/3.1-python-simbolos`.
-- Especificación: `docs/specs/fase-3/3.1-python-simbolos.md`, pendiente de que Unai la revise. Autorizó programar sin aprobarla. Sus cambios, al final, también.
+- Especificación: `docs/specs/fase-3/3.1-python-simbolos.md`, programada sin aprobar, con su permiso, y revisada por Unai el 2026-12-25 con sus cambios.
 - Hecho: adaptador de Python (`packages/engine/src/adapters/python`) con símbolos, docstrings y exportados; lo común en `adapters/shared`; tapado de claves al estilo de Python; una llamada solo se une a métodos de su lenguaje; `fixtures/projects/py-basic` y los archivos de Python de `fixtures/broken`. En la exportación cambia cómo salen los parámetros de resto, y la web enseña los parámetros del comentario de una clase. Abre la fase 3. Detalle en `docs/arquitectura.md`.
 - Comprobado: `pnpm check`, `typecheck`, `test` (3933 pruebas en el motor y 684 en la web), `build` y `e2e` (924 pasan y 240 se saltan) en Windows, con Playwright a 2 workers. Portada: 163,9 kB de JavaScript (tope, 200). La CI, en el pull request.
 - A mano, solo leyendo: Navaja, 79 archivos `.py`, 2.044 símbolos, 0,94 s el análisis completo; market-scout, 98 archivos, 2.018 símbolos, 0,60 s. Ningún error de sintaxis. La extracción de 505 archivos de TypeScript y JavaScript es idéntica a la de antes.
@@ -697,7 +690,7 @@ Solo lo puede hacer él.
 
 ### 3.2 Python: relaciones y endpoints (2026-12-25)
 - Rama: `tarea/3.2-python-relaciones`.
-- Especificación: `docs/specs/fase-3/3.2-python-relaciones-y-endpoints.md`, pendiente de que Unai la revise. Autorizó programar sin aprobarla. Sus cambios, al final, también.
+- Especificación: `docs/specs/fase-3/3.2-python-relaciones-y-endpoints.md`, programada sin aprobar, con su permiso, y revisada por Unai el 2026-12-25 con sus cambios.
 - Hecho: en el adaptador de Python, imports, llamadas, tipos escritos, herencia y endpoints de FastAPI, Flask y Django; campos opcionales nuevos en el contrato y en `linking/`; `adapters/shared/route-path.ts`; `fixtures/projects/py-api` y `py-workspace`. Detalle en `docs/arquitectura.md`.
 - Comprobado: `pnpm check`, `typecheck`, `test` (4286 pruebas en el motor y 684 en la web), `build` y `e2e` (924 pasan y 240 se saltan) en Windows, con Playwright a 2 workers. Portada: 163,9 kB de JavaScript (tope, 200). La CI, en el pull request.
 - A mano, solo leyendo:
@@ -723,7 +716,7 @@ Solo lo puede hacer él.
 
 ### 3.3 C#: símbolos (2026-12-25)
 - Rama: `tarea/3.3-csharp-simbolos`.
-- Especificación: `docs/specs/fase-3/3.3-csharp-simbolos.md`, pendiente de que Unai la revise. Autorizó programar sin aprobarla. Sus cambios, al final, también.
+- Especificación: `docs/specs/fase-3/3.3-csharp-simbolos.md`, programada sin aprobar, con su permiso, y revisada por Unai el 2026-12-25 con sus cambios.
 - Hecho: adaptador de C# (`packages/engine/src/adapters/csharp`) con símbolos y comentarios XML; preparación opcional del texto antes de analizar (`PreparesSource`) para leer las ramas de `#if`; `adapters/shared/strip.ts`; archivos generados fuera del análisis; reglas de claves de C#, solo para adaptadores con `extendedSecrets`; `fixtures/projects/cs-basic` y los archivos de C# de `fixtures/broken`. Detalle en `docs/arquitectura.md`.
 - Comprobado: `pnpm check`, `typecheck`, `test` (4635 pruebas en el motor y 684 en la web), `build` y `e2e` (930 pasan y 240 se saltan) en Windows, con Playwright a 2 workers. Portada: 163,9 kB de JavaScript (tope, 200). La CI, en el pull request.
 - A mano, solo leyendo, con dos proyectos reales en C#: 190 archivos y 1.375 símbolos en 388 ms; 75 archivos y 476 símbolos en 175 ms. Sin errores de sintaxis. Tipos y métodos cuadran con la búsqueda en el código. Ninguno usa `#if`.
@@ -749,7 +742,7 @@ Solo lo puede hacer él.
 
 ### 3.4 C#: relaciones y endpoints (2026-12-25)
 - Rama: `tarea/3.4-csharp-relaciones`.
-- Especificación: `docs/specs/fase-3/3.4-csharp-relaciones-y-endpoints.md`, pendiente de que Unai la revise. Autorizó programar sin aprobarla. Sus cambios, al final, también.
+- Especificación: `docs/specs/fase-3/3.4-csharp-relaciones-y-endpoints.md`, programada sin aprobar, con su permiso, y revisada por Unai el 2026-12-25 con sus cambios.
 - Hecho: en el adaptador de C#, `using`, `global using` y alias, paquetes del `.csproj`, llamadas, herencia y endpoints de controladores y Minimal APIs; `scoped` en el contrato, con `linking/scoped.ts` y `scoped-routes.ts`; las carpetas como `Api.Tests/` pasan a ser de prueba en todos los lenguajes; `fixtures/projects/cs-workspace` y `cs-api`. Detalle en `docs/arquitectura.md`.
 - Comprobado: `pnpm check`, `typecheck`, `test` (4873 pruebas en el motor y 684 en la web), `build` y `e2e` (930 pasan y 240 se saltan) en Windows, con Playwright a 2 workers. Portada: 163,9 kB de JavaScript (tope, 200). La CI, en el pull request.
 - A mano, solo leyendo, con dos proyectos reales en C#:
@@ -773,7 +766,7 @@ Solo lo puede hacer él.
 
 ### 3.5 Lenguajes en la web (2026-12-25)
 - Rama: `tarea/3.5-lenguajes-en-la-web`.
-- Especificación: `docs/specs/fase-3/3.5-lenguajes-en-la-web.md`, aprobada el 2026-12-25. «Cambios tras aprobarla», por revisar.
+- Especificación: `docs/specs/fase-3/3.5-lenguajes-en-la-web.md`, aprobada el 2026-12-25. «Cambios tras aprobarla», revisados por Unai ese día.
 - Hecho:
   - El ejemplo suma un servicio en Python con FastAPI (`services/estimates`) y otro en C# con Minimal API (`services/notices`). El zip lleva 35 archivos (34 analizados y 1 ignorado) y pesa 18,7 kB: 156 símbolos, 16 endpoints y 5 entidades.
   - Marcas de Sphinx, reintento de las gramáticas que llegan mal, aviso cuando no se ha podido leer el código, README sin manifiesto de scripts y dos pruebas de arquitectura nuevas.
@@ -796,3 +789,49 @@ Solo lo puede hacer él.
   - `[project.scripts]` de `pyproject.toml` no se lee.
   - Las directivas de Sphinx como `.. versionchanged::` se ven tal cual: la R9 solo cubre los roles.
   - Si solo fallan algunos archivos, los diagramas vacíos hablan solo de lo leído sin decirlo.
+
+### 3.6 Ampliar el tapado de claves (2026-12-25)
+- Rama: `tarea/3.6-tapado-de-claves`.
+- Especificación: `docs/specs/fase-3/3.6-tapado-de-claves.md`, aprobada el 2026-12-25. R14 se añadió ese día con el visto bueno de Unai. Lo precisado al programarla, en «Cambios tras aprobarla», está por revisar por Unai.
+- Hecho: R1 a R14. Las claves se tapan también en listas, condicionales, funciones, trozos partidos, órdenes y peticiones, y los textos largos con pinta de clave. Las reglas de asignación anteriores quedan como suelo (`security/floor.ts`). Detalle en `docs/arquitectura.md`.
+- Comprobado:
+  - `pnpm check`, `typecheck`, `test` (5.674 pruebas en el motor y 700 en la web), `build` y `e2e` (979 pasan y 260 se saltan) en Windows, con Playwright a 2 workers. La CI, en el pull request.
+  - R6, con `fixtures` y cuatro proyectos públicos a un commit fijo (`fastify/fastify` 683453c, `nestjs/nest` ae947f4, `pallets/flask` 49943b5 y `dotnet-architecture/eShopOnWeb` 4da8212): 33 diferencias en unos 3.800 archivos. 20 son claves de ejemplo escritas en el código o en los README, 12 salen solo por R12 (huellas, hashes de tutoriales y una cabecera PNG) y 1 es un falso positivo de antes que se ha quitado (`%5BREDACTED%5D`).
+  - Contra las reglas de `main`: 403.200 combinaciones, ninguna clave perdida. Antes de la última ronda, además, 1,27 millones de mutaciones de código (`probador`): una sola pérdida, ya corregida.
+  - R11: el peor caso medido con 1 MB, 0,71 s sin otras pruebas en paralelo.
+- Hallazgos corregidos, en dos rondas:
+  - Graves: condiciones con comparaciones; textos hostiles de coste cuadrático (59 s con 1 MB); propiedades y colecciones de C#; algo entre el nombre y el valor; una comilla suelta antes en la línea, que dejaba ver la clave; archivos desde 27 KB que agotaban el presupuesto de lectura; y varias formas que antes se tapaban.
+  - Medios: trozos separados por comentarios, variantes de `curl`, y falsos positivos en claves de traducción, clases CSS y rutas.
+- Sin comprobar: el tapado a mano en el navegador; lo cubren las pruebas del motor y los E2E de exportación.
+- Límites que quedan: en `docs/arquitectura.md`, «Secretos».
+- Pendiente, sin tarea:
+  - Reglas repetidas entre `floor.ts` y `assignments.ts` (`attributeKeys`, el valor sin comillas y las comillas escapadas).
+  - Fallo anterior, ajeno a esta tarea: `test/readme-merge.test.ts` falló una vez con un caso al azar. Al unir un README que empieza por `<div>`, un comentario HTML con una línea en blanco dentro y un bloque `---`, una sección añadida puede quedar dentro de otra cosa. Semilla 840946091, camino `864:0:2:0:2:7:8:9`.
+  - `test/adapter-contract.test.ts` (C#, archivos cortados) falló una vez y no se ha repetido.
+
+### 3.7 Rutas de FastAPI que faltan (2026-12-25)
+- Rama: `tarea/3.7-rutas-de-fastapi-que-faltan`.
+- Especificación: `docs/specs/fase-3/3.7-rutas-de-fastapi-que-faltan.md`, aprobada el 2026-12-25. Lo precisado al programarla, en «Cambios tras aprobarla», está por revisar por Unai.
+- Hecho: R1 a R10. Salen las rutas de `add_api_route` y `websocket`, también en un enrutador guardado en `self`. `py-api` suma tres rutas; los demás `expected.json` no cambian. Detalle en `docs/arquitectura.md`.
+- Comprobado:
+  - `pnpm check`, `typecheck`, `test` (5.772 pruebas en el motor y 701 en la web), `build` y `e2e` (985 pasan y 260 se saltan) en Windows, con Playwright a 2 workers. La CI, en el pull request.
+  - 600 programas generados por marco y todos los `fixtures`, comparados con el código anterior: ninguna ruta perdida y ninguna de más en Flask, Quart y Django (`probador`).
+- Hallazgos, ninguno grave:
+  - Medio (`guardian`): R6 pedía ver la ruta en la ficha de función, donde no sale en ningún lenguaje. Queda sin añadir y apuntado para Unai.
+  - Leves: una prueba que no probaba lo que decía, corregida. Una `self.app = FastAPI()` montada en otro sitio sale `exact` sin ese prefijo: apuntada como límite.
+- Sin comprobar: contra un FastAPI en marcha.
+
+### 3.8 Claves que siguen a la vista (2026-12-26)
+- Rama: `tarea/3.8-claves-que-siguen-a-la-vista`.
+- Especificación: `docs/specs/fase-3/3.8-claves-que-siguen-a-la-vista.md`, aprobada el 2026-12-25. Lo precisado al programarla, en «Cambios tras aprobarla», está por revisar por Unai.
+- Hecho: R1 a R11; R12, salvo el tiempo mezclando formas. Detalle en `docs/arquitectura.md`.
+- Comprobado:
+  - `pnpm check`, `typecheck`, `test` (6.275 pruebas en el motor y 701 en la web), `build` y `e2e` (985 pasan y 260 se saltan) en Windows, con Playwright a 2 workers. La CI, en el pull request.
+  - Medida contra la 3.6, con `fixtures` y los cuatro proyectos públicos de la 3.6 a los mismos commits: 10 diferencias en unos 3.800 archivos (3 por R1, 1 por R5 y 6 por R6). Todas son claves de prueba o de ejemplo, salvo la clave de JWT escrita en `eShopOnWeb`. Ninguna perdida. La medida previa de la especificación esperaba 10, 2 y 7.
+  - Contra las reglas de la 3.6: 403.200 combinaciones y, `probador`, unas 330.000 más. Ninguna clave perdida.
+- Hallazgos corregidos, en dos rondas:
+  - Graves: textos hostiles de coste cuadrático (12 s con 1 MB), excepciones de R6 que dejaban pasar claves, YAML con mayúsculas o con `<<: *default`, nombres en mayúsculas, `setPassword` con guiones, cabeceras comparadas y listas de argumentos de Kubernetes.
+  - Medios: descripciones de opciones, `MaxTokens`, traducciones y reglas de validación que se tapaban; CDATA, cadenas de conexión y variables sin comillas en el código.
+- Pasa a la 3.9 (medio): con 1 MB que mezcla las dos peores formas tarda unos 1,0 s (la 3.6 sola, 0,87 s), y en textos de más de 100.000 caracteres no se vuelve a leer tras tapar. La prueba de esas parejas lleva un tope de 1,6 s.
+- Tras la segunda ronda no hubo otra pasada de `probador` ni de `guardian`: la hace la 3.9.
+- Sin comprobar: el tapado a mano en el navegador. Los proyectos medidos no usan las formas de R4 ni de R7 a R9.

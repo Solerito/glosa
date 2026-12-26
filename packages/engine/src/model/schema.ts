@@ -219,7 +219,7 @@ const relation = z
   );
 
 const endpoint = z.strictObject({
-  method: z.enum(["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "ANY"]),
+  method: z.enum(["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "WEBSOCKET", "ANY"]),
   path: text,
   rawPath: text,
   framework: text,

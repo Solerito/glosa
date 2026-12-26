@@ -1,11 +1,38 @@
-import { defineConfig } from "vitest/config";
+import { configDefaults, defineConfig } from "vitest/config";
+
+/** Miden cerca de su límite: con otras pruebas en paralelo cuentan también lo que esperan. */
+const TIMED = [
+  "test/secrets-time.test.ts",
+  "test/secrets-break-time.test.ts",
+  "test/secrets-visible-time.test.ts",
+];
 
 export default defineConfig({
   test: {
-    include: ["test/**/*.{test,spec}.{ts,tsx}"],
     // Con la caché, los archivos nuevos no se prueban y no avisa.
     fsModuleCache: false,
     // Para que `vi.resetModules` arranque también un runtime nuevo.
     server: { deps: { inline: ["web-tree-sitter"] } },
+    projects: [
+      {
+        extends: true,
+        test: {
+          name: "motor",
+          include: ["test/**/*.{test,spec}.{ts,tsx}"],
+          exclude: [...configDefaults.exclude, ...TIMED],
+          sequence: { groupOrder: 0 },
+        },
+      },
+      {
+        // Al acabar las demás, y de una en una.
+        extends: true,
+        test: {
+          name: "tiempos",
+          include: TIMED,
+          fileParallelism: false,
+          sequence: { groupOrder: 1 },
+        },
+      },
+    ],
   },
 });
