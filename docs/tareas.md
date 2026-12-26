@@ -2,7 +2,7 @@
 
 El detalle de cada tarea (archivos, dependencias, criterios y verificación) está en la sección 10 de `PLAN.md`.
 
-**En marcha: 3.9**, el repaso de todo lo hecho: doce rondas cerradas y 106 fallos apuntados (3 graves, 32 medios, 71 leves) en `docs/specs/fase-3/3.9-repaso.md`, sin arreglar todavía salvo dos pruebas que fallaban a veces. La 3.8 está hecha. La fase 4 sigue bloqueada.
+**En marcha: 3.9**, el repaso de todo lo hecho: trece rondas cerradas y 109 fallos apuntados (3 graves, 34 medios, 72 leves) en `docs/specs/fase-3/3.9-repaso.md`, sin arreglar todavía salvo dos pruebas que fallaban a veces. La 3.8 está hecha. La fase 4 sigue bloqueada.
 
 Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `implementador-web`.
 
