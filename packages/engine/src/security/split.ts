@@ -114,7 +114,9 @@ export function splitKeys(text: string, found: Finding[], extended: boolean): vo
       if (from >= key.end) break;
       const first = Math.max(0, key.start - from);
       const end = Math.min(length, key.end - from);
-      if (end > first) taken.push({ start: start + first, end: start + end, group: null });
+      if (end > first) {
+        taken.push({ start: start + first, end: start + end, group: null, added: key.added });
+      }
     }
     const group = taken.length > 1 ? newGroup() : null;
     for (const finding of taken) found.push({ ...finding, group });

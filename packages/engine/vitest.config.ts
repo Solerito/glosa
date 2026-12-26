@@ -1,7 +1,11 @@
 import { configDefaults, defineConfig } from "vitest/config";
 
 /** Miden cerca de su límite: con otras pruebas en paralelo cuentan también lo que esperan. */
-const TIMED = ["test/secrets-time.test.ts", "test/secrets-break-time.test.ts"];
+const TIMED = [
+  "test/secrets-time.test.ts",
+  "test/secrets-break-time.test.ts",
+  "test/secrets-visible-time.test.ts",
+];
 
 export default defineConfig({
   test: {

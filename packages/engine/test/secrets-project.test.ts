@@ -218,3 +218,145 @@ describe("R9: una clave partida cuenta como una", () => {
     expect(await count({ [path]: split })).toBe(expected);
   });
 });
+
+// Las formas de la 3.8, en los cuatro lenguajes y en un proyecto entero.
+const later: [string, string, (value: Secrets) => string][] = [
+  [
+    "TypeScript",
+    "a.ts",
+    (s) => `import express from "express";
+const app = express();
+
+/** app --password ${s("Zq7option1")} */
+export function login(password: string, req: express.Request) {
+  if (password === "${s("Zq7compared1")}") return true;
+  if (req.header("x-api-key") !== "${s("Zq7header001")}") return false;
+  req.headers.set("x-api-key", "${s("Zq7argument1")}");
+  setPassword("${s("Zq7function1")}");
+  return spawn("mysql", ["-u", "root", "-p${s("Zq7command01")}"]);
+}
+
+export const password2 = "${s("Zq7numbered1")}";
+export const config = \`
+passwords:
+  - ${s("Zq7yamlline1")}
+<password>${s("Zq7element01")}</password>
+host=db user=ada password=${s("Zq7connect01")}
+\`;
+
+app.post("/login", login);
+`,
+  ],
+  [
+    "Python",
+    "a.py",
+    (s) => `from flask import Flask
+from requests.auth import HTTPDigestAuth
+
+app = Flask(__name__)
+
+
+@app.route("/login", methods=["POST"])
+def login(password, request):
+    """mysql -u root -p${s("Zq7command02")} shop"""
+    if password == "${s("Zq7compared2")}":
+        return True
+    request.headers.set("x-api-key", "${s("Zq7argument2")}")
+    return HTTPDigestAuth("ada", "${s("Zq7digest002")}")
+
+
+API_KEY_1 = "${s("Zq7numbered2")}"
+ARGS = ["app", "--password", "${s("Zq7listed002")}"]
+CONFIG = """
+password: |
+  ${s("Zq7block0002")}
+"""
+`,
+  ],
+  [
+    "JavaScript",
+    "a.js",
+    (s) => `import express from "express";
+const app = express();
+
+export function login(form, password) {
+  form.append("password", "${s("Zq7argument3")}");
+  return password === "${s("Zq7compared3")}";
+}
+
+export const password2 = "${s("Zq7numbered3")}";
+export const run = ["sshpass", "-p", "${s("Zq7command03")}", "ssh", "a@b"];
+
+app.get("/login", login);
+`,
+  ],
+  [
+    "C#",
+    "A.cs",
+    (s) => `using Microsoft.AspNetCore.Mvc;
+
+namespace App;
+
+[ApiController]
+[Route("api/users")]
+public class UsersController : ControllerBase
+{
+    public const string Password2 = "${s("Zq7numbered4")}";
+
+    [HttpGet("{id}")]
+    public bool Get(string id, string password)
+    {
+        NetworkCredential c = new("ada", "${s("Zq7digest004")}");
+        var d = new Dictionary<string, string> { { "password", "${s("Zq7diction04")}" } };
+        return password.Equals("${s("Zq7compared4")}");
+    }
+}
+`,
+  ],
+];
+
+describe.each(later)("R12 de la 3.8 en %s", (_, path, source) => {
+  const secrets: string[] = [];
+  const withKeys = source((value) => {
+    secrets.push(value);
+    return value;
+  });
+  const files = (text: string) => ({ [path]: text });
+
+  it("R12 de la 3.8: con y sin claves salen los mismos símbolos, relaciones y endpoints", async () => {
+    const [a, b] = [await analyze(files(withKeys)), await analyze(files(source(harmless)))];
+    expect(shape(a.model)).toEqual(shape(b.model));
+    expect(a.model.symbols.length).toBeGreaterThan(0);
+  });
+
+  it("R12 de la 3.8: ninguna clave llega al modelo ni a lo exportado", async () => {
+    const project = await analyze(files(withKeys));
+    const shown = [JSON.stringify(project.model), ...pages(project).values()].join("\n");
+    expect(secrets.filter((value) => shown.includes(value))).toEqual([]);
+  });
+
+  it("R12 de la 3.8: en el texto suelto tampoco quedan, y no se mueven líneas", () => {
+    const { text } = redactSecrets(withKeys, { extended: path.endsWith(".cs") });
+    expect(secrets.filter((value) => text.includes(value))).toEqual([]);
+    expect(text.split("\n")).toHaveLength(withKeys.split("\n").length);
+  });
+});
+
+describe("R11 de la 3.8: en la firma, un identificador sin comillas se queda", () => {
+  const word = ["default", "password"].join("");
+  const type = ["Default", "Password"].join("");
+
+  it.each([
+    ["a.py", `class User:\n    password: ${word}\n`, word],
+    ["b.py", `class User:\n    password: ${type}\n\n\ndef f(password=${word}):\n    pass\n`, type],
+    ["a.ts", `export interface User {\n  password: ${type};\n}\n`, type],
+    ["b.ts", `export class User {\n  password: ${type} = build();\n}\n`, type],
+    ["c.ts", `export const c = {\n  user: dbuser,\n  password: ${word}\n};\n`, "const c"],
+  ])("R11 de la 3.8: %s", async (path, source, expected) => {
+    const { model } = await analyze({ [path]: source });
+    const shown = JSON.stringify(model.symbols);
+    expect(shown).toContain(expected);
+    expect(shown).not.toContain("***");
+    expect(model.diagnostics.map(({ code }) => code)).not.toContain("secret-redacted");
+  });
+});

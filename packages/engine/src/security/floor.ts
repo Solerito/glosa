@@ -7,6 +7,7 @@
 // (`test/secrets-floor.test.ts`).
 import type { Finding } from "./finding";
 import { isSecret, SECRET_WORD } from "./judge";
+import { namesPassword } from "./names";
 
 const NAME =
   /pass(?:word|wd|phrase)|pwd|secret[_-]?access[_-]?key|secret[_-]?key|secret|token|api[_-]?key/gi;
@@ -268,6 +269,7 @@ export function assignments(text: string, found: Finding[], extended: boolean): 
     const { index } = match;
     const end = names.lastIndex;
     if (GOES_ON.test(text.slice(end, end + 2))) continue;
+    const isPassword = namesPassword(name);
     forms.readAfter.lastIndex = end;
     if (
       forms.readAfter.test(text) &&
@@ -279,8 +281,11 @@ export function assignments(text: string, found: Finding[], extended: boolean): 
         ? content[1]
         : closingNear(text, text.charAt(start), start + 1, extended);
       const from = content ? content[0] : start + 1;
-      if (close >= 0 && isSecret(fixedPart(text, start, text.slice(from, close), forms))) {
-        found.push({ start: from, end: close, group: null });
+      if (close >= 0) {
+        const value = fixedPart(text, start, text.slice(from, close), forms);
+        if (isSecret(value, isPassword)) {
+          found.push({ start: from, end: close, group: null, added: !isSecret(value) });
+        }
       }
       continue;
     }
@@ -297,20 +302,26 @@ export function assignments(text: string, found: Finding[], extended: boolean): 
     const isBelow = opened.includes("\n");
     at += opened.length;
 
-    /** Tapa de `from` a `to` si es un secreto, y dice si lo era. */
-    const redact = (from: number, to: number, value = text.slice(from, to)): boolean => {
+    /** Tapa de `from` a `to` si es un secreto, y devuelve lo tapado. */
+    const redact = (
+      from: number,
+      to: number,
+      value = text.slice(from, to),
+      relaxed = true,
+    ): Finding | null => {
       const isCount =
         name.toLowerCase() === "token" &&
         /^\d{1,7}$/.test(value) &&
         COUNTED.test(text.slice(Math.max(0, index - 30), index));
-      if (isCount || !isSecret(value)) return false;
+      if (isCount || !isSecret(value, relaxed && isPassword)) return null;
       if (
         /^[A-Za-z]{0,40}[-_:./=]$|^[-_:./=][A-Za-z]{0,40}$/.test(value) &&
         /^["'`]?[ \t]{0,4}\+/.test(text.slice(to, to + 8))
       )
-        return false;
-      found.push({ start: from, end: to, group: null });
-      return true;
+        return null;
+      const finding = { start: from, end: to, group: null, added: !isSecret(value) };
+      found.push(finding);
+      return finding;
     };
 
     // `"password = \"abc\""`: la clave va entre comillas escapadas.
@@ -347,7 +358,8 @@ export function assignments(text: string, found: Finding[], extended: boolean): 
       if (text.charAt(after) === "|" || (isBelow && text.charAt(after) === ":")) continue;
       const { prefix } = before(text, index, end);
       if (/(?:^|\s)type[ \t]+$/.test(prefix ?? "")) continue;
-      if (!redact(at + 1, close, fixedPart(text, at, text.slice(at + 1, close), forms))) continue;
+      const first = redact(at + 1, close, fixedPart(text, at, text.slice(at + 1, close), forms));
+      if (!first) continue;
       const joined = opened.includes("(") ? forms.joinedWrapped : forms.joined;
       for (let piece = 0, from = close + 1; piece < MAX_JOINED; piece += 1) {
         joined.lastIndex = from;
@@ -358,7 +370,9 @@ export function assignments(text: string, found: Finding[], extended: boolean): 
           break;
         const stop = closingNear(text, text.charAt(start), start + 1, extended);
         if (stop < 0) break;
-        if (stop > start + 1) found.push({ start: start + 1, end: stop, group: null });
+        if (stop > start + 1) {
+          found.push({ start: start + 1, end: stop, group: null, added: first.added });
+        }
         from = stop + 1;
       }
       continue;
@@ -385,6 +399,7 @@ export function assignments(text: string, found: Finding[], extended: boolean): 
     if (lineEnd - at > MAX_PLAIN) continue;
     const envLine = operator === "=" && ENV_PREFIX.test(prefix) && ENV_NAME.test(word);
     const value = plainValue(text.slice(at, lineEnd), operator, envLine);
-    if (value !== null) redact(at, at + value.length);
+    // Sin comillas, lo de R1 lo decide `assignments.ts`, que distingue una variable.
+    if (value !== null) redact(at, at + value.length, value, false);
   }
 }

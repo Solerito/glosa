@@ -173,6 +173,28 @@ function fixedPart(text: string, at: number, value: string, extended: boolean): 
     : value;
 }
 
+/** La cadena que empieza en `at`, con su letra delante si la lleva, mirando a lo sumo `reach`. */
+export function stringAt(text: string, at: number, reach: number): Literal | null {
+  const quote = quoteAt(text, at, true);
+  return quote < 0 ? null : literalAt(text, quote, true, Math.min(text.length, quote + reach));
+}
+
+/** La cadena de una línea que se cierra justo antes de `end`, leída hacia atrás. */
+export function stringBefore(
+  text: string,
+  end: number,
+  reach: number,
+): { start: number; end: number } | null {
+  const quote = text.charAt(end - 1);
+  if (!isQuote(quote)) return null;
+  for (let at = end - 2; at >= Math.max(0, end - reach); at -= 1) {
+    const char = text.charAt(at);
+    if (char === "\n") return null;
+    if (char === quote && text.charAt(at - 1) !== "\\") return { start: at + 1, end: end - 1 };
+  }
+  return null;
+}
+
 /** La cadena cuya comilla está en `at`; `null` si no se cierra. */
 export function literalAt(
   text: string,
