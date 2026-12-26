@@ -4,8 +4,10 @@
 import type { Finding } from "./finding";
 import { isSecret, looksLikeKey, type Mode, SECRET_WORD } from "./judge";
 import {
+  closesList,
   closesOuter,
   closingOf,
+  isBareName,
   isLineComment,
   isQuote,
   isTriple,
@@ -99,7 +101,7 @@ function formsOf(extended: boolean) {
   return {
     /** Detrás de un nombre secreto escrito como cadena: otro argumento, o un respaldo. */
     readAfter: new RegExp(
-      String.raw`["'](?:[ \t]{0,4}(?:,[ \t]{0,4}None[ \t]{0,4})?[\])][ \t]{0,10}(?:or(?!\w)|\|\||\?\?)[ \t]{0,10}|[ \t\r\n]{0,40},${gap}(?:default[ \t]{0,4}=[ \t]{0,4})?)(?=${letters}["'\`])`,
+      String.raw`["'](?:[ \t]{0,4}(?:,[ \t]{0,4}None[ \t]{0,4})?[\])][ \t]{0,10}(?:or(?!\w)|\|\||\?\?)[ \t]{0,10}|[ \t\r\n]{0,40},${gap}(?:(?:default|fallback)[ \t]{0,4}=[ \t]{0,4})?)(?=${letters}["'\`])`,
       "y",
     ),
     /** Lo que lo lee: `getenv("…`, `.get("…`, `getattr(x, "…` o `environ["…`. */
@@ -247,12 +249,14 @@ interface Options {
   numbered?: boolean;
   /** El texto es suelto: una línea suya puede ser de configuración, y no solo de código. */
   isLoose?: boolean;
+  /** El texto es código: un archivo entero, una firma o un valor por defecto. */
+  isCode?: boolean;
 }
 
 export function assignments(
   source: Source,
   found: Finding[],
-  { numbered = false, isLoose = false }: Options = {},
+  { numbered = false, isLoose = false, isCode = false }: Options = {},
 ): void {
   const { text, extended } = source;
   const forms = extended ? EXTENDED : COMMON;
@@ -402,6 +406,9 @@ export function assignments(
       continue;
     }
     if (value === null || isCount(value) || !isSecret(value, isSetting)) continue;
+    // `token=sentinel)`, el valor por defecto de un parámetro: un nombre.
+    const isDefault = isCode && operator.trim() === "=" && isBareName(value);
+    if (isDefault && closesList(text, at + value.length) && !zone(at).isProse) continue;
     const added = before36 === null || !isSecret(value);
     found.push({ start: at, end: at + value.length, group: null, added });
   }

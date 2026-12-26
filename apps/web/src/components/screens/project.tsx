@@ -21,7 +21,9 @@ import { loadReference } from "../../project/reference";
 import { projectStore, useProject, useSave } from "../../project/use-project";
 import { es } from "../../texts/es";
 import { projectTexts, savedProjectTexts } from "../../texts/es-project";
+import { referenceTexts } from "../../texts/es-reference";
 import { Header } from "../header";
+import { Notice } from "../notice";
 import { Progress } from "../progress";
 import { loadMarkdown } from "../safe-markdown";
 import { Search } from "../search";
@@ -33,6 +35,7 @@ import { Review } from "./review";
 import { Restore, SaveNotice } from "./saved-state";
 import { ScreenTitle } from "./screen-title";
 import { Summary } from "./summary";
+import { useHydrated } from "./use-hydrated";
 
 export const homeLink =
   "inline-flex min-h-11 items-center text-verdigris underline underline-offset-4 hover:decoration-2";
@@ -79,14 +82,20 @@ export function Project() {
   const save = useSave();
   const wanted = useProjectId();
 
-  // Tras recargar, o con un enlace a otro guardado.
+  // Manda la dirección: al recargar, con un enlace y con Atrás. Salvo con una apertura en marcha, que
+  // no se corta por navegar (una descarga puede durar).
   const current = "id" in state ? state.id : null;
-  const free = ["idle", "saved", "missing", "unreadable"].includes(state.status);
+  const elsewhere = state.status !== "opening" && wanted !== null && wanted !== current;
   useEffect(() => {
-    if (free && wanted !== null && wanted !== current) void projectStore.openSaved(wanted);
-  }, [free, wanted, current]);
+    if (elsewhere) void projectStore.openSaved(wanted);
+  }, [elsewhere, wanted]);
+  // El HTML del servidor no conoce el fragmento: hasta leerlo no se sabe si hay proyecto.
+  const hydrated = useHydrated();
+  // La posición de la página no se pone hasta que está lo que pide la dirección.
+  const settled = hydrated && !elsewhere && state.status !== "restoring";
 
-  const project = state.status === "done" || state.status === "saved" ? state.project : null;
+  const project =
+    !elsewhere && (state.status === "done" || state.status === "saved") ? state.project : null;
   // Lo que se descarga tarde, ya: referencia y colores tienen que seguir sin red.
   useEffect(() => {
     if (!project) return;
@@ -99,7 +108,8 @@ export function Project() {
   }, [project]);
   // El borrador del README solo se puede escribir con el proyecto ya guardado. Se avisa desde aquí:
   // puede terminar de guardarse con otra vista delante.
-  const draftTarget = state.status === "saved" || save === "saved" ? current : null;
+  const stored = save === "saved" || save === "removed";
+  const draftTarget = state.status === "saved" || stored ? current : null;
   useEffect(() => {
     if (project) readySession(project, draftTarget)?.attach(draftTarget);
   }, [project, draftTarget]);
@@ -110,7 +120,8 @@ export function Project() {
         .filter((id) => state.status === "done" || id !== "revision")
         .map((id) => ({ label: VIEWS[id].section, href: viewHref(id), current: id === shown }))
     : [];
-  const notice = state.status === "done" ? <SaveNotice save={save} /> : null;
+  const notice =
+    project && (state.status === "done" || save === "removed") ? <SaveNotice save={save} /> : null;
 
   if (project && shown === "referencia") {
     return (
@@ -125,13 +136,13 @@ export function Project() {
     );
   }
 
+  const opening = (
+    <Progress label={savedProjectTexts.openingLabel}>{savedProjectTexts.opening}</Progress>
+  );
   let screen = null;
   switch (state.status) {
     case "idle":
-      // Con un guardado en el fragmento, se está a punto de abrirlo.
-      screen = wanted ? (
-        <Progress label={savedProjectTexts.openingLabel}>{savedProjectTexts.opening}</Progress>
-      ) : (
+      screen = (
         <div className="space-y-4">
           <ScreenTitle>{projectTexts.none}</ScreenTitle>
           <p>{projectTexts.noneBody}</p>
@@ -151,7 +162,12 @@ export function Project() {
       screen = <Failure state={state} onBack={() => projectStore.setOverrides(state.overrides)} />;
       break;
     case "review":
-      screen = <Review state={state} />;
+      screen = (
+        <>
+          {route.broken && <Notice kind="warning">{referenceTexts.broken}</Notice>}
+          <Review state={state} />
+        </>
+      );
       break;
     case "done":
     case "saved":
@@ -161,6 +177,7 @@ export function Project() {
             project={state.project}
             target={draftTarget}
             savingProject={save === "saving"}
+            removed={save === "removed"}
           />
         );
       } else if (shown === "diagramas") screen = <DiagramsScreen project={state.project} />;
@@ -176,6 +193,18 @@ export function Project() {
       screen = <Restore state={state} />;
       break;
   }
+
+  if (!hydrated) {
+    screen = (
+      <>
+        {/* Sin `ScreenTitle`: dura lo que tarda en llegar el código y no toma el foco. */}
+        <h1 className="font-medium text-[2rem] leading-10">{projectTexts.loading}</h1>
+        <noscript>
+          <p>{es.home.noScript}</p>
+        </noscript>
+      </>
+    );
+  } else if (elsewhere) screen = opening;
 
   // El dibujo usa el ancho de la ventana; lo demás de esa pantalla sigue en la columna.
   const wide = project !== null && shown === "diagramas";
@@ -195,7 +224,9 @@ export function Project() {
         <div className={wide ? "diagram-column" : undefined}>{notice}</div>
         {screen}
         {/* En diagramas, afinar un filtro cambia la dirección y no mueve la página. */}
-        <Place key={shown === "diagramas" ? `diagramas:${entryKey()}` : hash} line={null} />
+        {settled && (
+          <Place key={shown === "diagramas" ? `diagramas:${entryKey()}` : hash} line={null} />
+        )}
       </main>
     </>
   );

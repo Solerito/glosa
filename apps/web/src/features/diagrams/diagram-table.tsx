@@ -51,11 +51,8 @@ function Name({
         </Go>
       )}{" "}
       <span className="ml-1 text-faded text-sm">{typeOf(node)}</span>
-      {/* Sube sobre el aire del enlace, que mide 44 px de alto. */}
       {place && (
-        <span
-          className={`${target ? "-mt-2 " : ""}diagram-place block text-faded text-sm [overflow-wrap:anywhere]`}
-        >
+        <span className="diagram-place block text-faded text-sm [overflow-wrap:anywhere]">
           {place.lead && `${place.lead} `}
           <span translate="no">{place.name}</span>
         </span>

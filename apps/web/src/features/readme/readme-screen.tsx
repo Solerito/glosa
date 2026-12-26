@@ -37,6 +37,8 @@ interface Target {
   /** El guardado del proyecto; `null`, no está guardado. */
   target: string | null;
   savingProject: boolean;
+  /** Su guardado se ha borrado en otra pestaña. */
+  removed?: boolean;
 }
 
 const MODES: readonly ReadmeMode[] = ["merge", "new"];
@@ -103,12 +105,15 @@ function Existing({ existing }: { existing: ReadmeSession["existing"] }) {
 }
 
 /** Sin guardado no hay borrador que falle: se dice solo que el proyecto no está guardado. */
-const failureOf = ({ save }: ReadmeState, target: string | null) =>
-  target !== null && isFailure(save) ? (save as "failed" | "gone" | "too-large") : null;
+const failureOf = ({ save }: ReadmeState, target: string | null, removed = false) => {
+  if (target === null) return null;
+  if (removed) return "gone";
+  return isFailure(save) ? (save as "failed" | "gone" | "too-large") : null;
+};
 
-function DraftStatus({ state, target, savingProject }: Target & { state: ReadmeState }) {
+function DraftStatus({ state, target, savingProject, removed }: Target & { state: ReadmeState }) {
   const { save, problem } = state;
-  const failure = failureOf(state, target);
+  const failure = failureOf(state, target, removed);
   const where =
     target !== null
       ? texts.draft[isFailure(save) ? "idle" : (save as "idle" | "saving" | "saved")]
@@ -132,7 +137,7 @@ function DraftStatus({ state, target, savingProject }: Target & { state: ReadmeS
   );
 }
 
-function Editor({ session, target, savingProject }: Target & { session: ReadmeSession }) {
+function Editor({ session, target, savingProject, removed }: Target & { session: ReadmeSession }) {
   const state = useSyncExternalStore(session.subscribe, session.getState, session.getState);
   const [announcement, setAnnouncement] = useState("");
   /** Dónde tiene que quedar el foco tras el siguiente pintado, por orden de preferencia. */
@@ -147,6 +152,8 @@ function Editor({ session, target, savingProject }: Target & { session: ReadmeSe
       const found = root.current?.querySelector<HTMLElement>(`[data-focus="${wanted}"]`);
       if (!found || found.getAttribute("aria-disabled") === "true") continue;
       found.focus();
+      // Si el botón ya tenía el foco y se ha movido con su sección, `focus` no desplaza.
+      found.scrollIntoView({ block: "nearest" });
       break;
     }
     focus.current = [];
@@ -154,7 +161,7 @@ function Editor({ session, target, savingProject }: Target & { session: ReadmeSe
 
   const { draft, editing } = state;
   const included = useMemo(() => chosen(draft, session.build), [draft, session]);
-  const failure = failureOf(state, target);
+  const failure = failureOf(state, target, removed);
   const merging = session.isMerging(draft);
   const readme = useMemo(() => session.result(draft), [session, draft]);
   const pending = countPending(readme);
@@ -216,7 +223,16 @@ function Editor({ session, target, savingProject }: Target & { session: ReadmeSe
   return (
     <div ref={root} className="space-y-6">
       <Existing existing={session.existing} />
-      <Passage note={<DraftStatus state={state} target={target} savingProject={savingProject} />}>
+      <Passage
+        note={
+          <DraftStatus
+            state={state}
+            target={target}
+            savingProject={savingProject}
+            removed={removed}
+          />
+        }
+      >
         {session.existing.status === "read" && (
           <Options
             legend={texts.merge.mode}
@@ -315,6 +331,7 @@ export function ReadmeScreen({
   project,
   target,
   savingProject,
+  removed,
 }: Target & { project: StoredProject }) {
   const [session, setSession] = useState(() => readySession(project, target));
   const [failed, setFailed] = useState(false);
@@ -347,7 +364,7 @@ export function ReadmeScreen({
           <Button onClick={() => setAttempt((count) => count + 1)}>{texts.retry}</Button>
         </div>
       ) : session ? (
-        <Editor session={session} target={target} savingProject={savingProject} />
+        <Editor session={session} target={target} savingProject={savingProject} removed={removed} />
       ) : (
         <Progress label={texts.loadingLabel}>{texts.loading}</Progress>
       )}

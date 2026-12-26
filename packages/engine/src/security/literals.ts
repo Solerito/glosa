@@ -79,6 +79,32 @@ export function skipBlank(text: string, from: number, blank: Blank): number {
   return at;
 }
 
+/** `sentinel`, `string.Empty`, `Options.Default` o `default!`. */
+const BARE_NAME = /^[A-Za-z_$][\w$]{0,80}(?:(?:\?\.|!\.|\.|::)[A-Za-z_$][\w$]{0,80}){0,8}[!?]?$/;
+export const isBareName = (value: string): boolean => BARE_NAME.test(value);
+
+/** Cuántos blancos y comentarios se miran tras un valor. */
+const MAX_TAIL = 200;
+
+/** La siguiente aparición de `needle`, sin buscar más allá de lo que se salta. */
+export const nearest =
+  (text: string, needle: string) =>
+  (from: number): number => {
+    const at = text.slice(from, from + MAX_TAIL).indexOf(needle);
+    return at < 0 ? -1 : from + at;
+  };
+
+/** Si tras `at` se cierra lo que envuelve a un valor por defecto: `)`, `]` o `}`. */
+export function closesList(text: string, at: number): boolean {
+  const next = skipBlank(text, at, {
+    lines: true,
+    stop: Math.min(text.length, at + MAX_TAIL),
+    commentEnd: nearest(text, "*/"),
+    lineEnd: nearest(text, "\n"),
+  });
+  return /[)\]}]/.test(text.charAt(next));
+}
+
 /** Cuánto se mira para saber si desde una comilla hay un texto. */
 const MAX_CONTENT = 2_000;
 /** Por aquí empieza lo que sigue a una cadena que se cierra, no un valor. */

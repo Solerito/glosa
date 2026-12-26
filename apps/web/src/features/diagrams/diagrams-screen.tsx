@@ -3,6 +3,7 @@
 import type { ModuleId, ProjectModel, StoredProject } from "@glosa/engine";
 import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import { Button } from "../../components/button";
+import { useKeepFocus } from "../../components/keep-focus";
 import { Notice } from "../../components/notice";
 import { Progress } from "../../components/progress";
 import { ScreenTitle } from "../../components/screens/screen-title";
@@ -17,7 +18,6 @@ import { ExportPanel } from "./export-panel";
 import { Filters } from "./filters";
 import { FunctionPicker } from "./function-picker";
 import { isCallable, isStatic, overloadKey } from "./functions";
-import { useKeepFocus } from "./keep-focus";
 import { boxesOfCycle, CycleList, FolderList } from "./lists";
 import { foldersOf, type Kind, type Params, readParams, targetFor } from "./params";
 import {

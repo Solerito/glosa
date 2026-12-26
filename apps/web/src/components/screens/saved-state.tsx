@@ -24,6 +24,7 @@ export function SaveNotice({ save }: { save: SaveState }) {
       {save === "too-large" && <Notice kind="warning">{texts.tooLarge}</Notice>}
       {save === "quota" && <Notice kind="warning">{texts.quota}</Notice>}
       {save === "unavailable" && <Notice kind="warning">{texts.blocked}</Notice>}
+      {save === "removed" && <Notice kind="warning">{texts.removedElsewhere}</Notice>}
     </div>
   );
 }

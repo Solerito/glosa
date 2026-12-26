@@ -3,13 +3,13 @@
 import type { StoredProject } from "@glosa/engine";
 import { useDeferredValue, useEffect, useId, useState } from "react";
 import { Button } from "../../components/button";
+import { useKeepFocus } from "../../components/keep-focus";
 import { Notice } from "../../components/notice";
 import { formatNumber } from "../../components/screens/format";
 import { unreadText } from "../../project/summary";
 import type { Hit } from "../../search";
 import { diagramTexts as texts } from "../../texts/es-diagrams";
 import { type Functions, loadFunctions } from "./functions";
-import { useKeepFocus } from "./keep-focus";
 
 const SHOWN = 8;
 const NONE: ReadonlySet<number> = new Set();

@@ -1,0 +1,127 @@
+// El respaldo de una lectura cuyo nombre es de clave, vaya donde vaya su resultado:
+// `process.env.DB_PASSWORD || "…"`, `env("DB_PASSWORD") ?? "…"`, `x if "DB_PASSWORD" in os.environ
+// else "…"` y `get(Keys.DbPassword, "…")`. El nombre lo dice él, no lo que se asigne.
+import type { Finding } from "./finding";
+import { isDisplayed, isNamedKey } from "./judge";
+import { closingOf } from "./literals";
+import { KEY_NAME, namesPassword } from "./names";
+import { findKeys, type Key, type Source, sourceOf, ValueReader } from "./values";
+import { zonesOf } from "./zones";
+
+/** Lo que seguiría si el nombre no acabara ahí. */
+const GOES_ON = /^(?:[A-Za-z0-9_$]|-[A-Za-z0-9])/;
+/**
+ * Lo que cierra la lectura: la comilla y el corchete del nombre, un respaldo vacío, `()`, `!`, un
+ * recorte del texto y `as string`.
+ */
+const CLOSERS =
+  /(?:[ \t]{0,4}(?:["'`]|\]|\(\)|\)|!(?!=)|\??\.(?:trim|strip|lower|upper|toString|ToString|Trim|toLowerCase)\(\)|,[ \t]{0,4}(?:default[ \t]{0,4}=[ \t]{0,4})?(?:""|''|"[^"\n]{0,80}"|'[^'\n]{0,80}'|None|null)(?=[ \t]{0,4}\))|as[ \t]{1,4}string(?![\w$]))){0,8}/y;
+/** Con lo que sigue un respaldo o una rama. */
+const OPERATOR =
+  /[ \t]{0,20}(?:\r?\n[ \t]{0,40})?(\|\||\?\?|or(?![\w$])|if(?![\w$])|\?(?![?.:=]))(?!=)/y;
+/** Un nombre entre comillas que se le pide a algo: `env["…"]` o `get("…"`. */
+const QUOTED_READ = /(?:[\w$)\]]\[|([\w$]{1,60})(?:<[\w.?]{1,40}>)?\()[ \t]{0,4}["'][\w.:-]{0,60}$/;
+/** Las lecturas de C#: sin sus formas, no se entienden. */
+const CSHARP_READ = /^(?:GetEnvironmentVariable|GetValue|GetConnectionString|GetSection)(?![\w$])/;
+/** Con estas, el texto no se lee: se pregunta por él. */
+const ASKS =
+  /^(?:has|includes|startsWith|endsWith|indexOf|contains|Contains|test|match|equals|Equals|querySelector)$/;
+/** `or` solo en el código: en «your password or …» no hay un respaldo. */
+const BEFORE_OR =
+  /(?:^|[\n=([{,:]|(?<![\w$])(?:return|if|and|not|or|elif|while|yield|await))[ \t]{0,8}$/;
+const CHAIN = /[\w$.[\]"'()?!-]/;
+/** El nombre de la clave como argumento de una lectura, sin comillas: `get(Keys.Db, …)`. */
+const READ_CONSTANT =
+  /(?:(?:getenv|\.get|\.pop|setdefault|\benv|env\.str|\bconfig|GetValue|GetEnvironmentVariable)(?:<[\w.?]{1,40}>)?\([ \t\r\n]{0,40}|\bgetattr\([\w.]{0,60},[ \t]{0,4})[\w.]{0,80}$/;
+const SECOND =
+  /[ \t]{0,4},[ \t\r\n]{0,40}(?:(?:default|fallback|defaultValue)[ \t]{0,4}[=:][ \t]{0,4})?/y;
+/** Cuánto se mira alrededor. */
+const BEHIND = 160;
+const AHEAD = 200;
+
+/** Lo que hay desde `from` en su línea, sin pasar de lo que se mira. */
+const lineAfter = (text: string, from: number): string =>
+  text.slice(from, from + AHEAD).split("\n", 1)[0] as string;
+
+function isCodeBeforeOr(text: string, index: number): boolean {
+  let at = index;
+  while (at > 0 && index - at < BEHIND && CHAIN.test(text.charAt(at - 1))) at -= 1;
+  return BEFORE_OR.test(text.slice(Math.max(0, at - 16), at));
+}
+
+/** Lo que hay justo antes del nombre, con él. Se recorta solo si hace falta mirarlo. */
+const behindOf = (text: string, index: number, end: number): string =>
+  text.slice(Math.max(0, index - BEHIND), end);
+
+export function fallbackKeys(text: string, found: Finding[], extended: boolean): void {
+  const source = sourceOf(text, extended);
+  const zone = zonesOf(text);
+  const names = new RegExp(`(?:${KEY_NAME})(?:s?[_-]?\\d{1,4}|s)?`, "gi");
+  for (const match of text.matchAll(names)) {
+    const [name] = match;
+    const end = match.index + name.length;
+    if (GOES_ON.test(text.slice(end, end + 2))) continue;
+    const keys =
+      afterRead(source, zone, match.index, end, extended) ??
+      afterConstant(source, match.index, end, extended);
+    if (keys) take(found, name, keys);
+  }
+}
+
+/** El respaldo que sigue a la lectura de `name`; `null` si no lo hay. */
+function afterRead(
+  source: Source,
+  zone: ReturnType<typeof zonesOf>,
+  index: number,
+  end: number,
+  extended: boolean,
+): Key[] | null {
+  const { text } = source;
+  CLOSERS.lastIndex = end;
+  const closers = CLOSERS.exec(text)?.[0] ?? "";
+  OPERATOR.lastIndex = end + closers.length;
+  const operator = OPERATOR.exec(text)?.[1];
+  if (operator === undefined) return null;
+  const after = OPERATOR.lastIndex;
+  // Cerrando una comilla, el nombre era un texto: solo cuenta si se le pide a algo.
+  if (/^[ \t]{0,4}["'`]/.test(closers)) {
+    const read = QUOTED_READ.exec(behindOf(text, index, end));
+    const reader = read?.[1] ?? "";
+    if (!read || ASKS.test(reader) || (!extended && CSHARP_READ.test(reader))) return null;
+  }
+  const name = text.slice(index, end);
+  // `a if "X" in env else b` y `X ? X : b`: la condición o la rama nombran lo mismo que se lee.
+  if (operator === "if") {
+    const [condition = "", other] = lineAfter(text, after).split(/(?<![\w$])else(?![\w$])/, 2);
+    if (other === undefined || !condition.includes(name)) return null;
+  }
+  if (operator === "?") {
+    const branch = text.slice(after, after + AHEAD).split(":", 1)[0] as string;
+    if (!branch.includes(name)) return null;
+  }
+  if (operator === "or" && !isCodeBeforeOr(text, index)) return null;
+  // La cadena en la que está el nombre, si no se cierra antes.
+  const start = end + closers.length;
+  const around = zone(index).quote;
+  const enclosing = around && closingOf(text, index, around, false, start) < 0 ? around : null;
+  return new ValueReader(source, start, enclosing).rest();
+}
+
+/** El segundo argumento de `get(Keys.DbPassword, …)`; `null` si no es esa forma. */
+function afterConstant(
+  source: Source,
+  index: number,
+  end: number,
+  extended: boolean,
+): Key[] | null {
+  SECOND.lastIndex = end;
+  if (!SECOND.test(source.text)) return null;
+  const read = READ_CONSTANT.exec(behindOf(source.text, index, end));
+  if (!read || (!extended && CSHARP_READ.test(read[0]))) return null;
+  return new ValueReader(source, SECOND.lastIndex, null).argument();
+}
+
+function take(found: Finding[], name: string, keys: Key[]): void {
+  const isExcluded = (value: string) => isDisplayed(value) || !isNamedKey(name, value);
+  findKeys(keys, found, undefined, isExcluded, namesPassword(name));
+}

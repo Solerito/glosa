@@ -69,7 +69,7 @@ export function setProjectId(id: string | null) {
   if (next === hash) return;
   // Sin el estado de Next: así apunta la dirección nueva, en lugar de reponer la anterior.
   watch();
-  window.history.replaceState({ glosaEntry: entry }, "", next);
+  window.history.replaceState(ownState(), "", next);
   notify();
 }
 
@@ -100,8 +100,11 @@ export function readRoute(hash: string): Route {
   const tooLong = hash.length > MAX_FRAGMENT;
   const params = new URLSearchParams(hash.slice(1, MAX_FRAGMENT));
   const named = params.get("vista") ?? "";
-  const view = Object.hasOwn(VIEWS, named) ? (named as ViewId) : "revision";
-  if (tooLong) return nowhere(view, true);
+  const known = Object.hasOwn(VIEWS, named);
+  // Nombrar una vista que no existe es un enlace roto; no nombrar ninguna, no.
+  const unknown = !known && params.has("vista");
+  const view = known ? (named as ViewId) : unknown ? "referencia" : "revision";
+  if (tooLong || unknown) return nowhere(view, true);
   const module = params.get("modulo");
   const symbol = params.get("simbolo");
   const line = params.get("linea");
@@ -136,6 +139,31 @@ let watching = false;
 let completed: unknown = null;
 
 const numberOf = (state: unknown) => (state as { glosaEntry?: number } | null)?.glosaEntry ?? 0;
+const scrollOf = (state: unknown) =>
+  (state as { glosaScroll?: number } | null)?.glosaScroll ?? null;
+
+/** Lo de la aplicación en la entrada actual, para reescribir su dirección sin perderlo. */
+const ownState = () => ({
+  glosaEntry: entry,
+  glosaScroll: scrollOf(window.history.state) ?? undefined,
+});
+
+/** Sin desplazarse este rato, se apunta dónde se ha quedado. */
+const SCROLL_SETTLED_MS = 250;
+
+/**
+ * Apunta la posición en la propia entrada: al recargar, la memoria se pierde. Solo en las que Next ha
+ * completado: al volver a una sin lo suyo, recarga la página.
+ */
+function keepScroll() {
+  const state = window.history.state as { __NA?: boolean } | null;
+  if (!state?.__NA || scrollOf(state) === window.scrollY) return;
+  try {
+    window.history.replaceState({ ...state, glosaScroll: window.scrollY }, "");
+  } catch {
+    // WebKit corta a quien cambia el historial muchas veces seguidas.
+  }
+}
 
 function watch() {
   if (watching) return;
@@ -160,11 +188,22 @@ function watch() {
       entry = numberOf(state);
       // Se puede llegar hacia delante a una posterior a las vistas desde que se recargó.
       entries = Math.max(entries, entry);
-      returning = positions.get(entry) ?? null;
+      returning = positions.get(entry) ?? scrollOf(state);
     }
     notify();
   });
   window.addEventListener("hashchange", notify);
+  let settled: ReturnType<typeof setTimeout> | undefined;
+  window.addEventListener(
+    "scroll",
+    () => {
+      clearTimeout(settled);
+      settled = setTimeout(() => {
+        if (numberOf(window.history.state) === entry) keepScroll();
+      }, SCROLL_SETTLED_MS);
+    },
+    { passive: true },
+  );
 }
 
 function notify() {
@@ -197,6 +236,7 @@ function push(href: string) {
   }
   watch();
   positions.set(entry, window.scrollY);
+  keepScroll();
   entries += 1;
   entry = entries;
   returning = null;
@@ -210,7 +250,7 @@ export const goTo = (target: Target) => push(routeHref(target));
 /** Cambia la dirección sin añadir otra entrada al historial: para lo que se afina. */
 export function replaceTo(target: Target) {
   watch();
-  window.history.replaceState({ glosaEntry: entry }, "", routeHref(target));
+  window.history.replaceState(ownState(), "", routeHref(target));
   notify();
 }
 export const goToView = (view: ViewId) => push(viewHref(view));

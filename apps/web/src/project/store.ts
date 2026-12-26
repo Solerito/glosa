@@ -67,7 +67,8 @@ export type ProjectState =
       code: "stored-version" | "stored-invalid" | "storage" | "failed";
     };
 
-export type SaveState = "saving" | "saved" | SaveFailure | null;
+/** `removed`: se ha borrado desde otra pestaña y sigue a la vista. */
+export type SaveState = "saving" | "saved" | "removed" | SaveFailure | null;
 
 export type ExportState =
   | { status: "idle" }
@@ -123,6 +124,8 @@ export function createProjectStore(
   /** El proyecto que había al empezar a descargar: vuelve si la descarga no sale. */
   let kept: ProjectState | null = null;
   let save: SaveState = null;
+  /** El identificador que llevó un proyecto que sigue abierto y ya no está guardado. */
+  const orphaned = new WeakMap<StoredProject, string>();
   let exported = NO_EXPORT;
   /** De qué proyecto es `exported`. */
   let exportOf: StoredProject | null = null;
@@ -130,7 +133,7 @@ export function createProjectStore(
   /** El proyecto cuyo modelo se ha mandado al worker de los diagramas. */
   let diagramOf: ProjectModel | null = null;
   const listeners = new Set<() => void>();
-  const saveListeners = new Set<() => void>();
+  const saveListeners = new Set<(id: string, project: StoredProject, ok: boolean) => void>();
 
   function forgetDiagram() {
     diagramOf = null;
@@ -163,12 +166,13 @@ export function createProjectStore(
     await new Promise((resolve) => setTimeout(resolve));
     const result = await storage.save(id, project);
     // Aunque ya se vea otro proyecto: la lista de guardados ha podido cambiar.
-    for (const listener of saveListeners) listener();
+    for (const listener of saveListeners) listener(id, project, result.ok);
     // Mientras tanto se puede haber abierto otro, o estar este apartado por una descarga.
     const shown = state.status === "done" && state.id === id;
     const aside = kept?.status === "done" && kept.id === id;
     if (!shown && !aside) return;
-    save = result.ok ? "saved" : result.reason;
+    if (save !== "removed") save = result.ok ? "saved" : result.reason;
+    if (!result.ok) orphaned.set(project, id);
     if (!result.ok && kept?.status === "done" && aside) kept = { ...kept, id: null };
     if (!result.ok && state.status === "done" && shown) set({ ...state, id: null });
     else emit();
@@ -217,7 +221,7 @@ export function createProjectStore(
     getServerExport: () => NO_EXPORT,
 
     /** Avisa cada vez que termina un guardado, salga bien o mal. */
-    onSaveEnd(listener: () => void) {
+    onSaveEnd(listener: (id: string, project: StoredProject, ok: boolean) => void) {
       saveListeners.add(listener);
       return () => {
         saveListeners.delete(listener);
@@ -275,6 +279,13 @@ export function createProjectStore(
     /** Abre uno guardado. `true`: está abierto. */
     async openSaved(id: string): Promise<boolean> {
       if ((state.status === "done" || state.status === "saved") && state.id === id) return true;
+      // Las entradas del historial del proyecto abierto conservan el identificador que ya no vale.
+      if (state.status === "done" && state.id === null && orphaned.get(state.project) === id) {
+        set(state);
+        return true;
+      }
+      // El aviso de la descarga hablaba del proyecto que se deja.
+      if (repo.arrived) setRepo({ arrived: false });
       const mine = begin();
       kept = null;
       save = null;
@@ -318,12 +329,23 @@ export function createProjectStore(
       if (!gone(state)) return;
       save = null;
       forgetDiagram();
-      if (state.status === "done") set({ ...state, id: null });
-      else {
+      if (state.status === "done") {
+        if (state.id !== null) orphaned.set(state.project, state.id);
+        set({ ...state, id: null });
+      } else {
         // Una restauración en marcha se corta: si acaba, resucita lo borrado.
         if (state.status === "restoring") begin();
         set(EMPTY);
       }
+    },
+
+    /** Lo borrado en otra pestaña: aquí el proyecto se queda como está, y se dice. */
+    removedElsewhere(ids: readonly string[]) {
+      const gone = (other: ProjectState | null) =>
+        other !== null && "id" in other && other.id !== null && ids.includes(other.id);
+      if (!gone(state) && !gone(kept)) return;
+      save = "removed";
+      emit();
     },
 
     /** Cambiar lo escrito quita el error de la descarga anterior. */

@@ -3,7 +3,7 @@
 // ningún lenguaje entero: sigue los signos que comparten los cuatro. Solo avanza, con tope de
 // profundidad y de caracteres, y un corchete sin cerrar no se lleva las líneas siguientes.
 import { type Finding, isDone, newGroup } from "./finding";
-import { accepts, type Mode } from "./judge";
+import { accepts, isFragment, type Mode } from "./judge";
 import {
   closesOuter,
   finder,
@@ -108,7 +108,7 @@ const DESCRIPTIVE = new Set(
     "secretname region dbcolumn dbtable verbosename relatedname"
   ).split(" "),
 );
-const DEFAULT_LABEL = /^(?:default|defaultvalue|defaultfactory)$/;
+const DEFAULT_LABEL = /^(?:default|defaultvalue|defaultfactory|fallback)$/;
 const SILENT_LABEL = /^(?:encoding|algorithm|algorithms|alias)$/;
 
 /** Las funciones que solo envuelven su primer argumento. */
@@ -121,7 +121,17 @@ const CONTAINERS =
   /^(?:set|frozenset|list|tuple|dict|freeze|of|Set|Map|List|HashSet|Array|Dictionary)$/;
 /** Las que leen algo por su nombre: el primer texto es el nombre y los demás, el respaldo. */
 const READERS =
-  /^(?:getenv|environ|env|config|get|getItem|getattr|setdefault|require|import|ref|has|GetValue|GetSection|GetEnvironmentVariable|GetConnectionString|getElementById|querySelector|querySelectorAll|getByTestId|getByLabelText|getByPlaceholderText|getByRole|getByText|findByTestId|locator)$/;
+  /^(?:getenv|environ|env|config|get|getItem|getattr|setdefault|pop|require|import|ref|has|GetValue|GetSection|GetEnvironmentVariable|GetConnectionString|getElementById|querySelector|querySelectorAll|getByTestId|getByLabelText|getByPlaceholderText|getByRole|getByText|findByTestId|locator)$/;
+/**
+ * De estas, el nombre es el primer argumento, sea o no un texto: en `get(ENV_VAR, "x")`, lo escrito
+ * es el respaldo. De `getattr`, los dos primeros. De las demás, el primer texto.
+ */
+const NAMED_FIRST =
+  /^(?:getenv|environ|env|str|config|get|getItem|setdefault|pop|GetValue|GetEnvironmentVariable|GetConnectionString)$/;
+/** Lo que envuelve a un tipo anotado. */
+const ANNOTATED = /(?:^|\.)Annotated$/;
+/** Cuánto se mira dentro de unos corchetes para saber si hay un tipo anotado. */
+const ANNOTATED_REACH = 200;
 const JOINERS = /^(?:join|Join|concat|Concat)$/;
 
 const WORD = /[A-Za-z_$][\w$]*/y;
@@ -289,17 +299,41 @@ export class ValueReader {
     return keys.map((key) => key.filter((piece) => piece.start < limit)).filter((key) => key[0]);
   }
 
-  /** Sin una comilla a su alcance no hay nada que tapar, y no se lee. */
-  value(): Key[] {
-    const isNear = this.source.quotes.some((next) => {
+  private get isNearQuote(): boolean {
+    return this.source.quotes.some((next) => {
       const quote = next(this.from);
       // Con el presupuesto gastado, la comilla tiene que estar cerca.
       return quote >= 0 && quote < this.stop;
     });
-    if (!isNear) return [];
+  }
+
+  /** Sin una comilla a su alcance no hay nada que tapar, y no se lee. */
+  value(): Key[] {
+    if (!this.isNearQuote) return [];
     // Sin presupuesto no se entiende el valor: se recogen sus textos (R13).
     if (this.isSpent) return this.firstLine(this.collect(true, false));
     return this.finish(append(this.expression(0, false), this.beyond));
+  }
+
+  /** Solo el operando de aquí, sin lo que se le sume o lo siga: lo que se compara. */
+  single(): Key[] {
+    return this.added(() => this.operand(0, false));
+  }
+
+  /** Lo que sigue a un operando ya leído: su respaldo o sus ramas. */
+  rest(): Key[] {
+    return this.added(() => this.expression(0, false, false));
+  }
+
+  /** Un argumento de una llamada: acaba en su coma o en el paréntesis. */
+  argument(): Key[] {
+    return this.added(() => this.expression(0, true));
+  }
+
+  /** Para las formas que solo añaden: sin presupuesto, no vuelven a leer. */
+  private added(read: () => Key[]): Key[] {
+    if (this.isSpent || !this.isNearQuote) return [];
+    return this.finish(append(read(), this.beyond));
   }
 
   private get isOver(): boolean {
@@ -582,8 +616,9 @@ export class ValueReader {
       return true;
     }
     const arguments_: Key[] = [];
-    if (/(?:^|\.)env\.str$/.test(name)) append(arguments_, this.fallbacks(items, defaults));
-    else if (
+    if (/(?:^|\.)env\.str$/.test(name)) {
+      append(arguments_, this.fallbacks(last, items, defaults));
+    } else if (
       WRAPPERS.test(last) ||
       FIELDS.test(last) ||
       DECODERS.test(last) ||
@@ -592,7 +627,7 @@ export class ValueReader {
       append(arguments_, positional[0]?.keys ?? []);
       append(arguments_, defaults);
     } else if (CONTAINERS.test(last)) append(arguments_, inMode(keysOf(items), "item", "direct"));
-    else if (READERS.test(last)) append(arguments_, this.fallbacks(items, defaults));
+    else if (READERS.test(last)) append(arguments_, this.fallbacks(last, items, defaults));
     else if (last === "default") append(arguments_, keysOf(items));
     else {
       for (const item of items) {
@@ -605,16 +640,33 @@ export class ValueReader {
     return false;
   }
 
-  /** De una lectura por nombre, todo menos el primer texto, que es el nombre. */
-  private fallbacks(items: readonly Item[], defaults: readonly Key[]): Key[] {
+  /** De una lectura por nombre, todo menos el nombre. */
+  private fallbacks(reader: string, items: readonly Item[], defaults: readonly Key[]): Key[] {
     const keys: Key[] = [];
-    let named = false;
+    let names = reader === "getattr" ? 2 : NAMED_FIRST.test(reader) ? 1 : 0;
+    let named = names > 0;
     for (const item of items) {
       if (item.label !== null) continue;
-      if (!named && item.keys.length > 0) named = true;
+      if (names > 0) names -= 1;
+      else if (!named && item.keys.length > 0) named = true;
       else append(keys, item.keys);
     }
     return append(keys, defaults);
+  }
+
+  /**
+   * Los corchetes de detrás de un nombre. En `Annotated[str, Field("x")]`, lo que sigue al tipo es
+   * parte del valor; en los demás, un índice.
+   */
+  private subscript(name: string, keys: Key[], depth: number): void {
+    const isAnnotated = ANNOTATED.test(name);
+    const inside = this.text.slice(this.at, this.at + ANNOTATED_REACH);
+    if (depth >= MAX_DEPTH || !(isAnnotated || inside.includes("Annotated["))) {
+      this.skipIndex();
+      return;
+    }
+    const items = this.elements("]", depth + 1);
+    append(keys, keysOf(isAnnotated ? items.slice(1) : items));
   }
 
   /** Lo que sigue a un operando: campos, llamadas, índices y conversiones de tipo. */
@@ -645,7 +697,7 @@ export class ValueReader {
         joins = this.call(name, keys, depth) || joins;
         name = `${name}()`.slice(-MAX_LABEL);
         this.lastQuote = "";
-      } else if (char === "[" && isAttached) this.skipIndex();
+      } else if (char === "[" && isAttached) this.subscript(name, keys, depth);
       else if (char === "!" && this.char(1) !== "=") this.at += 1;
       else if (this.word("as") || this.word("satisfies")) {
         this.at += this.word("as") ? 2 : 9;
@@ -742,13 +794,13 @@ export class ValueReader {
    * final de la línea; cualquier otro signo se consume con lo que le sigue, porque ante la duda se
    * tapa (R13).
    */
-  expression(depth: number, inside: boolean): Key[] {
+  expression(depth: number, inside: boolean, hasFirst = true): Key[] {
     if (depth > MAX_DEPTH) {
       append(this.beyond, this.collect(true, inside));
       return [];
     }
     const chain = new Chain();
-    chain.add(this.operand(depth, inside));
+    if (hasFirst) chain.add(this.operand(depth, inside));
     while (true) {
       const back = this.at;
       if (!this.continues(inside)) break;
@@ -842,16 +894,11 @@ export class ValueReader {
 
 /** Cuánto exige cada forma de juzgar. */
 const STRICTNESS: Record<Mode, number> = { direct: 0, item: 1, word: 2, token: 3, call: 4 };
-/** `"user:"` o `"_id"`: junto a una variable, el nombre de algo. */
-const AFFIX = /^[A-Za-z]{0,40}[-_:./=]$|^[-_:./=][A-Za-z]{0,40}$/;
-
 const strictest = (pieces: readonly Piece[], override: Mode | undefined): Mode => {
   let mode: Mode = override ?? "direct";
   for (const piece of pieces) if (STRICTNESS[piece.mode] > STRICTNESS[mode]) mode = piece.mode;
   return mode;
 };
-
-const isFragment = (value: string) => AFFIX.test(value);
 
 /** Los trozos seguidos de una clave: entre dos puede haber una variable. */
 function runsOf(key: Key): Key[] {

@@ -4,6 +4,8 @@ import { assignments } from "./assignments";
 import { commandKeys } from "./commands";
 import { comparedKeys } from "./comparisons";
 import { configKeys } from "./config";
+import { declarationKeys } from "./declarations";
+import { fallbackKeys } from "./fallbacks";
 import {
   DEFAULT_MARKS,
   type Finding,
@@ -16,6 +18,7 @@ import {
 } from "./finding";
 import { assignments as floor } from "./floor";
 import { knownFormats } from "./formats";
+import { holeKeys } from "./holes";
 import { optionKeys } from "./options";
 import { privateKeys } from "./pem";
 import { positionalPasswords } from "./positional";
@@ -101,16 +104,26 @@ function sameKey(a: Group | null, b: Group | null): Group | null {
 /** Un nombre de clave acabado en número, para no leer todo el texto si no hay ninguno. */
 const HAS_NUMBERED = /(?:pass(?:word|wd|phrase)|pwd|secret|token|key)s?[_-]?\d/i;
 
-/** Las formas de la 3.8. Cada una lee por su cuenta: no gastan lo que las de antes pueden releer. */
-function addedKeys(text: string, isCode: boolean, extended: boolean, isLoose: boolean): Finding[] {
+/**
+ * Las formas de la 3.8 y las de la 3.9. Cada una lee por su cuenta: no gastan lo que las de antes
+ * pueden releer. `depth`: cuántos huecos hay ya por fuera de este texto.
+ */
+function addedKeys(text: string, reading: Reading, depth: number): Finding[] {
+  const { isCode, extended, isLoose } = reading;
   const found: Finding[] = [];
   if (HAS_NUMBERED.test(text)) {
-    assignments(sourceOf(text, extended), found, { numbered: true, isLoose });
+    assignments(sourceOf(text, extended), found, { numbered: true, isLoose, isCode: !isLoose });
   }
   comparedKeys(text, found);
   argumentKeys(text, found);
   optionKeys(text, found, isCode);
   configKeys(text, found, { isCode, isLoose });
+  fallbackKeys(text, found, extended);
+  declarationKeys(text, found, extended);
+  holeKeys(text, found, extended, depth, (read, deeper) => {
+    const { basic, extra } = findings(read, reading, true, deeper);
+    return [...basic, ...extra];
+  });
   return found.map((finding) => ({ ...finding, added: true }));
 }
 
@@ -145,16 +158,16 @@ interface Findings {
 }
 
 /** `withNew`: leer también las formas nuevas, que se hace una vez, sobre el texto sin tapar. */
-function findings(text: string, reading: Reading, withNew: boolean): Findings {
+function findings(text: string, reading: Reading, withNew: boolean, depth = 0): Findings {
   const { isCode, extended, isLoose } = reading;
   const found: Finding[] = [];
   knownFormats(text, found, extended);
   splitKeys(text, found, extended);
   privateKeys(text, found, isCode);
   const source = sourceOf(text, extended);
-  assignments(source, found, { isLoose });
+  assignments(source, found, { isLoose, isCode: !isLoose });
   // Lo que `main` ya tapaba, se siga entendiendo o no: el lector de arriba solo añade.
-  floor(text, found, extended);
+  floor(text, found, extended, !isLoose);
   // Con su propio presupuesto de relectura: lo que gasten las asignaciones no le quita nada.
   positionalPasswords(sourceOf(text, extended), found);
   commandKeys(text, found, isCode);
@@ -173,7 +186,7 @@ function findings(text: string, reading: Reading, withNew: boolean): Findings {
   // con él, lo que se toma por un hueco de plantilla, y volvería a verse algo tapado.
   const basic = settled(found.filter(({ added }) => !added));
   if (!withNew) return { basic, extra: [] };
-  for (const finding of addedKeys(text, isCode, extended, isLoose)) found.push(finding);
+  for (const finding of addedKeys(text, reading, depth)) found.push(finding);
   return { basic, extra: settled(found.filter(({ added }) => added)) };
 }
 

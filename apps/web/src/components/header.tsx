@@ -39,6 +39,18 @@ function focusContent(): boolean {
 }
 
 /**
+ * El título de la vista a la que se va. Mientras se carga, el contenido: el título toma el foco al
+ * salir.
+ */
+function focusTitle() {
+  const content = document.getElementById("contenido");
+  const target = content?.querySelector<HTMLElement>("h1") ?? content;
+  if (!target) return;
+  target.tabIndex = -1;
+  target.focus({ preventScroll: true });
+}
+
+/**
  * Cabecera. Por debajo de 900 px las secciones y el índice van en un panel. `dialog` modal ya
  * cierra con Escape y encierra el foco.
  */
@@ -100,6 +112,9 @@ export function Header({
     close();
     // `close` devuelve el foco por su cuenta; se quita para que siga al destino del enlace.
     opener.current?.blur();
+    // Con el panel abierto el título no puede tomarlo, y a la sección en la que ya se está no le
+    // sale ninguno nuevo. Con el destino ya pintado, se le da.
+    requestAnimationFrame(focusTitle);
   }
 
   function skip(event: MouseEvent) {

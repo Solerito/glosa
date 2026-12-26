@@ -421,6 +421,19 @@ function adopt(project: StoredProject, target: string | null) {
   cache.set(project, Promise.resolve(session));
 }
 
+let following = false;
+/**
+ * El guardado puede acabar con otra pantalla delante, y abrir otro proyecto antes de volver: lo
+ * escrito mientras tanto se manda a la base en cuanto hay dónde.
+ */
+function followSaves() {
+  if (following) return;
+  following = true;
+  projectStore.onSaveEnd((id, project, ok) => {
+    if (ok) ready.get(project)?.attach(id);
+  });
+}
+
 export function readySession(project: StoredProject, target: string | null) {
   adopt(project, target);
   return ready.get(project) ?? null;
@@ -429,6 +442,7 @@ export function readySession(project: StoredProject, target: string | null) {
 /** Uno por proyecto. El motor se descarga al usarlo. */
 export function loadSession(project: StoredProject, target: string | null): Promise<ReadmeSession> {
   adopt(project, target);
+  followSaves();
   let session = cache.get(project);
   if (!session) {
     session = import("@glosa/engine").then((engine) => {

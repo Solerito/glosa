@@ -13,6 +13,12 @@ const VERSION =
   /^(?:[~^]|[<>]=?)?v?\d{1,6}(?:\.(?:\d{1,6}|[xX*])){1,3}(?:[-+][\w.+-]{0,40})?$|^[~^]\d{1,6}$|^(?:workspace|catalog|npm|link|file):/;
 export const SECRET_WORD = /password|passwd|secret|token|apikey/;
 
+/** Una sola palabra con mayúscula inicial: lo que se enseña, como `Contraseña`. */
+const CAPITAL_WORD = /^\p{Lu}\p{Ll}+$/u;
+/** `Contraseña` es lo que se enseña; `Supersecret`, con la palabra dentro, es la clave. */
+export const isDisplayed = (value: string): boolean =>
+  CAPITAL_WORD.test(value) && !SECRET_WORD.test(value.toLowerCase());
+
 /** `auth_token` o `x-api-key` dicen cómo se llama algo, no lo que vale. */
 const isLabel = (value: string) =>
   !/\d/.test(value) &&
@@ -66,6 +72,10 @@ export function isNamedKey(name: string, value: string): boolean {
   if (!isWritten(value, isPassword)) return false;
   return isPassword || !(TOKEN_NAME.test(name) && (LETTERS.test(value) || NUMBER.test(value)));
 }
+
+/** `"user:"` o `"_id"`: junto a una variable, el nombre de algo. */
+const AFFIX = /^[A-Za-z]{0,40}[-_:./=]$|^[-_:./=][A-Za-z]{0,40}$/;
+export const isFragment = (value: string): boolean => AFFIX.test(value);
 
 /** `--port` o `-p`: la opción de una orden, no una clave. */
 export const isOption = (value: string): boolean => /^--[A-Za-z]|^-[A-Za-z]{1,2}$/.test(value);

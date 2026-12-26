@@ -7,7 +7,9 @@
 // (`test/secrets-floor.test.ts`).
 import type { Finding } from "./finding";
 import { isSecret, SECRET_WORD } from "./judge";
+import { closesList, isBareName } from "./literals";
 import { namesPassword } from "./names";
+import { zonesOf } from "./zones";
 
 const NAME =
   /pass(?:word|wd|phrase)|pwd|secret[_-]?access[_-]?key|secret[_-]?key|secret|token|api[_-]?key/gi;
@@ -258,7 +260,13 @@ function attributeKeys(text: string, found: Finding[]): void {
   }
 }
 
-export function assignments(text: string, found: Finding[], extended: boolean): void {
+export function assignments(
+  text: string,
+  found: Finding[],
+  extended: boolean,
+  isCode: boolean,
+): void {
+  const zone = zonesOf(text);
   const forms = extended ? EXTENDED : COMMON;
   if (extended) attributeKeys(text, found);
   const quotes = new Map(['"', "'", "`"].map((quote) => [quote, forward(text, quote)]));
@@ -399,7 +407,12 @@ export function assignments(text: string, found: Finding[], extended: boolean): 
     if (lineEnd - at > MAX_PLAIN) continue;
     const envLine = operator === "=" && ENV_PREFIX.test(prefix) && ENV_NAME.test(word);
     const value = plainValue(text.slice(at, lineEnd), operator, envLine);
+    if (value === null) continue;
+    // La única excepción a lo que tapaba la 3.6 (fallo 61 de la 3.9): en el código, fuera de cadenas
+    // y comentarios, un nombre que es el último valor por defecto de una lista de parámetros.
+    const isDefault = isCode && operator.trim() === "=" && isBareName(value);
+    if (isDefault && closesList(text, at + value.length) && !zone(at).isProse) continue;
     // Sin comillas, lo de R1 lo decide `assignments.ts`, que distingue una variable.
-    if (value !== null) redact(at, at + value.length, value, false);
+    redact(at, at + value.length, value, false);
   }
 }

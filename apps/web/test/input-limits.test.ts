@@ -119,7 +119,8 @@ describe("R17: fragment", () => {
       }),
     );
     expect(readView("#vista=resumen&vista=revision")).toBe("resumen");
-    expect(readView("#vista=Resumen")).toBe("revision");
+    // Una vista que no existe es un enlace roto, y los enseña la referencia (fallo 6 del repaso).
+    expect(readView("#vista=Resumen")).toBe("referencia");
   });
 });
 

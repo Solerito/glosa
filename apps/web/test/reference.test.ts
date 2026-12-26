@@ -42,7 +42,8 @@ describe("fragment", () => {
       expect(readRoute(hash)).toMatchObject({ view: "referencia", broken: true });
     }
     expect(readRoute("#vista=referencia&simbolo=%")).toMatchObject({ symbol: "%" });
-    expect(readRoute("#vista=__proto__")).toMatchObject({ view: "revision", broken: false });
+    // Una vista que no existe es un enlace roto (fallo 6 del repaso).
+    expect(readRoute("#vista=__proto__")).toMatchObject({ view: "referencia", broken: true });
   });
 });
 

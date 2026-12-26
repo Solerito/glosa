@@ -1,6 +1,7 @@
 // El mismo tapado, en todo lo de un símbolo que es texto del código o de su comentario (R24 de la
 // 1.5). No modifica lo que recibe.
 import type { DocComment, Parameter, SymbolNode, TypeText } from "../model/project";
+import { isBareName } from "./literals";
 import { redactCode, redactSecrets, type SecretOptions } from "./redact";
 
 /** Tapa un texto y lleva la cuenta. */
@@ -49,15 +50,25 @@ export function redactSymbol<T extends Omit<SymbolNode, "bodyHash">>(
   options: SecretOptions = {},
 ): { value: T; count: number } {
   const { redact, code, count, add } = counting(options);
-  const typed = (type: TypeText | null) => (type ? { text: code(type.text) } : null);
+  /** Tapa `value` leído detrás de `head`, que dice cómo se llama. */
+  const named = (head: string, value: string): string => {
+    const found = redactCode(head + value, options);
+    if (!found.text.startsWith(head)) return code(value);
+    add(found.count);
+    return found.text.slice(head.length);
+  };
+  /** En `Annotated[str, Field("x")]` la clave va en el tipo, y sin el nombre no se sabe que lo es. */
+  const typed = (type: TypeText | null, name: string) => {
+    if (!type) return null;
+    const isAnnotated = type.text.includes("Annotated[");
+    return { text: isAnnotated ? named(`${name}: `, type.text) : code(type.text) };
+  };
   /** El valor por defecto va sin su nombre, y sin él no se sabe que es una contraseña. */
   const defaultOf = ({ name, defaultValue }: Parameter): string | null => {
     if (defaultValue === null) return null;
-    const head = `${name} = `;
-    const found = redactCode(head + defaultValue, options);
-    if (!found.text.startsWith(head)) return code(defaultValue);
-    add(found.count);
-    return found.text.slice(head.length);
+    // Un nombre o una palabra del lenguaje, como `sentinel` o `default`, no es una clave.
+    if (isBareName(defaultValue)) return code(defaultValue);
+    return named(`${name} = `, defaultValue);
   };
   const { callable, doc } = symbol;
   const value: T = {
@@ -71,16 +82,16 @@ export function redactSymbol<T extends Omit<SymbolNode, "bodyHash">>(
         ...parameter,
         // Desestructurado, el nombre es el patrón entero, con sus valores por defecto.
         name: code(parameter.name),
-        type: typed(parameter.type),
+        type: typed(parameter.type, parameter.name),
         defaultValue: defaultOf(parameter),
       })),
-      returnType: typed(callable.returnType),
+      returnType: typed(callable.returnType, symbol.name),
       throws: callable.throws.map(({ type, span }) => ({
         type: type === null ? null : code(type),
         span,
       })),
     },
-    valueType: typed(symbol.valueType),
+    valueType: typed(symbol.valueType, symbol.name),
     doc: doc && docWith(doc, redact),
   };
   return { value, count: count() };
