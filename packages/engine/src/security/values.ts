@@ -43,8 +43,8 @@ export interface Source {
   budget: number;
   /** Hasta dónde ha llegado alguna lectura: lo que hay más allá es nuevo y no se descuenta. */
   covered: number;
-  /** Por comilla, hasta dónde se sabe que no se cierra ninguna. */
-  unclosed: Map<string, number>;
+  /** Por comilla, el tramo en el que se sabe que no se cierra ninguna. */
+  unclosed: Map<string, readonly [number, number]>;
   /** Dónde están el siguiente fin de línea y el siguiente fin de comentario. */
   lineEnd: (from: number) => number;
   commentEnd: (from: number) => number;
@@ -83,12 +83,14 @@ function endOfLine(source: Source, at: number, stop: number): number {
 function literalFrom(source: Source, at: number, stop: number): Literal | null {
   const { text, extended, unclosed } = source;
   const quote = text.charAt(at);
-  if (at < (unclosed.get(quote) ?? 0)) return null;
+  // Solo desde la que falló: las de antes, en otra línea, pueden cerrarse (fallo 27 de la 3.9).
+  const known = unclosed.get(quote);
+  if (known && at >= known[0] && at < known[1]) return null;
   const found = literalAt(text, at, extended, stop);
   if (!found) {
     // Si lo ha cortado el tope de esta lectura, otra puede llegar más lejos.
     const end = endOfLine(source, at, stop);
-    if (end < stop || stop === text.length) unclosed.set(quote, end);
+    if (end < stop || stop === text.length) unclosed.set(quote, [at, end]);
   }
   return found;
 }
@@ -108,6 +110,10 @@ const DESCRIPTIVE = new Set(
     "secretname region dbcolumn dbtable verbosename relatedname"
   ).split(" "),
 );
+/** La suma de comprobación de un paquete, como `sha512-…`, en su campo `integrity` (R12 de la 3.6). */
+const CHECKSUM = /^sha\d{1,3}-[A-Za-z0-9+/]{20,}={0,2}$/;
+const isChecksum = (keys: readonly Key[]): boolean =>
+  keys.every((key) => key.every(({ text }) => CHECKSUM.test(text)));
 const DEFAULT_LABEL = /^(?:default|defaultvalue|defaultfactory|fallback)$/;
 const SILENT_LABEL = /^(?:encoding|algorithm|algorithms|alias)$/;
 
@@ -150,8 +156,22 @@ const CONTINUES =
   /(?:\+(?![+=])|\?(?![?.=])|:(?!:)|\.(?=[A-Za-z_])|\|\||\?\?|&&|(?:if|else|or|and)\b)/y;
 /** Una tira sin nada que pueda abrir, cerrar o separar algo: se salta de una vez. */
 const PLAIN = /[^"'`()[\]{}\\\n/#,;]+/y;
-/** Delante de una comilla que abre una cadena no va una palabra, salvo su letra. */
-const OPENS = /(?:^|[^\w])[rRbBuUfF]{0,2}$/;
+const WORD_CHAR = /\w/;
+const QUOTE_LETTER = /[rRbBuUfF]/;
+/**
+ * Delante de una comilla que abre una cadena no va una palabra, salvo su letra. Sin cortar el texto:
+ * se pregunta por cada comilla de uno enorme.
+ */
+function opensAt(text: string, at: number): boolean {
+  for (let back = at - 1; back >= at - 3; back -= 1) {
+    const char = text.charAt(back);
+    if (back < 0 || !WORD_CHAR.test(char)) return true;
+    if (!QUOTE_LETTER.test(char)) return false;
+  }
+  return false;
+}
+/** El `:` que convierte lo anterior en el nombre de un campo. */
+const FIELD_SIGN = /[ \t]{0,20}:/y;
 /** Detrás de esto, al final de una línea, el valor sigue en la siguiente. */
 const UNFINISHED = /[+\-*%|&?:=(,<>]/;
 /** Lo que separa un respaldo de lo anterior: cada lado es una clave. */
@@ -417,9 +437,9 @@ export class ValueReader {
     const { start, end, fixed: text } = found;
     const sign = this.before(quote);
     const isCompared = this.text.charAt(sign) === "=" && /[=!]/.test(this.text.charAt(sign - 1));
-    const isField =
-      /[{,]/.test(this.text.charAt(sign)) &&
-      /^[ \t]{0,20}:/.test(this.text.slice(found.next, found.next + 21));
+    FIELD_SIGN.lastIndex = found.next;
+    const before = this.text.charAt(sign);
+    const isField = (before === "{" || before === ",") && FIELD_SIGN.test(this.text);
     if (end <= start || isCompared || isField) return;
     keys.push([{ start, end, text, mode: "item", gap: false, mixed: false }]);
   }
@@ -437,7 +457,7 @@ export class ValueReader {
       if (depth === 0 && (char === ")" || char === "]" || char === "}")) return keys;
       if (depth === 0 && stopsAtComma && (char === "," || char === ";")) return keys;
       // `don't` y `12"` no abren una cadena; `b"…"`, sí.
-      if (isQuote(char) && OPENS.test(this.text.slice(Math.max(0, this.at - 3), this.at))) {
+      if (isQuote(char) && opensAt(this.text, this.at)) {
         if (this.closes(this.at)) return keys;
         this.collectLiteral(keys);
         continue;
@@ -496,7 +516,9 @@ export class ValueReader {
         this.at += 1;
         this.blank(true);
         const value = this.expression(depth + 1, true);
-        if (!DESCRIPTIVE.has(label)) items.push({ label, keys: value });
+        if (!DESCRIPTIVE.has(label) && !(label === "integrity" && isChecksum(value))) {
+          items.push({ label, keys: value });
+        }
         this.blank(true);
       } else items.push({ label: null, keys });
       if (this.char() !== close && this.char() !== ",") this.collect(true, true);
@@ -919,6 +941,15 @@ function takenOf(
   isPassword: boolean,
 ): Piece[] {
   const taken: Piece[] = [];
+  // Casi todas las claves son de un solo trozo, y en un texto enorme son miles.
+  const [first] = key;
+  if (key.length === 1 && first) {
+    const { text, mixed } = first;
+    if (isDone(text) || (mixed && isFragment(text))) return taken;
+    const mode = strictest(key, override);
+    if (!isExcluded(text) && accepts(text, mode, isPassword)) taken.push(first);
+    return taken;
+  }
   for (const run of runsOf(key)) {
     const pieces = run.filter((piece) => !isDone(piece.text));
     const whole = pieces.map((piece) => piece.text).join("");
@@ -937,14 +968,10 @@ function takenOf(
   return taken;
 }
 
+/** `pass`, `secret` o `token`, aunque lleven `_` o `-` en medio. */
+const RELAXED = /p[_-]*a[_-]*s[_-]*s|s[_-]*e[_-]*c[_-]*r[_-]*e[_-]*t|t[_-]*o[_-]*k[_-]*e[_-]*n/i;
 const mayBeRelaxed = (key: Key): boolean =>
-  /pass|secret|token/.test(
-    key
-      .map((piece) => piece.text)
-      .join("")
-      .toLowerCase()
-      .replace(/[_-]/g, ""),
-  );
+  RELAXED.test(key.length === 1 ? (key[0] as Piece).text : key.map((piece) => piece.text).join(""));
 
 /**
  * De cada clave, los trozos que hay que tapar. Los seguidos se juzgan juntos, que es como se leen

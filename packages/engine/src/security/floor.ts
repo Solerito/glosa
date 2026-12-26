@@ -5,6 +5,7 @@
 // puede perderse con algo que estas, que miran solo lo que sigue a cada nombre, leen sin problema.
 // Sin ellas, una clave que antes se tapaba puede volver a quedar a la vista
 // (`test/secrets-floor.test.ts`).
+import { isCodeCall, isSignedReference } from "./code-shape";
 import type { Finding } from "./finding";
 import { isSecret, SECRET_WORD } from "./judge";
 import { closesList, isBareName } from "./literals";
@@ -187,7 +188,8 @@ function plainValue(line: string, operator: string, envLine: boolean): string | 
   const comment = line.search(/[ \t]#/);
   const value = (comment < 0 ? line : line.slice(0, comment)).trimEnd();
   const signs = envLine ? /[\s"'`]/ : /[\s(){}[\]<>,;"'`|]/;
-  if (signs.test(value) || NOT_A_VALUE.test(value) || isReference(value)) return null;
+  if (signs.test(value) || NOT_A_VALUE.test(value)) return null;
+  if (isReference(value) || isSignedReference(value)) return null;
   if (envLine && CALL.test(value)) return null;
   const spaced = operator !== "=" && operator.includes("=");
   if (spaced && SNAKE.test(value)) return null;
@@ -354,6 +356,10 @@ export function assignments(
         if (content) redact(...content);
         continue;
       }
+      if (quote === "`") {
+        const end = closingNear(text, quote, at + 1, extended);
+        if (end >= 0 && isCodeCall(text.slice(at + 1, end)) && zone(index).isProse) continue;
+      }
       const lineEnd = newline(at) < 0 ? text.length : newline(at);
       const close =
         extended && isVerbatim(text, at)
@@ -387,7 +393,9 @@ export function assignments(
     }
     if (quotes.has(outer)) {
       const close = closingNear(text, outer, at, extended);
-      if (close >= 0) redact(at, close);
+      // En un comentario, `` `pwd=readPassword()` `` es una llamada (fallo 63 de la 3.9).
+      const isQuoted = outer === "`" && close >= 0 && isCodeCall(text.slice(at, close));
+      if (close >= 0 && !(isQuoted && zone(index).isProse)) redact(at, close);
       continue;
     }
     forms.fallback.lastIndex = at;

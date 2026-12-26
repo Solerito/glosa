@@ -27,7 +27,8 @@ import type { CancelSignal, CodeParser } from "./parsing/code-parser";
 import { GrammarLoadError } from "./parsing/grammar-loader";
 import { RuntimeCrashedError, RuntimeLoadError } from "./parsing/runtime";
 import type { EngineErrorCode, EngineEvent } from "./protocol";
-import { DEFAULT_MARKS, marksFor } from "./security/finding";
+import { DEFAULT_MARKS, type Finding, marksFor } from "./security/finding";
+import { knownFormats } from "./security/formats";
 import { hideSecrets, maskHidden, redactSecrets } from "./security/redact";
 import { redactDoc, redactSymbol } from "./security/symbols";
 
@@ -125,6 +126,19 @@ class Redaction {
   }
 
   /**
+   * El nombre de un módulo que sale de la ruta de su archivo no es una clave, como el de una
+   * migración, salvo que sea de un formato conocido (fallo 109 de la 3.9).
+   */
+  private moduleName(path: FilePath, name: string): string {
+    if (!path.includes(name) && !path.replaceAll("/", ".").includes(name)) {
+      return this.text(path, name);
+    }
+    const found: Finding[] = [];
+    knownFormats(name, found, this.extended.has(path));
+    return found.length > 0 ? this.text(path, name) : name;
+  }
+
+  /**
    * Las marcas de todos los textos de un símbolo o de un comentario. Los identificadores se quedan:
    * cambiarlos rompería las referencias, y ni se enseñan ni se exportan. Baja por la forma del
    * modelo, que tiene pocos niveles, no por los datos.
@@ -197,7 +211,7 @@ class Redaction {
     }
     return {
       ...module,
-      name: this.text(path, module.name),
+      name: this.moduleName(path, module.name),
       namespace: module.namespace === null ? null : this.text(path, module.namespace),
       doc,
       exports: module.exports.map((entry) => ({

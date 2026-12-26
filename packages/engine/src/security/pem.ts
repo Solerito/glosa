@@ -10,12 +10,15 @@ const HEADER = /^(?:Proc-Type|DEK-Info|Version|Comment|Charset|Hash|MessageID):/
 /** Con menos, lo que sigue a una marca sin cerrar no parece una clave. */
 const MIN_FIRST_LINE = 16;
 
+/** La línea se escribe con una llamada, como `sb.AppendLine("`, o es de una lista de YAML. */
+const LEAD =
+  /^[ \t]*(?:(?:[A-Za-z_$][\w$]{0,60}\.){0,4}[A-Za-z_$][\w$]{0,60}\([ \t]*[@$]{0,2}(?=["'`])|-[ \t]+)/;
 const BEFORE = new Set(" \t\"'`*#>+,");
 const AFTER = new Set(" \t\"'`+,;\\)]");
 
 /** Lo que queda de una línea sin las comillas y los signos que la envuelven en el código. */
 function coreOf(line: string): { from: number; to: number } {
-  let from = line.startsWith("// ") ? 3 : 0;
+  let from = LEAD.exec(line)?.[0].length ?? (line.startsWith("// ") ? 3 : 0);
   while (from < line.length && BEFORE.has(line.charAt(from))) from += 1;
   let to = line.length;
   while (to > from && AFTER.has(line.charAt(to - 1))) {

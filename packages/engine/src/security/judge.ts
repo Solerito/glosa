@@ -2,8 +2,8 @@
 // van ancladas y no anidan repeticiones.
 import { isPlaceholder } from "./finding";
 import { isFieldName, namesPassword } from "./names";
+import { isPath } from "./paths";
 
-const PATH = /^(?:\.{0,2}\/|~\/|[A-Za-z]:\\)|:\/\//;
 const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const GIT_HASH = /^[0-9a-f]{40}$/i;
 /** La clave de un texto traducido, como `auth.errors.password`. */
@@ -45,8 +45,8 @@ export function isSecret(value: string, isPassword = false): boolean {
   if (value.length < 4 || /\s/.test(value) || !/[A-Za-z0-9]/.test(value)) return false;
   // Una expresión regular que valida contraseñas.
   if (value.startsWith("^") || isPlaceholder(value)) return false;
-  const patterns = [PATH, UUID, GIT_HASH, DOTTED, VERSION];
-  if (patterns.some((pattern) => pattern.test(value))) return false;
+  const patterns = [UUID, GIT_HASH, DOTTED, VERSION];
+  if (isPath(value) || patterns.some((pattern) => pattern.test(value))) return false;
   return !isLabel(value) || (isPassword && !isPasswordLabel(value));
 }
 

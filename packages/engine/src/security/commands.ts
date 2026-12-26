@@ -42,6 +42,18 @@ export const FULL: Record<string, RegExp> = {
 };
 /** `?max_token=4096` es cuántos, no cuál. */
 const COUNTED = /(?:max|min|num|count|limit|total)/i;
+/** `NOMBRE=valor` en mayúsculas, delante de una orden (fallo 29 de la 3.9). */
+const ASSIGNED = /(?<![\w.-])([A-Z][A-Z0-9_]{1,80})=([^\s"'`\\$;|&()<>]{1,512})/g;
+/** Con lo que empieza la línea de una orden, y lo que puede ir entre eso y la asignación. */
+const ORDER_LINE =
+  /(?:^|["'`]|&&|[;|])[ \t]{0,8}(?:(?:\/\/|#|\*|--)[ \t]{1,4})?(?:[$>%][ \t]{1,4})?(?:(?:sudo|env|export|RUN|ENV|time|nohup|command|exec)[ \t]{1,4}){0,3}(?:[A-Z_][A-Z0-9_]{0,60}=[^\s"'`;|&]{0,100}[ \t]{1,4}){0,6}$/;
+/** La orden que sigue. */
+const ORDER_AFTER = /[ \t]{1,4}(?:\\\r?\n[ \t]{0,40})?[A-Za-z./~]/y;
+/** Tras un aviso o un `export`, no hace falta que siga una orden. */
+const PROMPTED = /(?:[$>%]|export)[ \t]{1,4}$/;
+const ORDER_BEHIND = 200;
+/** Con lo que sigue el valor: en `whsec_$(…)`, lo escrito es solo el prefijo. */
+const FILLED = /[$`(\\]/;
 const NUMBER = /^\d{1,7}$/;
 /** En `"x-csrf-token: missing"` hay un mensaje. */
 const PLAIN_WORD = /^[A-Za-z]?[a-z]+$/;
@@ -65,8 +77,8 @@ export function trimmed(value: string): string {
     end -= 1;
   }
   const text = value.slice(0, end);
-  // Lo que cierra una etiqueta de un comentario XML.
-  const tag = text.search(/<\/[A-Za-z]/);
+  // Lo que cierra una etiqueta de un comentario XML, entera: `</a` suelto es de la clave.
+  const tag = text.search(/<\/[A-Za-z][\w.-]{0,40}>/);
   return tag < 0 ? text : text.slice(0, tag);
 }
 
@@ -95,6 +107,21 @@ export function commandKeys(text: string, found: Finding[], isCode: boolean): vo
     const [start] = match.indices?.[2] ?? [0];
     const judged = judge(name, value);
     if (judged && zone(start).isText) take(start, value, judged.added);
+  }
+
+  zone = prose();
+  for (const match of text.matchAll(ASSIGNED)) {
+    const [whole, name = "", written = ""] = match;
+    const value = trimmed(written);
+    if (!endsAsKey(name) || !isSecret(value, namesPassword(name))) continue;
+    if (FILLED.test(text.charAt(match.index + whole.length))) continue;
+    const before = text.slice(Math.max(0, match.index - ORDER_BEHIND), match.index);
+    const line = before.slice(before.lastIndexOf("\n") + 1);
+    if (!ORDER_LINE.test(line)) continue;
+    ORDER_AFTER.lastIndex = match.index + whole.length;
+    if (!PROMPTED.test(line) && !ORDER_AFTER.test(text)) continue;
+    const start = match.index + name.length + 1;
+    if (zone(start).isText) take(start, value, true);
   }
 
   zone = prose();

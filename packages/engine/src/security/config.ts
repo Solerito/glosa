@@ -4,6 +4,7 @@
 import { type Finding, isDone, isPlaceholder, newGroup } from "./finding";
 import { accepts, isNamedKey, isWritten } from "./judge";
 import { endsAsKey, namesPassword } from "./names";
+import { isKeyShapedPath } from "./paths";
 import { zonesOf } from "./zones";
 
 /**
@@ -88,7 +89,8 @@ function block(text: string, from: number, column: number, found: Finding[]): nu
     lines.push({ start, end: start + content.length, group });
   }
   const [only] = lines;
-  if (lines.length === 1 && only && PATH_ONLY.test(text.slice(only.start, only.end))) return last;
+  const path = only && lines.length === 1 ? text.slice(only.start, only.end) : "";
+  if (PATH_ONLY.test(path) && !isKeyShapedPath(path)) return last;
   for (const line of lines) found.push(line);
   return last;
 }

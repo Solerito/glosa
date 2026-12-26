@@ -189,6 +189,8 @@ const HOSTILE_39: [string, string][] = [
   ["tipos anotados", fill("token: Annotated[")],
   ["Equals con respaldo", fill("password.Equals(x ?? ")],
   ["comentarios de bloque en una declaración", fill("option( /* password default")],
+  // Cada comilla de un bloque de comentarios lo volvía a recorrer entero (3,5 s antes del repaso).
+  ["comentarios seguidos con comillas", fill("# 'a' +\n")],
 ];
 
 describe("3.9: 1 MB de las formas del repaso en menos de 1 s", () => {
@@ -200,11 +202,7 @@ describe("3.9: 1 MB de las formas del repaso en menos de 1 s", () => {
 
 const half = (unit: string) => fill(unit).slice(0, MB / 2);
 
-/**
- * Las tres parejas más lentas de dos formas de esta prueba, media cada una. La 3.6 sola tarda en
- * ellas cerca de 0,9 s, así que el segundo de R12 no está asegurado (queda para la 3.9): el tope
- * solo vigila que no empeoren.
- */
+/** Las parejas más lentas de dos formas de esta prueba, media cada una. */
 const WORST_PAIRS: [string, string][] = [
   [
     "corchetes y comillas sueltas",
@@ -212,13 +210,13 @@ const WORST_PAIRS: [string, string][] = [
   ],
   ["corchetes y comparaciones comentadas", half('password=["a1b2",') + half('// pwd=="a1b2"\n')],
   ["llamadas y genéricos sin cerrar", half('password=a("x",') + half('>("pwd","a1b2") ')],
+  ["comparaciones comentadas y sumas", half('// pwd=="a1b2"\n') + half('pwd="a1b2"+')],
 ];
-const PAIR_LIMIT = SECRETS_LIMIT * 1.6;
 
-describe("R12 de la 3.8: las peores parejas de formas", () => {
-  it.each(WORST_PAIRS)("R12 de la 3.8: %s", { timeout: SECRETS_TIMEOUT }, (_, text) => {
-    expect(fastest(() => redactSecrets(text), PAIR_LIMIT)).toBeLessThan(PAIR_LIMIT);
-    expect(fastest(() => hideSecrets(text), PAIR_LIMIT)).toBeLessThan(PAIR_LIMIT);
+describe("Fallo 19 (R12 de la 3.8): las peores parejas de formas en menos de 1 s", () => {
+  it.each(WORST_PAIRS)("Fallo 19: %s", { timeout: SECRETS_TIMEOUT }, (_, text) => {
+    expect(fastest(() => redactSecrets(text), SECRETS_LIMIT)).toBeLessThan(SECRETS_LIMIT);
+    expect(fastest(() => hideSecrets(text), SECRETS_LIMIT)).toBeLessThan(SECRETS_LIMIT);
   });
 });
 

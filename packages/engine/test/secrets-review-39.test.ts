@@ -3,63 +3,8 @@
 // marcado con «…» se tiene que tapar, por las tres puertas: `redactSecrets`, `redactCode` y
 // `hideSecrets`. Las claves son falsas y van partidas, para que nadie las tome por buenas.
 import { describe, expect, it } from "vitest";
-import { createSectionRenderer, redactSecrets } from "../src";
-import { hideSecrets, redactCode } from "../src/security/redact";
-import { analyze } from "./analyze-helpers";
-import { pages } from "./export-helpers";
-import { masked, written } from "./secrets-helpers";
-
-const K = ["Xk9q", "Lm2v", "Rt8w"].join("");
-const URL = ["https:", "//a.test"].join("");
-
-/** `text` con la clave marcada donde pone `K`. */
-const key = (text: string) => text.replace(/\bK\b/g, `«${K}»`);
-
-/** Lo marcado, tapado en las tres puertas, y el resto igual; tapar dos veces es como una. */
-function hidden(marked: string, extended = true): void {
-  const plain = written(marked);
-  const expected = masked(marked);
-  for (const redact of [redactSecrets, redactCode]) {
-    const { text } = redact(plain, { extended });
-    expect({ door: redact.name, text }).toEqual({ door: redact.name, text: expected });
-    expect(redact(text, { extended })).toEqual({ text, count: 0 });
-  }
-  const code = hideSecrets(plain, { extended });
-  expect(code).toHaveLength(plain.length);
-  // Los trozos impares son los marcados: esos cambian, y lo demás no.
-  let at = 0;
-  for (const [index, part] of marked.split(/«([^»]*)»/).entries()) {
-    const now = code.slice(at, at + part.length);
-    if (index % 2 === 0) expect(now).toBe(part);
-    else expect(now).not.toBe(part);
-    at += part.length;
-  }
-}
-
-/** Nada cambia por ninguna puerta. */
-function kept(text: string, extended = true): void {
-  for (const redact of [redactSecrets, redactCode]) {
-    expect({ door: redact.name, ...redact(text, { extended }) }).toEqual({
-      door: redact.name,
-      text,
-      count: 0,
-    });
-  }
-  expect(hideSecrets(text, { extended })).toBe(text);
-}
-
-/** El zip entero y las fichas de un proyecto, en un solo texto, y sus avisos. */
-async function outputs(files: Record<string, string>) {
-  const project = await analyze(files);
-  const { model } = project;
-  const render = createSectionRenderer(model);
-  const sheets = model.symbols.map((symbol) => render({ symbol: symbol.id }));
-  return {
-    model,
-    everything: [...pages(project).values(), ...sheets, JSON.stringify(model)].join("\n"),
-    warned: model.diagnostics.filter(({ code }) => code === "secret-redacted"),
-  };
-}
+import { hideSecrets } from "../src/security/redact";
+import { hidden, K, kept, key, outputs, URL } from "./secrets-review-helpers";
 
 describe("Fallo 26: el respaldo escrito dentro de `${…}`", () => {
   it.each([

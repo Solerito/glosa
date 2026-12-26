@@ -38,6 +38,7 @@ const PROSE =
 const MAX_COMMAND = 300;
 const MAX_WORDS = 30;
 const MAX_STRING = 500;
+const MAX_EXPRESSION = 200;
 
 interface Written {
   start: number;
@@ -126,7 +127,8 @@ function* passwordWords(command: string, words: readonly Word[]) {
   for (let at = 0; at < words.length; at += 1) {
     const { text, start } = words[at] as Word;
     // Las opciones de `sshpass` van antes de la orden que lanza; las de ella no son suyas.
-    if (isSshpass && !text.startsWith("-")) return;
+    // En una lista, lo que no es un texto deja un hueco: no se sabe qué es.
+    if (isSshpass && text !== "" && !text.startsWith("-")) return;
     if (text === "-p" && (isDocker || isSshpass)) {
       const next = words[at + 1];
       if (next) yield { word: next, skip: 0, isLoose: true };
@@ -145,13 +147,38 @@ function* passwordWords(command: string, words: readonly Word[]) {
 const startsAnother = (command: string, word: string): boolean =>
   command === "docker" ? false : /^(?:mysql|mysqldump|mariadb|sshpass)$/.test(word);
 
+/**
+ * Dónde acaba el argumento que no es un texto, como `os.environ["HOST"]` o `os.getenv("H", "db")`
+ * (fallo 119 de la 3.9): en la coma o el cierre que no es suyo.
+ */
+function expressionEnd(text: string, from: number): number {
+  const stop = Math.min(text.length, from + MAX_EXPRESSION);
+  let depth = 0;
+  let at = from;
+  while (at < stop) {
+    const char = text.charAt(at);
+    if (char === '"' || char === "'" || char === "`") {
+      const close = closingOf(text, at + 1, char, false, stop);
+      if (close < 0) break;
+      at = close + 1;
+      continue;
+    }
+    if (char === "(" || char === "[" || char === "{") depth += 1;
+    else if (char === ")" || char === "]" || char === "}") {
+      if (depth === 0) return at;
+      depth -= 1;
+    } else if (depth === 0 && (char === "," || char === "\n")) return at;
+    at += 1;
+  }
+  return from;
+}
+
 /** Los textos de una lista de argumentos a partir de `from`; una variable deja su hueco. */
 function listAfter(text: string, from: number, command: string): Word[] {
   const words: Word[] = [];
   let at = from;
   let isOpened = false;
   const blank = /[ \t\r\n]{0,80}/y;
-  const other = /[\w.$[\]()]{1,60}/y;
   const skip = (after: number) => {
     blank.lastIndex = after;
     blank.exec(text);
@@ -176,10 +203,10 @@ function listAfter(text: string, from: number, command: string): Word[] {
       at = literal.next;
       continue;
     }
-    other.lastIndex = at;
-    if (!other.test(text)) break;
+    const end = expressionEnd(text, at);
+    if (end === at) break;
     words.push({ start: at, text: "" });
-    at = other.lastIndex;
+    at = end;
   }
   return words;
 }

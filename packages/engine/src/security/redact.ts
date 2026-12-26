@@ -31,8 +31,8 @@ const MAX_PASSES = 4;
 /** Cuántas veces se vuelve a empezar tras tapar las formas nuevas. */
 const MAX_ROUNDS = 3;
 /**
- * Por encima de este tamaño no se vuelve a empezar: releerlo todo, cuando ya está tapado, es lo que
- * más cuesta de un texto enorme.
+ * Por encima de este tamaño no se vuelve a empezar con todo: releerlo, cuando ya está tapado, es lo
+ * que más cuesta de un texto enorme. Se releen solo las líneas que han cambiado.
  */
 const MAX_REREAD = 100_000;
 
@@ -44,10 +44,60 @@ export interface SecretOptions {
   extended?: boolean;
 }
 
-/** Lo que cierra una etiqueta de un comentario XML no es parte de una clave. */
-function beforeClosingTag(text: string, finding: Finding): Finding {
-  const tag = text.slice(finding.start, finding.end).search(/<\/[A-Za-z]/);
-  return tag < 0 ? finding : { ...finding, end: finding.start + tag };
+/** Una etiqueta que cierra, entera. */
+const CLOSING_TAG = /<\/([A-Za-z][\w.-]{0,40})>/;
+const OPENING_TAG = /<([A-Za-z][\w.-]{0,40})/g;
+const DOC_LINE = /^[ \t]{0,200}\/\/\/.*/gm;
+/** Hasta dónde se busca la que la abre. */
+const TAG_BEHIND = 2_000;
+
+/** El último de `positions`, que van en orden, que queda antes de `at`; `-1` si ninguno. */
+function lastBefore(positions: readonly number[], at: number): number {
+  let low = 0;
+  let high = positions.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if ((positions[middle] as number) < at) low = middle + 1;
+    else high = middle;
+  }
+  return low - 1;
+}
+
+/** Dónde se abre cada etiqueta y qué líneas son de documentación, de una sola vuelta al texto. */
+function markupOf(text: string) {
+  const opened = new Map<string, number[]>();
+  for (const { 1: name = "", index } of text.matchAll(OPENING_TAG)) {
+    const positions = opened.get(name);
+    if (positions) positions.push(index);
+    else opened.set(name, [index]);
+  }
+  const starts: number[] = [];
+  const ends: number[] = [];
+  for (const { 0: line, index } of text.matchAll(DOC_LINE)) {
+    starts.push(index);
+    ends.push(index + line.length);
+  }
+  return { opened, starts, ends };
+}
+
+/**
+ * La etiqueta que cierra un comentario XML no es parte de una clave. Sin comentario ni la que la abre
+ * delante, `</` es de la clave (fallo 59 de la 3.9).
+ */
+function beforeClosingTags(text: string): (finding: Finding) => Finding {
+  let markup: ReturnType<typeof markupOf> | null = null;
+  return (finding) => {
+    const tag = CLOSING_TAG.exec(text.slice(finding.start, finding.end));
+    if (!tag) return finding;
+    markup ??= markupOf(text);
+    const { opened, starts, ends } = markup;
+    const positions = opened.get(tag[1] as string) ?? [];
+    const open = positions[lastBefore(positions, finding.start)] ?? -1;
+    const line = lastBefore(starts, finding.start + 1);
+    const isMarkup =
+      (open >= 0 && finding.start - open <= TAG_BEHIND) || finding.start <= (ends[line] ?? -1);
+    return isMarkup ? { ...finding, end: finding.start + tag.index } : finding;
+  };
 }
 
 /** Lo que va delante de la comilla de una `f"…"` y, en C#, de una `$"…"`. */
@@ -173,12 +223,9 @@ function findings(text: string, reading: Reading, withNew: boolean, depth = 0): 
   commandKeys(text, found, isCode);
   randomKeys(text, found, isCode);
 
+  const beforeTag = beforeClosingTags(text);
   const inTags = (all: Finding[]) =>
-    extended
-      ? all
-          .map((finding) => beforeClosingTag(text, finding))
-          .filter(({ start, end }) => end > start)
-      : all;
+    extended ? all.map(beforeTag).filter(({ start, end }) => end > start) : all;
   const settled = (all: Finding[]) =>
     merged(inTags(all)).flatMap((finding) => withoutInterpolations(text, finding, extended));
 
@@ -188,6 +235,45 @@ function findings(text: string, reading: Reading, withNew: boolean, depth = 0): 
   if (!withNew) return { basic, extra: [] };
   for (const finding of addedKeys(text, reading, depth)) found.push(finding);
   return { basic, extra: settled(found.filter(({ added }) => added)) };
+}
+
+/** Lo que encabeza un bloque de YAML, como `passwords:`. */
+const HEADER_LINE = /:[ \t]{0,200}(?:[|>][1-9+-]{0,2}[ \t]{0,200})?\r?$/;
+const indentOf = (line: string): number => line.length - line.trimStart().length;
+
+/**
+ * Lo que quedaba a la vista junto a lo tapado, en un texto demasiado grande para releerlo entero:
+ * las líneas cambiadas de `before` a `after`, cada una con la que la encabeza, se leen con `read`.
+ */
+function reread(before: string, after: string, read: (digest: string) => string): string {
+  const old = before.split("\n");
+  const lines = after.split("\n");
+  if (old.length !== lines.length) return after;
+  const taken: number[] = [];
+  const changed = new Set<number>();
+  let header = -1;
+  let size = 0;
+  const take = (at: number) => {
+    taken.push(at);
+    size += (lines[at] as string).length + 1;
+  };
+  for (const [at, line] of lines.entries()) {
+    if (line !== old[at]) {
+      const isUnder = header >= 0 && indentOf(lines[header] as string) <= indentOf(line);
+      if (isUnder && (taken.at(-1) ?? -1) < header) take(header);
+      take(at);
+      changed.add(at);
+      if (size > MAX_REREAD) return after;
+    }
+    if (HEADER_LINE.test(line)) header = at;
+  }
+  if (changed.size === 0) return after;
+  const found = read(taken.map((at) => lines[at]).join("\n")).split("\n");
+  if (found.length !== taken.length) return after;
+  for (const [index, at] of taken.entries()) {
+    if (changed.has(at)) lines[at] = found[index] as string;
+  }
+  return lines.join("\n");
 }
 
 interface Cut {
@@ -244,7 +330,7 @@ function moved(found: Finding[], cuts: Cut[]): Finding[] {
  * Primero, las pasadas de la 3.6, que leen el mismo texto que leían: nada que tapara puede volver a
  * verse. Al final se tapa lo nuevo, que se leyó del texto de partida.
  */
-function redact(text: string, reading: Reading): { text: string; count: number } {
+function redact(text: string, reading: Reading, isReread = false): { text: string; count: number } {
   let current = text;
   let count = 0;
   for (let round = 0; round < MAX_ROUNDS; round += 1) {
@@ -253,7 +339,7 @@ function redact(text: string, reading: Reading): { text: string; count: number }
     const counted = new Set<Group>();
     let { basic, extra } = first;
     for (let done = 0; done < MAX_PASSES; done += 1) {
-      const next = mask(current, basic, counted, round + done > 0);
+      const next = mask(current, basic, counted, isReread || round + done > 0);
       if (next.cuts.length === 0) break;
       // Dos hallazgos que tocan el mismo corte pueden quedar pisados.
       extra = merged(moved(extra, next.cuts));
@@ -261,11 +347,18 @@ function redact(text: string, reading: Reading): { text: string; count: number }
       count += next.count;
       basic = findings(current, reading, false).basic;
     }
-    const last = mask(current, extra, counted, count > 0);
+    const last = mask(current, extra, counted, isReread || count > 0);
     current = last.text;
     count += last.count;
     // Tapado algo, puede quedar a la vista lo que iba pegado: se empieza de nuevo.
     if (current === before || text.length > MAX_REREAD) break;
+  }
+  if (text.length > MAX_REREAD) {
+    current = reread(text, current, (digest) => {
+      const found = redact(digest, reading, true);
+      count += found.count;
+      return found.text;
+    });
   }
   return { text: current, count };
 }
@@ -279,7 +372,9 @@ export function redactSecrets(
 
 /**
  * Como `redactSecrets`, para un texto que se sabe que es código, como una firma o un valor por
- * defecto: en él, un valor sin comillas es un identificador o un tipo, nunca una clave.
+ * defecto: no se lee como configuración, así que `password: supersecret` no se tapa. Un valor sin
+ * comillas todavía puede taparse por las reglas de la 3.6, las opciones de una orden y los formatos
+ * conocidos.
  */
 export function redactCode(
   text: string,
@@ -299,8 +394,10 @@ const DEFAULT_RUNS = runsOf(DEFAULT_MARKS);
  * una clave partida, solo el primer trozo lleva la letra que se cuenta.
  */
 export function hideSecrets(source: string, { extended = true }: SecretOptions = {}): string {
-  const marks = marksFor(source);
-  const reading = { isCode: true, extended, isLoose: false };
+  return hideWith(source, { isCode: true, extended, isLoose: false }, marksFor(source));
+}
+
+function hideWith(source: string, reading: Reading, marks: string): string {
   let text = source;
   for (let round = 0; round < MAX_ROUNDS; round += 1) {
     const before = text;
@@ -316,7 +413,8 @@ export function hideSecrets(source: string, { extended = true }: SecretOptions =
     text = hide(text, first.extra, counted, marks);
     if (text === before || source.length > MAX_REREAD) break;
   }
-  return text;
+  if (source.length <= MAX_REREAD) return text;
+  return reread(source, text, (digest) => hideWith(digest, reading, marks));
 }
 
 /** Pone las marcas sobre lo hallado, que mide lo mismo: las posiciones no cambian. */

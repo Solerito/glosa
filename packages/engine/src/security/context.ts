@@ -10,6 +10,10 @@ const ABSOLUTE = /^(?:[a-z][a-z0-9+.-]{1,20}:)?\/\//i;
 const CLIENT =
   /(?<![\w$])(?:axios|requests|httpx|superagent|got|ky|\$http|(?:this\._?|self\._?)?[hH]ttp(?:Client|Service)?)\.(?:get|post|put|patch|delete|head|options)[ \t]{0,4}\([ \t\r\n]{0,40}(?:[rRbBuUfF@$]{1,4})?$/;
 const LOOK_BEHIND = 80;
+/** Una llamada a un método, como `x.get("…")`, y un decorador, como `@app.get("…")`. */
+const METHOD =
+  /\.(?:get|post|put|patch|delete|head|options|all|use|register)[ \t]{0,4}\([ \t\r\n]{0,40}(?:[rRbBuUfF@$]{1,4})?$/;
+const DECORATOR = /@[\w.]{1,60}[ \t]{0,4}\([ \t\r\n]{0,40}(?:[rRbBuUfF@$]{1,4})?$/;
 
 const behind = (text: string, open: number) => text.slice(Math.max(0, open - LOOK_BEHIND), open);
 
@@ -18,6 +22,15 @@ export const isRoute = (text: string, open: number): boolean => {
   const before = behind(text, open);
   if (!ROUTE.test(before) || CLIENT.test(before)) return false;
   return !ABSOLUTE.test(text.slice(open + 1, open + 24));
+};
+
+/**
+ * La cadena de `open` es el primer argumento de un método cualquiera, que lo mismo registra una ruta
+ * que lee de una caché (fallo 56 de la 3.9).
+ */
+export const isMethodArgument = (text: string, open: number): boolean => {
+  const before = behind(text, open);
+  return METHOD.test(before) && !DECORATOR.test(before);
 };
 
 /** La cadena de `open` a `close` es un nombre: de un módulo, una clave, un índice o un método. */
