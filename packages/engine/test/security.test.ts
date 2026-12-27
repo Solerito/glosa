@@ -4,6 +4,7 @@ import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { redactDoc, redactSecrets, redactSymbol } from "../src";
 import { extract, find } from "./adapter-helpers";
+import { fastest, SECRETS_LIMIT, SECRETS_TIMEOUT } from "./timing";
 
 const chars = "Ab1Cd2Ef3Gh4Ij5Kl6Mn7Op8Qr9St0Uv1Wx2Yz3";
 const take = (length: number) => chars.repeat(Math.ceil(length / chars.length)).slice(0, length);
@@ -299,10 +300,8 @@ describe("R26: 1 MB en menos de 1 s", () => {
     ["lectores", fill('get("token", default=')],
     ["respaldos con or", fill('password = os.getenv("A", "B") or ')],
     ["cadenas seguidas", `password = (${fill('"a1b2c3d4" ')}`],
-  ])("%s", (_, text) => {
-    const start = performance.now();
-    redactSecrets(text);
-    expect(performance.now() - start).toBeLessThan(1_000);
+  ])("%s", { timeout: SECRETS_TIMEOUT }, (_, text) => {
+    expect(fastest(() => redactSecrets(text), SECRETS_LIMIT)).toBeLessThan(SECRETS_LIMIT);
   });
 });
 

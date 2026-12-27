@@ -103,8 +103,10 @@ const FORMATS: readonly Format[] = [
   },
 ];
 
-/** `pwd=readPassword()` es una llamada, y `"password=\"" + x`, una comilla escapada. */
-const NOT_WRITTEN = /^(?:\\+|[A-Za-z_][\w.]{0,100}\(.{0,100}\))$/;
+/** En `"password=\"" + x` lo que hay es una comilla escapada. */
+const LONE_SLASHES = /^\\+$/;
+/** `pwd=readPassword()` es una llamada. */
+const NOT_WRITTEN = /^[A-Za-z_][\w.]{0,100}\(.{0,100}\)$/;
 
 export function knownFormats(text: string, found: Finding[], extended: boolean): void {
   for (const { pattern, accepts, connection, onlyExtended } of FORMATS) {
@@ -112,7 +114,10 @@ export function knownFormats(text: string, found: Finding[], extended: boolean):
     for (const match of text.matchAll(pattern)) {
       const [, kept = "", secret = ""] = match;
       if (accepts && !accepts(secret)) continue;
-      if (extended && connection && NOT_WRITTEN.test(secret)) continue;
+      // Una barra suelta es la de una comilla escapada, en cualquier lenguaje.
+      if (connection && (LONE_SLASHES.test(secret) || (extended && NOT_WRITTEN.test(secret)))) {
+        continue;
+      }
       const start = match.index + kept.length;
       found.push({ start, end: start + secret.length, group: null });
     }
