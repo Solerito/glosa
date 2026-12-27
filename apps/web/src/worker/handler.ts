@@ -59,6 +59,10 @@ const UNREADABLE = { size: 0, arrayBuffer: () => Promise.reject(new Error("unrea
  * WebKit compara la fecha del archivo al segundo, y la calcula restando dos relojes: si cae en un
  * segundo exacto, como al descomprimir un zip, cada lectura falla a suertes con `NotFoundError`. Se
  * vuelve a leer; `gaveUp` avisa de que ni así.
+ *
+ * En 20 000 lecturas de un archivo así con el WebKit de Playwright falló el 39 %, con rachas de 13
+ * como mucho, a un milisegundo por fallo. Las 40 dejan margen y, si el archivo ya no está, se
+ * rinden enseguida.
  */
 const READ_TRIES = 40;
 function retried(source: BinarySource, gaveUp?: () => void): BinarySource {
