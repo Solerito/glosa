@@ -254,10 +254,7 @@ function heldFunctions(
   });
 }
 
-export function extractFile(
-  input: ExtractInput,
-  rules: LanguageRules,
-): FileExtraction & LinkHints {
+export function extractFile(input: ExtractInput, rules: LanguageRules): FileExtraction & LinkHints {
   const { path, source, tree, signal } = input;
   const root = tree.rootNode;
   const context = new Context(source, collectComments(source, tree), rules);

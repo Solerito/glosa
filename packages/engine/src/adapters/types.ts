@@ -56,12 +56,6 @@ export interface PreparesSource {
   prepare?: (source: string) => string;
 }
 
-/** Un lenguaje con archivos de configuración que heredan de otros, que se llaman como sea. */
-export interface ExtendsConfigs {
-  /** Cómo se pueden llamar, sin carpeta, los archivos de los que hereda el de ruta `path`. */
-  extendedNames?: (path: FilePath, text: string) => string[];
-}
-
 /** Un lenguaje cuyos archivos se agrupan en proyectos que comparten lo que abren. */
 export interface HasUnits {
   unitOf?: (path: FilePath, index: ProjectIndex) => ProjectUnit;

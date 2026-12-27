@@ -1,21 +1,7 @@
 // Fallos del repaso (3.9) en el adaptador de TypeScript y JavaScript. El número es el de la fila.
 import { describe, expect, it } from "vitest";
 import { extract, find, names } from "./adapter-helpers";
-import { analyze } from "./analyze-helpers";
 import { relations } from "./linking-helpers";
-
-describe("fallo 10: `extends` de un JSON con otro nombre", () => {
-  it.each(["base.json", "config/shared.json"])("%s", async (base) => {
-    const project = await analyze({
-      "tsconfig.json": `{ "extends": "./${base}" }`,
-      [base]: `{ "compilerOptions": { "baseUrl": "${base.includes("/") ? ".." : "."}", "paths": { "~/*": ["./src/*"] } } }`,
-      "src/a.ts": "export function a() {}",
-      "src/b.ts": 'import { a } from "~/a";\na();',
-    });
-    const imports = project.model.relations.filter(({ kind }) => kind === "imports");
-    expect(imports.map(({ targets }) => targets)).toEqual([[{ kind: "module", id: "m:src/a.ts" }]]);
-  });
-});
 
 describe("fallo 11: marcas de conflicto sin `export`", () => {
   const marks =

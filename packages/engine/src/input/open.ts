@@ -45,16 +45,11 @@ export interface OpenedInput {
   select(
     overrides: { path: FilePath; include: boolean }[],
   ): { ok: true; inventory: Inventory } | InputFailure;
-  /**
-   * Solo lo incluido en la última selección, y los `.json` que se quedan fuera solo por no ser de
-   * ningún lenguaje: un `tsconfig` puede heredar de ellos.
-   */
+  /** Solo lo incluido en la última selección. */
   read(path: FilePath): Promise<ReadResult>;
 }
 
 type OpenResult = { ok: true; project: OpenedInput } | InputFailure;
-
-const isJson = (path: FilePath) => path.toLowerCase().endsWith(".json");
 
 const failure = (code: InputErrorCode, params: InputFailure["params"] = {}): InputFailure => ({
   ok: false,
@@ -166,11 +161,7 @@ function openedInput(
         return failure("too-many-files", { limit: MAX_INCLUDED_FILES, count: chosen.length });
       }
       if (!chosen.some((file) => file.role === "source")) return failure("no-supported-files");
-      const readable = files.filter(
-        ({ path, decision }) =>
-          decision.kind === "include" || (decision.reason === "unsupported" && isJson(path)),
-      );
-      selection = new Set(readable.map((file) => file.path));
+      selection = new Set(chosen.map((file) => file.path));
       return { ok: true, inventory: snapshot(base, files) };
     },
 

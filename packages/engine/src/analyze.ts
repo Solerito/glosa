@@ -33,8 +33,6 @@ import { hideSecrets, maskHidden, redactSecrets } from "./security/redact";
 import { redactDoc, redactSymbol } from "./security/symbols";
 
 /** Los de `PLAN.md` 4.5. */
-/** Los `.json` de más que se leen porque un `extends` los nombra. */
-const MAX_EXTENDED = 200;
 const FILE_TIME_MS = 2_000;
 const TOTAL_TIME_MS = 120_000;
 const LOAD_TIME_MS = 60_000;
@@ -374,8 +372,6 @@ class Analysis {
       if (stop) return stop;
     }
     if (signal.aborted) return CANCELLED;
-    await this.readExtended(inventory.files);
-    if (signal.aborted) return CANCELLED;
 
     this.progress("link", 0, 1);
     const linked = redactLinked(
@@ -393,48 +389,6 @@ class Analysis {
     const project = this.assemble(inventory.name, inventory.origin, records, linked);
     if (signal.aborted) return CANCELLED;
     return { status: "done", project };
-  }
-
-  /**
-   * Los `.json` de los que hereda una configuración y que no son de ningún lenguaje: se leen solo
-   * para resolver imports, y en el inventario siguen fuera (R13 de la 1.4).
-   */
-  private async readExtended(files: readonly InventoryFile[]): Promise<void> {
-    const others = new Map<string, FilePath[]>();
-    for (const { path, decision } of files) {
-      if (decision.kind !== "skip" || decision.reason !== "unsupported") continue;
-      if (!path.toLowerCase().endsWith(".json")) continue;
-      const name = path.slice(path.lastIndexOf("/") + 1);
-      const same = others.get(name);
-      if (same) same.push(path);
-      else others.set(name, [path]);
-    }
-    if (others.size === 0) return;
-    const pending = [...this.configs];
-    let left = MAX_EXTENDED;
-    for (let next = pending.pop(); next; next = pending.pop()) {
-      const names = languageAdapters.flatMap((adapter) => adapter.extendedNames?.(...next) ?? []);
-      for (const name of names) {
-        for (const path of others.get(name) ?? []) {
-          if (left === 0 || this.request.signal.aborted) return;
-          left -= 1;
-          const text = await this.textOf(path);
-          if (text === null) continue;
-          this.configs.set(path, text);
-          pending.push([path, text]);
-        }
-        others.delete(name);
-      }
-    }
-  }
-
-  private async textOf(path: FilePath): Promise<string | null> {
-    try {
-      const result = await this.request.input.read(path);
-      return result.kind === "text" ? result.text : null;
-    } catch {
-      return null;
-    }
   }
 
   private progress(
