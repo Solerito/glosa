@@ -15,7 +15,7 @@ import {
   skipBlank,
   type Walk,
 } from "./literals";
-import { ENDS_AS_KEY, isLookupName } from "./names";
+import { ENDS_AS_KEY, ENV_READER, isLookupName } from "./names";
 
 /** Un texto fijo del valor. */
 export interface Piece {
@@ -648,7 +648,7 @@ export class ValueReader {
     }
     const arguments_: Key[] = [];
     if (/(?:^|\.)env\.str$/.test(name)) {
-      append(arguments_, this.fallbacks(last, items, defaults));
+      append(arguments_, this.fallbacks(name, items, defaults));
     } else if (
       WRAPPERS.test(last) ||
       FIELDS.test(last) ||
@@ -658,7 +658,7 @@ export class ValueReader {
       append(arguments_, positional[0]?.keys ?? []);
       append(arguments_, defaults);
     } else if (CONTAINERS.test(last)) append(arguments_, inMode(keysOf(items), "item", "direct"));
-    else if (READERS.test(last)) append(arguments_, this.fallbacks(last, items, defaults));
+    else if (READERS.test(last)) append(arguments_, this.fallbacks(name, items, defaults));
     else if (last === "default") append(arguments_, keysOf(items));
     else {
       for (const item of items) {
@@ -672,7 +672,10 @@ export class ValueReader {
   }
 
   /** De una lectura por nombre, todo menos el nombre. */
-  private fallbacks(reader: string, items: readonly Item[], defaults: readonly Key[]): Key[] {
+  private fallbacks(called: string, items: readonly Item[], defaults: readonly Key[]): Key[] {
+    const reader = called.slice(called.lastIndexOf(".") + 1);
+    // Tras el nombre, una variable de entorno solo tiene su valor.
+    const isOption = reader !== "getattr" && !ENV_READER.test(called);
     const keys: Key[] = [];
     let names = reader === "getattr" ? 2 : NAMED_FIRST.test(reader) ? 1 : 0;
     let named = names > 0;
@@ -684,7 +687,7 @@ export class ValueReader {
       isWritten ||= item.keys.length > 0;
       if (names > 0) names -= 1;
       else if (!named && item.keys.length > 0) named = true;
-      else if (!(isFirst && reader !== "getattr" && isLookup(item.keys))) append(keys, item.keys);
+      else if (!(isFirst && isOption && isLookup(item.keys))) append(keys, item.keys);
     }
     return append(keys, defaults);
   }

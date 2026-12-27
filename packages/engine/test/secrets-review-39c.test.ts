@@ -53,6 +53,9 @@ describe("Fallos 48 y 171: un nombre de opción o un selector no es un respaldo"
     'const p = env.DB_PASSWORD || "«dev_secret»";',
     'const p = env.DB_PASSWORD ?? "«superSecret»";',
     'p = os.environ.DB_PASSWORD or "«smtp_pass»"',
+    // Lo que sigue al nombre en una variable de entorno es su valor, no una opción.
+    'password = os.environ.get(ENV_VAR, "«dev_secret»")',
+    'p = os.getenv(Keys.DbPassword, "«dev_secret»")',
     'const p = env.DB_PASSWORD || "«#Passw0rd»";',
     // No se distingue de una clave débil, así que se tapa.
     'db.get(PASSWORD, "«users»")',

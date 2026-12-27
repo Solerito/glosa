@@ -32,6 +32,10 @@ const NAME_PART = /^[A-Za-z]+\d{0,2}$/;
 const LOWER_CAMEL = /^[a-z]+(?:[A-Z][a-z]*)+\d{0,2}$/;
 const HOLDS_KEY = /pass|pwd|secret|token/i;
 
+/** El nombre de lo que lee una variable de entorno, como `os.getenv` o `os.environ.get`. */
+export const ENV_READER =
+  /(?:getenv|GetEnvironmentVariable|(?<![\w$])env(?:iron)?(?:\.(?:str|get|pop|setdefault))?)$/;
+
 /**
  * El nombre de una opción, de una columna o de un campo, como `smtp_pass`, `Database:Password` o
  * `dbPassword`, o un selector, como `#password`. Solo lo miran las formas de la 3.9 que leen un
@@ -44,6 +48,10 @@ export function isLookupName(value: string): boolean {
   const parts = value.split(/[_:.]/);
   return parts.every(isPart) && (parts.length > 1 || LOWER_CAMEL.test(value));
 }
+
+/** Un selector, como `#password` o `.password-input`. */
+export const isSelectorName = (value: string): boolean =>
+  /^[#.]/.test(value) && isLookupName(value);
 
 /**
  * Las palabras de las que están hechos los nombres de campo (R2 de la 3.8). Lista cerrada: un texto

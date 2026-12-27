@@ -4,7 +4,7 @@
 import type { Finding } from "./finding";
 import { isDisplayed, isNamedKey } from "./judge";
 import { closingOf, nearest, skipBlank } from "./literals";
-import { isLookupName, KEY_NAME, namesPassword } from "./names";
+import { ENV_READER, isLookupName, isSelectorName, KEY_NAME, namesPassword } from "./names";
 import { findKeys, type Key, type Source, sourceOf, ValueReader } from "./values";
 import { zonesOf } from "./zones";
 
@@ -96,10 +96,13 @@ export function fallbackKeys(text: string, found: Finding[], extended: boolean):
     const [name] = match;
     const end = match.index + name.length;
     if (GOES_ON.test(text.slice(end, end + 2))) continue;
-    const keys =
-      afterRead(source, zone, match.index, end, extended) ??
-      afterConstant(source, match.index, end, extended);
-    if (keys) take(found, name, keys);
+    // Tras `||` o `??`, un identificador es el valor de lo leído: solo un selector no lo es.
+    const read = afterRead(source, zone, match.index, end, extended);
+    if (read) take(found, name, read, isSelectorName);
+    else {
+      const constant = afterConstant(source, match.index, end, extended);
+      if (constant) take(found, name, constant.keys, constant.isEnv ? () => false : isLookupName);
+    }
   }
 }
 
@@ -141,22 +144,29 @@ function afterRead(
   return new ValueReader(source, start, enclosing).rest();
 }
 
-/** El segundo argumento de `get(Keys.DbPassword, …)`; `null` si no es esa forma. */
-function afterConstant(
-  source: Source,
-  index: number,
-  end: number,
-  extended: boolean,
-): Key[] | null {
+/**
+ * El segundo argumento de `get(Keys.DbPassword, …)`, y si lo leído es una variable de entorno;
+ * `null` si no es esa forma.
+ */
+function afterConstant(source: Source, index: number, end: number, extended: boolean) {
   SECOND.lastIndex = end;
   if (!SECOND.test(source.text)) return null;
   const read = READ_CONSTANT.exec(behindOf(source.text, index, end));
   if (!read || (!extended && CSHARP_READ.test(read[0]))) return null;
-  return new ValueReader(source, SECOND.lastIndex, null).argument();
+  const behind = behindOf(source.text, index, end);
+  const reader = behind.slice(0, Math.max(0, behind.lastIndexOf("("))).replace(/<[^<>]*>$/, "");
+  const keys = new ValueReader(source, SECOND.lastIndex, null).argument();
+  return { keys, isEnv: ENV_READER.test(reader) };
 }
 
-function take(found: Finding[], name: string, keys: Key[]): void {
+/** `isLookup` dice qué textos nombran lo que se pide y no son su respaldo. */
+function take(
+  found: Finding[],
+  name: string,
+  keys: Key[],
+  isLookup: (value: string) => boolean,
+): void {
   const isExcluded = (value: string) =>
-    isDisplayed(value) || isLookupName(value) || !isNamedKey(name, value);
+    isDisplayed(value) || isLookup(value) || !isNamedKey(name, value);
   findKeys(keys, found, undefined, isExcluded, namesPassword(name));
 }

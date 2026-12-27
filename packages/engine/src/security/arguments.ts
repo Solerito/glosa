@@ -167,7 +167,7 @@ function written(key: Key): Key {
   return fixed.length > 1 ? fixed.filter(({ text }) => !PREFIXING.test(text)) : fixed;
 }
 
-const valueOf = (pieces: Key): string => pieces.map(({ text }) => text).join("");
+const joined = (pieces: Key): string => pieces.map(({ text }) => text).join("");
 
 function push(found: Finding[], key: Key): void {
   const group = key.length > 1 ? newGroup() : null;
@@ -214,7 +214,7 @@ function argumentOf(
   const { keys, after } = argumentAt(source, start);
   for (const key of keys) {
     const pieces = written(key);
-    const value = valueOf(pieces);
+    const value = joined(pieces);
     if (pieces.length === 0 || !isValue(name, value)) continue;
     if (isPassed(text, name, value, from, after)) push(found, pieces);
   }
@@ -320,7 +320,7 @@ function namedFunctions(source: Source, found: Finding[]): void {
     }
     for (const key of readArguments(source, from)) {
       const pieces = written(key);
-      if (pieces.length > 0 && isShapedKey(name, valueOf(pieces), isReader)) push(found, pieces);
+      if (pieces.length > 0 && isShapedKey(name, joined(pieces), isReader)) push(found, pieces);
     }
   }
 }

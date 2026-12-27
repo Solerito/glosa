@@ -191,6 +191,10 @@ const HOSTILE_39: [string, string][] = [
   ["comentarios de bloque en una declaración", fill("option( /* password default")],
   // Cada comilla de un bloque de comentarios lo volvía a recorrer entero (3,5 s antes del repaso).
   ["comentarios seguidos con comillas", fill("# 'a' +\n")],
+  // Fallo 176: tras cada valor se recorría entero el bloque de comentarios y se volvía atrás.
+  ["comentarios de línea con un valor", fill('/// <a> password="abcd1"\n')],
+  ["comentarios con un valor antiguo", fill('# old password: "abcd1x"\n')],
+  ["comentarios con una lectura", fill('// <a> env("password") or "abcd1"\n')],
 ];
 
 describe("3.9: 1 MB de las formas del repaso en menos de 1 s", () => {
@@ -210,6 +214,8 @@ const WORST_PAIRS: [string, string][] = [
   ],
   ["corchetes y comparaciones comentadas", half('password=["a1b2",') + half('// pwd=="a1b2"\n')],
   ["llamadas y genéricos sin cerrar", half('password=a("x",') + half('>("pwd","a1b2") ')],
+  // La de arriba pasaba también antes del repaso; esta tardaba entonces 1,9 s.
+  ["llamadas sin cerrar y comentarios", half('password=a("x",') + half("# 'a' +\n")],
   ["comparaciones comentadas y sumas", half('// pwd=="a1b2"\n') + half('pwd="a1b2"+')],
 ];
 
