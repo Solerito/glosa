@@ -11,6 +11,8 @@ interface Format {
   connection?: boolean;
   /** Aprendido con C#: solo con `extended`. */
   onlyExtended?: boolean;
+  /** De la 3.8. */
+  added?: boolean;
 }
 
 /** Donde no sigue una palabra ya empezada. Un salto o un tabulador escritos, `\n`, no lo son. */
@@ -36,6 +38,17 @@ const FORMATS: readonly Format[] = [
   {
     pattern:
       /(hooks\.slack\.com\/services\/)(T[A-Za-z0-9_]{5,20}\/B[A-Za-z0-9_]{5,20}\/[A-Za-z0-9]{16,})/g,
+  },
+  // Los de los flujos de Slack y los de Discord, con su identificador (R9 de la 3.8).
+  {
+    pattern:
+      /(hooks\.slack\.com\/(?:triggers|workflows)\/)(T[A-Za-z0-9_]{5,20}\/[A-Za-z0-9_]{5,30}\/[A-Za-z0-9_]{16,80}(?:\/[A-Za-z0-9_]{16,80})?)/g,
+    added: true,
+  },
+  {
+    pattern:
+      /(discord(?:app)?\.com\/api\/(?:v\d{1,2}\/)?webhooks\/)(\d{16,22}\/[A-Za-z0-9_-]{40,200})/g,
+    added: true,
   },
   // Stripe
   key("(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,}"),
@@ -109,7 +122,7 @@ const LONE_SLASHES = /^\\+$/;
 const NOT_WRITTEN = /^[A-Za-z_][\w.]{0,100}\(.{0,100}\)$/;
 
 export function knownFormats(text: string, found: Finding[], extended: boolean): void {
-  for (const { pattern, accepts, connection, onlyExtended } of FORMATS) {
+  for (const { pattern, accepts, connection, onlyExtended, added } of FORMATS) {
     if (onlyExtended && !extended) continue;
     for (const match of text.matchAll(pattern)) {
       const [, kept = "", secret = ""] = match;
@@ -119,7 +132,7 @@ export function knownFormats(text: string, found: Finding[], extended: boolean):
         continue;
       }
       const start = match.index + kept.length;
-      found.push({ start, end: start + secret.length, group: null });
+      found.push({ start, end: start + secret.length, group: null, ...(added && { added }) });
     }
   }
 }

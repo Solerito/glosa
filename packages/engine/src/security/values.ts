@@ -864,6 +864,41 @@ function runsOf(key: Key): Key[] {
   return runs;
 }
 
+/** Los trozos de una clave que hay que tapar; con `isPassword`, los de tras una contraseña. */
+function takenOf(
+  key: Key,
+  override: Mode | undefined,
+  isExcluded: (value: string) => boolean,
+  isPassword: boolean,
+): Piece[] {
+  const taken: Piece[] = [];
+  for (const run of runsOf(key)) {
+    const pieces = run.filter((piece) => !isDone(piece.text));
+    const whole = pieces.map((piece) => piece.text).join("");
+    const mode = strictest(pieces, override);
+    if (pieces.length > 1 && !isExcluded(whole) && accepts(whole, mode, isPassword)) {
+      append(taken, pieces);
+      continue;
+    }
+    for (const piece of pieces) {
+      const { text, mixed } = piece;
+      if (mixed && isFragment(text)) continue;
+      const own = strictest([piece], override);
+      if (!isExcluded(text) && accepts(text, own, isPassword)) taken.push(piece);
+    }
+  }
+  return taken;
+}
+
+const mayBeRelaxed = (key: Key): boolean =>
+  /pass|secret|token/.test(
+    key
+      .map((piece) => piece.text)
+      .join("")
+      .toLowerCase()
+      .replace(/[_-]/g, ""),
+  );
+
 /**
  * De cada clave, los trozos que hay que tapar. Los seguidos se juzgan juntos, que es como se leen
  * al ejecutar, y todos los de una clave cuentan como una.
@@ -873,23 +908,19 @@ export function findKeys(
   found: Finding[],
   override?: Mode,
   isExcluded: (value: string) => boolean = () => false,
+  isPassword = false,
 ): void {
   for (const key of keys) {
-    const taken: Piece[] = [];
-    for (const run of runsOf(key)) {
-      const pieces = run.filter((piece) => !isDone(piece.text));
-      const whole = pieces.map((piece) => piece.text).join("");
-      if (pieces.length > 1 && !isExcluded(whole) && accepts(whole, strictest(pieces, override))) {
-        append(taken, pieces);
-        continue;
-      }
-      for (const piece of pieces) {
-        const { text, mixed } = piece;
-        if (mixed && isFragment(text)) continue;
-        if (!isExcluded(text) && accepts(text, strictest([piece], override))) taken.push(piece);
-      }
+    const taken = takenOf(key, override, isExcluded, false);
+    let added: Piece[] = [];
+    // Juzgar otra vez se nota en un texto enorme: solo cambia algo si queda algo por tapar y hay
+    // una de las palabras con las que un texto de solo letras es una clave.
+    if (isPassword && taken.length < key.length && mayBeRelaxed(key)) {
+      const already = new Set(taken);
+      added = takenOf(key, override, isExcluded, true).filter((piece) => !already.has(piece));
     }
-    const group = taken.length > 1 ? newGroup() : null;
+    const group = taken.length + added.length > 1 ? newGroup() : null;
     for (const { start, end } of taken) found.push({ start, end, group });
+    for (const { start, end } of added) found.push({ start, end, group, added: true });
   }
 }

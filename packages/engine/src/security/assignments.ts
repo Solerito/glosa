@@ -14,7 +14,8 @@ import {
   skipBlank,
   tripleContent,
 } from "./literals";
-import { KEY_NAME } from "./names";
+import { endsAsKey, KEY_NAME, namesPassword, numberedNames } from "./names";
+import { settingLines } from "./settings";
 import { findKeys, type Source, ValueReader } from "./values";
 import { zonesOf } from "./zones";
 
@@ -176,7 +177,12 @@ const isReference = (value: string) =>
   (HOLDER.test(value) || SECRET_WORD.test(value.toLowerCase().replace(/_/g, "")));
 
 /** El valor sin comillas del resto de una línea de `.env` o YAML. */
-function plainValue(line: string, operator: string, envLine: boolean): string | null {
+function plainValue(
+  line: string,
+  operator: string,
+  envLine: boolean,
+  isSetting = false,
+): string | null {
   const comment = line.search(/[ \t]#/);
   const value = (comment < 0 ? line : line.slice(0, comment)).trimEnd();
   const signs = envLine ? /[\s"'`]/ : /[\s(){}[\]<>,;"'`|]/;
@@ -187,8 +193,10 @@ function plainValue(line: string, operator: string, envLine: boolean): string | 
   // En `token: accessToken` es una variable; en `TOKEN=abc`, el valor.
   const isName = /^[\w$]+(?:\.[\w$]+)*$/.test(value);
   if (operator === "=" || /\d/.test(value) || !isName) return value;
-  const looksDeclared =
-    value.includes(".") || /[a-z][A-Z]/.test(value) || SECRET_WORD.test(value.toLowerCase());
+  if (value.includes(".")) return null;
+  // En una línea de configuración, `SuperSecret` bajo una contraseña es la clave (R1 de la 3.8).
+  if (isSetting && /^[A-Za-z_]+$/.test(value)) return value;
+  const looksDeclared = /[a-z][A-Z]/.test(value) || SECRET_WORD.test(value.toLowerCase());
   return looksDeclared ? null : value;
 }
 
@@ -234,20 +242,35 @@ function attributeKeys(text: string, found: Finding[]): void {
   }
 }
 
-export function assignments(source: Source, found: Finding[]): void {
+interface Options {
+  /** Solo los nombres acabados en número, como `password2` (R4 de la 3.8). */
+  numbered?: boolean;
+  /** El texto es suelto: una línea suya puede ser de configuración, y no solo de código. */
+  isLoose?: boolean;
+}
+
+export function assignments(
+  source: Source,
+  found: Finding[],
+  { numbered = false, isLoose = false }: Options = {},
+): void {
   const { text, extended } = source;
   const forms = extended ? EXTENDED : COMMON;
-  if (extended) attributeKeys(text, found);
+  if (extended && !numbered) attributeKeys(text, found);
   const zone = zonesOf(text);
+  const isSettingLine = settingLines(text);
   const newline = forward(text, "\n");
-  const names = new RegExp(KEY_NAME, "gi");
+  const names = numbered ? numberedNames() : new RegExp(KEY_NAME, "gi");
   for (let match = names.exec(text); match; match = names.exec(text)) {
-    const [name] = match;
+    const name = match[1] ?? match[0];
     const { index } = match;
     let end = names.lastIndex;
-    const isPlural = /^s/i.test(text.charAt(end)) && !GOES_ON.test(text.slice(end + 1, end + 3));
-    if (isPlural) end += 1;
+    const isPlural = numbered
+      ? /^s/i.test(match[0].slice(name.length))
+      : /^s/i.test(text.charAt(end)) && !GOES_ON.test(text.slice(end + 1, end + 3));
+    if (isPlural && !numbered) end += 1;
     else if (GOES_ON.test(text.slice(end, end + 2))) continue;
+    const isPassword = namesPassword(name);
 
     const isToken = name.toLowerCase() === "token";
     const isCount = (value: string) =>
@@ -255,8 +278,9 @@ export function assignments(source: Source, found: Finding[]): void {
       /^\d{1,7}$/.test(value) &&
       COUNTED.test(text.slice(Math.max(0, index - 30), index));
     /** Tapa de `from` a `to` si es un secreto. */
-    const redact = (from: number, to: number, value = text.slice(from, to)) => {
-      if (!isCount(value) && isSecret(value)) found.push({ start: from, end: to, group: null });
+    const redact = (from: number, to: number, value = text.slice(from, to), relaxed = true) => {
+      if (isCount(value) || !isSecret(value, relaxed && isPassword)) return;
+      found.push({ start: from, end: to, group: null, added: !isSecret(value) });
     };
 
     forms.readAfter.lastIndex = end;
@@ -265,7 +289,7 @@ export function assignments(source: Source, found: Finding[]): void {
       forms.readBefore.test(text.slice(Math.max(0, index - 160), end))
     ) {
       const reader = new ValueReader(source, forms.readAfter.lastIndex, null);
-      findKeys(reader.value(), found, undefined, isCount);
+      findKeys(reader.value(), found, undefined, isCount, isPassword);
       continue;
     }
     if (extended) {
@@ -349,7 +373,7 @@ export function assignments(source: Source, found: Finding[]): void {
         // De `tokens`, o de un tema con `token: { … }`, una palabra no es una clave.
         const isWordy = isToken && (isPlural || text.charAt(start) === "{");
         const mode: Mode | undefined = isWordy ? "token" : undefined;
-        findKeys(keys, found, mode, isCount);
+        findKeys(keys, found, mode, isCount, isPassword);
         continue;
       }
       if (quote || keys.length > 0) continue;
@@ -362,8 +386,24 @@ export function assignments(source: Source, found: Finding[]): void {
     const envLine = operator === "=" && ENV_PREFIX.test(prefix) && ENV_NAME.test(word);
     // En YAML, `secrets: inherit` no es una clave.
     if (isPlural && !envLine) continue;
-    const value = plainValue(text.slice(at, lineEnd), operator, envLine);
-    if (value !== null) redact(at, at + value.length);
+    // Sin comillas, `supersecret` es una clave en un texto suelto salvo que parezca código:
+    // `NOMBRE=valor` sin sangría, o un `nombre: valor` sin señales de serlo (R1 de la 3.8).
+    const line = text.slice(at, lineEnd);
+    const isSetting =
+      isLoose &&
+      isPassword &&
+      (operator === "="
+        ? ENV_PREFIX.test(prefix)
+        : !operator.includes("=") && isSettingLine(index, line.trim()));
+    const before36 = plainValue(line, operator, envLine);
+    const value = before36 ?? (isSetting ? plainValue(line, operator, envLine, true) : null);
+    // `password2 = password1`: otra variable de la misma familia.
+    if (numbered && value !== null && /^[A-Za-z_]+\d{1,4}$/.test(value) && endsAsKey(value)) {
+      continue;
+    }
+    if (value === null || isCount(value) || !isSecret(value, isSetting)) continue;
+    const added = before36 === null || !isSecret(value);
+    found.push({ start: at, end: at + value.length, group: null, added });
   }
 }
 

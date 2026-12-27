@@ -24,6 +24,8 @@ export interface Finding {
   end: number;
   /** Los de un mismo secreto partido en varios trozos se cuentan una vez. `null`: es él solo. */
   group: Group | null;
+  /** Lo que solo tapa una regla de la 3.8: se une al final, sin tocar lo que ya se tapaba. */
+  added?: boolean;
 }
 
 /** Lo que se escribe en su lugar. Sin palabras: el motor no lleva textos en español. */

@@ -1,0 +1,65 @@
+/** Los trozos de una misma clave partida. Dos grupos que resultan ser la misma clave se unen. */
+export interface Group {
+  into: Group | null;
+}
+
+export const newGroup = (): Group => ({ into: null });
+
+/** El grupo en el que ha acabado, acortando el camino para la próxima vez. */
+export function rootOf(group: Group): Group {
+  let root = group;
+  while (root.into) root = root.into;
+  let at = group;
+  while (at.into && at.into !== root) {
+    const next = at.into;
+    at.into = root;
+    at = next;
+  }
+  return root;
+}
+
+/** Un trozo del texto que hay que tapar. */
+export interface Finding {
+  start: number;
+  end: number;
+  /** Los de un mismo secreto partido en varios trozos se cuentan una vez. `null`: es él solo. */
+  group: Group | null;
+}
+
+/** Lo que se escribe en su lugar. Sin palabras: el motor no lleva textos en español. */
+export const MASK = "***";
+
+/**
+ * Las letras que ocupan el sitio de una clave en el código que se va a analizar. Son letras para que
+ * lo que era un identificador lo siga siendo, y de las que casi nadie escribe. De cada pareja, la
+ * primera marca una clave y la segunda, los demás trozos de una clave partida, que no se cuentan
+ * otra vez.
+ */
+const MARKS = ["\ua66e\ua66d", "\ua66b\ua669", "\ua66a\ua668"] as const;
+export const DEFAULT_MARKS: string = MARKS[0];
+
+/** La pareja que no está en el código, para no confundir lo que ya se escribió con una clave. */
+export const marksFor = (source: string): string =>
+  MARKS.find(([mark = "", part = ""]) => !source.includes(mark) && !source.includes(part)) ??
+  DEFAULT_MARKS;
+
+/** Lo ya tapado, que las formas que admiten cualquier signo volverían a encontrar. */
+export const isDone = (value: string): boolean =>
+  value === MASK || /^[\ua668-\ua66b\ua66d\ua66e\\\r\n]*$/.test(value);
+
+/** Lo que se pone donde iría la clave, en un ejemplo o en una plantilla. */
+const PLACEHOLDER = [
+  /^[*•xX._?-]+$/,
+  // Lo que se rellena luego: `%s`, `%(clave)s` y `:clave`.
+  /^%[a-z]$|^%\(\w+\)[a-z]$|^:\w+$/,
+  /^<.*>$|^\[.*\]$|^\{.*\}$|^%.*%$|\$\{|\{\{/,
+  // Lo mismo dentro de una dirección web: `%5BREDACTED%5D` es `[REDACTED]`.
+  /^%5B.{0,200}%5D$|^%3C.{0,200}%3E$|^%7B.{0,200}%7D$/i,
+  /^\$(?:[{(]|[A-Za-z_]\w*$|\d+$)/,
+  /^(?:change[-_]?me|dummy|example|placeholder|redacted|todo|none|null|undefined|true|false)$/i,
+  /^(?:your[-_]|my[-_]?(?:password|secret|token|key))/i,
+  /[-_]here$/i,
+];
+
+export const isPlaceholder = (value: string): boolean =>
+  PLACEHOLDER.some((pattern) => pattern.test(value));

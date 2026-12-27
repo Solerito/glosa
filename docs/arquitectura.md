@@ -1,6 +1,6 @@
 # Arquitectura
 
-Describe lo que hay hoy (hasta la tarea 3.7). Lo planeado está en `PLAN.md`. Desplegado en <https://glosa-liard.vercel.app>; ver `docs/despliegue.md`.
+Describe lo que hay hoy (hasta la tarea 3.8). Lo planeado está en `PLAN.md`. Desplegado en <https://glosa-liard.vercel.app>; ver `docs/despliegue.md`.
 
 ## Monorepo
 - Gestor: pnpm 12.30.1. `pnpm-workspace.yaml` declara `packages/*` y `apps/*`; hoy existen `packages/engine` y `apps/web`.
@@ -843,12 +843,12 @@ Topes principales: 1.000 endpoints y 1.000 montajes por archivo, 50.000 combinac
 - `missing` va de más a menos importancia, con sus motivos. `byModule` cuenta por módulo.
 
 ## Secretos
-`src/security` cambia claves por `***` y conserva el resto. Lo aplica `analyzeProject` (ver «Claves»). Los requisitos están en `docs/specs/fase-1/1.5-endpoints-cobertura-y-secretos.md` y `docs/specs/fase-3/3.6-tapado-de-claves.md`.
+`src/security` cambia claves por `***` y conserva el resto. Lo aplica `analyzeProject` (ver «Claves»). Los requisitos están en `docs/specs/fase-1/1.5-endpoints-cobertura-y-secretos.md`, `docs/specs/fase-3/3.6-tapado-de-claves.md` y `docs/specs/fase-3/3.8-claves-que-siguen-a-la-vista.md`.
 
 | Archivo | Qué hace |
 |---|---|
-| `redact.ts` | `redactSecrets(text)`: devuelve `text` y `count`. Junta lo hallado y repite, como mucho 4 pasadas. `hideSecrets` y `maskHidden`, para el código que se analiza. |
-| `formats.ts` | Claves reconocibles por su forma, y contraseñas en URL y cadenas de conexión. |
+| `redact.ts` | `redactSecrets(text)`: devuelve `text` y `count`. Junta lo hallado y lleva el orden de las pasadas (ver «Orden»). `redactCode`, para lo que se sabe que es código. `hideSecrets` y `maskHidden`, para el código que se analiza. |
+| `formats.ts` | Claves reconocibles por su forma, y contraseñas en URL y cadenas de conexión. Entre ellas, las direcciones de webhook de Slack y de Discord. |
 | `split.ts` | Claves de formato conocido partidas en trozos sumados o pegados, se llamen como se llamen. |
 | `pem.ts` | Claves privadas PEM. En un archivo entero, una sin cerrar se tapa hasta la primera línea que no lo parece. |
 | `assignments.ts` | Busca los nombres de clave y los valores sin comillas. Lo demás que vale un nombre lo lee `values.ts`. |
@@ -857,13 +857,18 @@ Topes principales: 1.000 endpoints y 1.000 montajes por archivo, 50.000 combinac
 | `zones.ts` | Si un punto está dentro de una cadena o de un comentario. |
 | `context.ts` | Si una cadena es la ruta de un endpoint o un nombre (de módulo, índice, método…). |
 | `judge.ts` | Qué es una clave y qué no. |
-| `names.ts` | Cómo se llama una clave. |
-| `positional.ts` | Contraseñas sin nombre en una lista cerrada de sitios: `auth=(…)`, `HTTPBasicAuth`, `NetworkCredential` y `auth: […]`. |
+| `names.ts` | Cómo se llama una clave, con o sin número al final, y la lista cerrada de palabras de campo. |
+| `positional.ts` | Contraseñas sin nombre en una lista cerrada de sitios: `auth=(…)`, `HTTPBasicAuth`, `HTTPDigestAuth`, `NetworkCredential` (también `NetworkCredential c = new(…)`) y `auth: […]`. |
+| `comparisons.ts` | Lo que se compara con un nombre de clave. |
+| `arguments.ts` | La clave como argumento de una llamada. |
+| `options.ts` | La clave como opción de una orden. |
+| `config.ts` | YAML en varias líneas, XML, cadenas de conexión separadas por espacios y líneas `ENV`, `ARG` y `export`. |
+| `settings.ts` | Si una línea `nombre: valor` de un texto suelto es de configuración. |
 | `random.ts` | Textos de 32 caracteres o más con pinta de clave, aunque su nombre no diga nada. En el código, solo entre comillas. |
 | `commands.ts` | Claves en órdenes y peticiones: `-e` y `--env`, cabeceras, parámetros de una URL, `Authorization: Basic` y `curl -u`. En un archivo entero, solo en cadenas y comentarios. |
 | `floor.ts` | El suelo: las reglas de asignación de antes de la 3.6. |
 | `finding.ts` | Lo común: la marca `***`, las marcas de `hideSecrets`, los grupos de una clave partida y los valores de relleno. |
-| `symbols.ts` | `redactSymbol` y `redactDoc`. No modifican lo que reciben. |
+| `symbols.ts` | `redactSymbol` y `redactDoc`. No modifican lo que reciben. En un símbolo, el comentario va por `redactSecrets` y el resto (firma, decoradores, tipos, valores por defecto…) por `redactCode`. |
 
 Dos ideas mandan:
 - **Ante la duda, se tapa.** `values.ts` consume los signos que no entiende y sigue leyendo.
@@ -884,18 +889,47 @@ Con `extended`, además, las formas de C#. El motor lo activa solo en los archiv
 
 `redactSecrets` y `hideSecrets` llevan `extended` activado si no se dice otra cosa. El aviso de clave del editor de README de la web lo usa así.
 
-No tapa todo. Sin un formato conocido o la pinta de R12, queda a la vista:
-- Lo que se compara (`password == "…"`).
-- La clave como argumento de una llamada cualquiera: `setPassword("…")`, `headers.set("x-api-key", "…")`, `HTTPDigestAuth` o, en C#, `new("u", "…")` sin el tipo.
-- Un nombre acabado en número (`password2`).
-- Listas y bloques de YAML en varias líneas, contraseñas con espacios sin comillas y cadenas de conexión separadas por espacios.
-- `mysql -p`, `docker login -p`, `--password` y listas de argumentos.
-- XML, tablas de Markdown y prosa.
-- Un texto al azar de menos de 32 caracteres sin nombre de clave, y una dirección con el token en la ruta.
-- Un valor de solo letras con una palabra como `secret` (`"dev-secret"`), por la regla de la 1.5.
+### Formas de la 3.8
+- **Contraseñas y secretos de solo letras.** Tras `password`, `passwd`, `pwd`, `passphrase`, `secret` o `secret_key` se tapa también un valor como `"dev-secret"`. Tras un nombre de token o de clave de API, no.
+- **Palabras de campo.** `names.ts` tiene una lista cerrada (`FIELD_WORDS`). Un texto hecho solo de ellas, como `"confirm_password"`, nombra un campo y se queda.
+- **Nombres con número** (`password2`, `API_KEY_1`), en `names.ts` y `assignments.ts`.
+- **Comparaciones** (`comparisons.ts`): `==`, `===`, `!=`, `!==`, `is` y `.Equals(…)`, a los dos lados. No cuentan `typeof` ni las opciones de una orden.
+- **Argumentos** (`arguments.ts`): con el nombre justo antes, como en `headers.set("x-api-key", "…")`, o con la clave en el nombre de la función, como en `setPassword("…")`. En este segundo caso el valor necesita 8 caracteres o más, con letras y cifras. En el primero, sin esa pinta no cuentan, entre otros, las traducciones, los errores de un campo ni las reglas de validación.
+- **Órdenes** (`options.ts`): `--password`, en cualquier orden, también en listas de argumentos. `-p`, solo en `mysql`, `mysqldump`, `mariadb`, `docker login` y `sshpass`. En un archivo de código, la orden escrita en una línea solo se mira en cadenas y comentarios.
+- **Configuración** (`config.ts`): listas y bloques YAML (`passwords:`, `password: |`), `<password>…</password>`, `<add key="…" value="…"/>` y cadenas `host=… password=…`.
+
+### Orden
+- Primero van las pasadas de la 3.6, que leen el mismo texto que leían. Como mucho, 4.
+- Las formas de la 3.8 se leen del texto de partida y se tapan al final. Solo añaden: no pueden hacer que vuelva a verse algo.
+- Si algo ha cambiado se empieza de nuevo, como mucho 3 veces. Con textos de más de 100.000 caracteres, no.
+
+### Valores sin comillas
+- `redactSecrets` trata el texto como suelto: una línea puede ser de configuración.
+- `redactCode` es interno (no lo exporta `index.ts`). Se usa en firmas, tipos y valores por defecto. En él, un valor sin comillas es un nombre o un tipo: no se aplica la lectura de ajustes. Lo mismo en `hideSecrets`. Las reglas de la 3.6 siguen valiendo.
+- En un texto suelto, `NOMBRE=valor` cuenta como ajuste sin sangría, tras un guion, o con `export`, `ENV` o `ARG`.
+- Una línea `nombre: valor` cuenta como ajuste (`settings.ts`) salvo si hay una señal de código: la línea acaba en `{`, `(`, `,` o `;`; la anterior acaba en coma; queda una llave o un paréntesis abierto de antes; o cuelga de un `class` o un `def`. Bajo `Args:`, `Parameters:` y parecidos, un valor en PascalCase se toma por un tipo.
+
+### Juez congelado
+`test/frozen/3.6` es una copia de las reglas de la 3.6. `test/secrets-floor-36.test.ts` comprueba, por combinaciones, que nada de lo que tapaba se ve.
+
+### Límites
+Quedan a la vista, entre otros:
+- **Sin comillas en texto suelto:** si la línea acaba en `{`, `(`, `,` o `;`, o la anterior en coma; si hay una llave o un paréntesis sin cerrar antes; bajo `class` o `def`; en PascalCase bajo `Args:`, `Parameters:` y parecidos; `NOMBRE=valor` con sangría y sin `export`, `ENV` ni `ARG`; el valor en la línea siguiente de `password:`; `{password: X}` en una línea; mapas bajo `passwords:`; contraseñas con espacios en YAML o XML; `# password: x` en un comentario.
+- **Con comillas:** `password = hash("supersecret")` (solo letras dentro de una llamada); los que empiezan por `my`; tuplas `("SECRET_KEY", "…")`; dos nombres en mayúsculas seguidos; `(password) == "…"`, `compare(password, "…")` y comparaciones partidas en más de una línea.
+- **Órdenes:** `--db-password x` y `--token x` con espacio; `podman login`, `mysqladmin`, `mariadb-dump` y `docker -H h login`.
+- **XML:** `<property name="password">x</property>`, `<setting><value>`, `<entry key>` y `<string name="password">` de Android.
+- `password_v2`; claves en prosa y en tablas de Markdown; textos al azar de menos de 32 caracteres sin nombre de clave; direcciones con el token en la ruta, salvo Slack y Discord.
+- En C#, `new("u", "…")` sin el tipo delante.
 - Una lista cuyo primer valor empieza por un signo de cierre, tras una comilla suelta.
 
-Y tapa de más `'secrets': 'secrets#…'`, y la cadena de la línea siguiente si la anterior acaba en un operador.
+Se tapan sin serlo:
+- `password: text` o `varchar` en un texto suelto.
+- `secret: HmacSecret` fuera de `Args:`.
+- El nombre del almacén dentro de `"Secrets": {}`.
+- `<Password>Contraseña</Password>`.
+- `'secrets': 'secrets#…'`, y la cadena de la línea siguiente si la anterior acaba en un operador.
+
+Tiempo: con 1 MB que mezcla las dos peores formas tarda cerca de 1 s. La prueba de esas parejas (`test/secrets-time.test.ts`) tiene un tope de 1,6 veces el normal.
 
 ## Hechos del proyecto
 `extractFacts` (`analysis/facts/facts.ts`) recibe los archivos del modelo, el texto de lo leído y una función que tapa claves. Devuelve `ProjectFacts` y sus diagnósticos. Lo llama `analyzeProject`. Los requisitos y los límites conocidos están en `docs/specs/fase-2/2.1-hechos-del-proyecto.md`. La web no tiene una pantalla de hechos: enseña los dos avisos, los usa en el README generado y busca con `existingReadme` el README que ya había.

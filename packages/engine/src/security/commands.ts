@@ -5,7 +5,7 @@
 import { isRoute } from "./context";
 import { type Finding, isPlaceholder } from "./finding";
 import { isSecret, isTechnical } from "./judge";
-import { ENDS_AS_KEY } from "./names";
+import { ENDS_AS_KEY, endsAsKey, namesPassword } from "./names";
 import { zonesOf } from "./zones";
 
 const ENV_FLAG =
@@ -26,7 +26,7 @@ const BASIC_VALUE =
 const CURL =
   /(?<![\w-])(curl)(?![\w-])|(?<![\w-])(?:--user(?:[ \t]{1,4}|=)|-[A-Za-z]{0,6}u[ \t]{0,4})(?:(\\?["'])([^"'`\\\r\n:]{1,200})(\\?["'])?|[^\s:"'`\\]{1,200}):(\\?["'])?|(?<!\\)(?<!\\\r)\n/g;
 /** La contraseña, según la comilla que se haya abierto. */
-const PASSWORD: Record<string, RegExp> = {
+export const PASSWORD: Record<string, RegExp> = {
   '"': /[^"\r\n\\]{1,300}/y,
   "'": /[^'\r\n\\]{1,300}/y,
   "": /[^\s"'`\\]{1,512}/y,
@@ -35,7 +35,7 @@ const PASSWORD: Record<string, RegExp> = {
  * La misma, con sus escapes, como en `Passw0rd\!x9` o `"pa\"ss"`. No vale si la comilla se abrió
  * escapada: ahí la barra es la que la cierra.
  */
-const FULL: Record<string, RegExp> = {
+export const FULL: Record<string, RegExp> = {
   '"': /(?:\\[^nrt\r\n]|[^"\r\n\\]){1,300}/y,
   "'": /[^'\r\n\\]{1,300}/y,
   "": /(?:\\[^\s"'`nrt]|[^\s"'`\\]){1,512}/y,
@@ -47,7 +47,7 @@ const NUMBER = /^\d{1,7}$/;
 const PLAIN_WORD = /^[A-Za-z]?[a-z]+$/;
 
 /** Sin la puntuación que cierra la frase o el paréntesis que envuelve la orden. */
-function trimmed(value: string): string {
+export function trimmed(value: string): string {
   let end = value.length;
   const count = (char: string) => value.split(char).length - 1;
   const extra = new Map(
@@ -80,21 +80,28 @@ export function commandKeys(text: string, found: Finding[], isCode: boolean): vo
       return { isText: isProse, openedAt };
     };
   };
-  const take = (start: number, value: string) =>
-    found.push({ start, end: start + value.length, group: null });
+  const take = (start: number, value: string, added = false) =>
+    found.push({ start, end: start + value.length, group: null, added });
+  /** Si hay que tapar el valor de `name`; `added`, si solo lo dice una regla de la 3.8. */
+  const judge = (name: string, value: string): { added: boolean } | null => {
+    if (ENDS_AS_KEY.test(name) && isSecret(value)) return { added: false };
+    return endsAsKey(name) && isSecret(value, namesPassword(name)) ? { added: true } : null;
+  };
 
   let zone = prose();
   for (const match of text.matchAll(ENV_FLAG)) {
     const [, name = "", written = ""] = match;
     const value = trimmed(written);
     const [start] = match.indices?.[2] ?? [0];
-    if (ENDS_AS_KEY.test(name) && isSecret(value) && zone(start).isText) take(start, value);
+    const judged = judge(name, value);
+    if (judged && zone(start).isText) take(start, value, judged.added);
   }
 
   zone = prose();
   for (const match of text.matchAll(HEADER)) {
     const [, name = "", space = "", value = ""] = match;
-    if (!ENDS_AS_KEY.test(name) || !isSecret(value)) continue;
+    const judged = judge(name, value);
+    if (!judged) continue;
     if (COUNTED.test(name) && NUMBER.test(value)) continue;
     const isFlag = HEADER_FLAG.test(text.slice(Math.max(0, match.index - 16), match.index));
     // Sin `-H`, «password: required» es un mensaje: hace falta un guion o una cifra, y que lo de
@@ -102,19 +109,20 @@ export function commandKeys(text: string, found: Finding[], isCode: boolean): vo
     const looksSent = space !== "" && (name.includes("-") || /\d/.test(value));
     if (!isFlag && !(looksSent && !PLAIN_WORD.test(value))) continue;
     const [start] = match.indices?.[3] ?? [0];
-    if (zone(start).isText) take(start, value);
+    if (zone(start).isText) take(start, value, judged.added);
   }
 
   zone = prose();
   for (const match of text.matchAll(PARAMETER)) {
     const [, name = "", written = ""] = match;
     const value = trimmed(written);
-    if (!ENDS_AS_KEY.test(name) || !isSecret(value)) continue;
+    const judged = judge(name, value);
+    if (!judged) continue;
     if (COUNTED.test(name) && NUMBER.test(value)) continue;
     const [start] = match.indices?.[2] ?? [0];
     const { isText, openedAt } = zone(start);
     // La ruta de un endpoint y sus parámetros no cambian.
-    if (isText && !(openedAt >= 0 && isRoute(text, openedAt))) take(start, value);
+    if (isText && !(openedAt >= 0 && isRoute(text, openedAt))) take(start, value, judged.added);
   }
 
   zone = prose();
@@ -149,7 +157,9 @@ export function commandKeys(text: string, found: Finding[], isCode: boolean): vo
       const pattern = (escaped ? PASSWORD[quote] : FULL[quote]) as RegExp;
       pattern.lastIndex = start;
       const value = trimmed(pattern.exec(text)?.[0] ?? "");
-      if (isSecret(value.replace(/\s/g, "")) && zone(start).isText) take(start, value);
+      const joined = value.replace(/\s/g, "");
+      // Lo de `-u` es siempre una contraseña (R1 de la 3.8).
+      if (isSecret(joined, true) && zone(start).isText) take(start, value, !isSecret(joined));
     }
   }
 }

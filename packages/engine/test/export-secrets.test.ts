@@ -99,3 +99,75 @@ describe("claves en lo exportado", () => {
     for (const [at, section] of sections.entries()) expectClean(`parte ${at}`, section ?? "");
   });
 });
+
+// Una clave de cada tipo nuevo de la 3.8, en un comentario: es por donde llega a lo exportado.
+const LATER: Record<string, string> = {
+  contraseña: fake("changeMe", "Password"),
+  numerado: fake("Zq7", "numbered9"),
+  comparado: fake("Zq7", "compared9"),
+  argumento: fake("Zq7", "argument9"),
+  opcion: fake("Zq7", "option999"),
+  orden: fake("Zq7", "command99"),
+  yaml: fake("Zq7", "yamlline9"),
+  xml: fake("Zq7", "xmlelement9"),
+  cadena: fake("Zq7", "connection9"),
+  posicion: fake("Zq7", "digestauth9"),
+  discord: fake("Zq7discord", "Token".repeat(8)),
+  slack: fake("Zq7slack", "Trigger".repeat(5)),
+};
+
+const LATER_SOURCE = [
+  "/**",
+  " * Arranque:",
+  " *",
+  ` * DB_PASSWORD = "${LATER.contraseña}"`,
+  ` * password2 = "${LATER.numerado}"`,
+  ` * if (password === "${LATER.comparado}") return;`,
+  ` * form.append("password", "${LATER.argumento}");`,
+  ` * app --password ${LATER.opcion}`,
+  ` * mysql -u root -p${LATER.orden} shop`,
+  ` * <password>${LATER.xml}</password>`,
+  ` * host=db user=ada password=${LATER.cadena}`,
+  ` * auth = HTTPDigestAuth("ada", "${LATER.posicion}")`,
+  ` * https://discord.com/api/webhooks/123456789012345678/${LATER.discord}`,
+  ` * https://hooks.slack.com/triggers/T0000AAAA/1234567890/${LATER.slack}`,
+  " *",
+  " * passwords:",
+  ` *   - ${LATER.yaml}`,
+  " */",
+  "export function start(password: string) {}",
+  "",
+].join("\n");
+
+describe("R12 de la 3.8: las claves nuevas en lo exportado", () => {
+  const stored = () => analyze({ "src/start.ts": LATER_SOURCE, "package.json": "{}" });
+
+  function expectHidden(where: string, text: string): void {
+    for (const [name, key] of Object.entries(LATER)) {
+      expect([where, name, text.includes(key)]).toEqual([where, name, false]);
+    }
+  }
+
+  it("R12 de la 3.8: ni el zip, ni el README, ni lo copiado las llevan", async () => {
+    const project = await stored();
+    const files = pages(project, { readme: null });
+    const page = files.get("modulos/src/start.ts.md") ?? "";
+    expect(page).toContain("mysql -u root -p*** shop");
+    expect(page).toContain("DB_PASSWORD");
+    for (const [name, text] of files) expectHidden(name, `${name}\n${text}`);
+    const render = createSectionRenderer(project.model);
+    const sections = [
+      ...project.model.modules.map(({ path }) => render({ module: path })),
+      ...project.model.symbols.map(({ id }) => render({ symbol: id })),
+    ];
+    expect(sections.filter(Boolean).length).toBeGreaterThan(1);
+    for (const [at, section] of sections.entries()) expectHidden(`parte ${at}`, section ?? "");
+  });
+
+  it("R12 de la 3.8: se cuentan en los avisos", async () => {
+    const { model } = await stored();
+    const warnings = model.diagnostics.filter(({ code }) => code === "secret-redacted");
+    const count = warnings.reduce((all, { params }) => all + Number(params.count), 0);
+    expect(count).toBe(Object.keys(LATER).length);
+  });
+});
