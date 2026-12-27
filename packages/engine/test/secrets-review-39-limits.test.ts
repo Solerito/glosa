@@ -4,6 +4,7 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { redactSecrets } from "../src";
+import { newWalk, skipBlank } from "../src/security/literals";
 import { hideSecrets, redactCode } from "../src/security/redact";
 import { expectDoor, hidden, K, kept, key, outputs } from "./secrets-review-helpers";
 import { fastest, SECRETS_LIMIT, SECRETS_TIMEOUT } from "./timing";
@@ -206,5 +207,82 @@ describe("3.8 R12: comentarios de documentación con etiquetas sin cerrar", () =
     const line = '/// <a> password="abcd1"\n';
     const text = line.repeat(Math.ceil(131_072 / line.length));
     expect(fastest(() => redactSecrets(text), SECRETS_LIMIT)).toBeLessThan(SECRETS_LIMIT);
+  });
+});
+
+describe("Segunda pasada: la regla de los selectores tras `||` y `??`", () => {
+  // Una clave débil que empieza por `#` o `.` y no va a un destino con nombre de clave.
+  it.each([
+    'connect(process.env.DB_PASSWORD || "«#SuperSecret»")',
+    'const p = process.env.DB_PASSWORD ?? "«.my-secret»";',
+    'const p = process.env.DB_PASSWORD || "«#Password12»";',
+  ])("Fallo 171: %s sigue tapada", (marked) => {
+    hidden(marked);
+  });
+});
+
+describe("Segunda pasada: una ayuda que lee el entorno, con el nombre en una constante", () => {
+  it.each([
+    'const p = getEnv(DB_PASSWORD, "«super_secret_password»");',
+    'const p = Env.get(Keys.DB_PASSWORD, "«dev_secret»");',
+  ])("Fallo 48: %s sigue tapada", (marked) => {
+    hidden(marked);
+  });
+});
+
+describe("Segunda pasada: nombres de opción en PascalCase o con guiones", () => {
+  it.each([
+    'var password = config.GetValue<string>(section, "SmtpPassword");',
+    'password = config.get(SECTION, "smtp-password")',
+  ])("Fallo 48: %s no cambia", (line) => {
+    kept(line, true);
+  });
+});
+
+describe("Segunda pasada: el resto de una asignación múltiple, en último lugar", () => {
+  it('Fallo 97: first, *password = "a", "K"', () => {
+    expect(redactSecrets(key('first, *password = "a", "K"')).text).not.toContain(K);
+  });
+});
+
+describe("Segunda pasada: la memoria de `skipBlank`", () => {
+  const finderOf = (text: string, needle: string) => (from: number) => text.indexOf(needle, from);
+
+  it("3.8 R12: con memoria llega al mismo sitio que sin ella, en cualquier orden", async () => {
+    const source = fc
+      .array(fc.constantFrom("\n", "\r\n", " ", "/*", "*/", "// ", "# ", "a", "\\\n", ";"), {
+        maxLength: 60,
+      })
+      .map((pieces) => pieces.join(""));
+    const reads = fc.array(fc.tuple(fc.nat(200), fc.nat(200), fc.boolean()), { maxLength: 30 });
+    await fc.assert(
+      fc.property(source, reads, (text, calls) => {
+        const walk = newWalk();
+        const finders = { commentEnd: finderOf(text, "*/"), lineEnd: finderOf(text, "\n") };
+        for (const [a, b, lines] of calls) {
+          const from = a % (text.length + 1);
+          const stop = from + (b % (text.length - from + 1));
+          const blank = { lines, stop, ...finders };
+          expect(skipBlank(text, from, { ...blank, walk })).toBe(skipBlank(text, from, blank));
+        }
+      }),
+      { numRuns: 20_000 },
+    );
+  });
+});
+
+describe("Segunda pasada: en un texto grande, lo destapado por una línea de al lado", () => {
+  // La línea de `mysql` no cambia en la primera vuelta, así que no se relee. Ya pasaba antes.
+  const lines = [
+    '(secrets = "dev_secret" + "dev_secret"  ',
+    "[// api_key=`9f8c2a71b3e64d05a1c7f2839e0b6d4c()`:",
+    `\`mysql -p2024#${K} auth?`,
+  ];
+  const part = [...lines, ...lines].join("\n");
+
+  it("Fallo 20: `hideSecrets` tapa lo mismo con relleno que sin él", () => {
+    const filler = "x = 1\n".repeat(17_000);
+    expect(hideSecrets(part)).not.toContain(K);
+    expect(hideSecrets(filler + part)).not.toContain(K);
   });
 });
