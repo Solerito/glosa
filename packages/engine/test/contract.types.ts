@@ -198,6 +198,7 @@ type OnlyPython =
   | "open"
   | "own"
   | "replaces"
+  | "requiredFramework"
   | "submodule"
   | "verbs";
 

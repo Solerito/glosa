@@ -76,6 +76,28 @@ describe("search index", () => {
     expect(names(built.search("_"))).toEqual(["_private"]);
   });
 
+  it("R6 de la 3.7: a websocket route is found by method and by path, and leads to its function", async () => {
+    const model = {
+      modules: [{ id: "m", path: "fast/routers/users.py", doc: null }],
+      symbols: [],
+      endpoints: [
+        {
+          method: "WEBSOCKET",
+          path: "/api/v1/users/feed",
+          at: { path: "fast/routers/users.py" },
+          handlerId: "s-feed",
+        },
+      ],
+    } as never;
+    const built = await buildSearchIndex(searchDocuments(model));
+    for (const query of ["websocket", "WEBSOCKET", "/api/v1/users/feed", "users/feed"]) {
+      const found = built.search(query).filter((item) => item.kind === "endpoint");
+      expect(found, query).toMatchObject([
+        { name: "WEBSOCKET /api/v1/users/feed", target: { symbol: "s-feed" } },
+      ]);
+    }
+  });
+
   it("takes strange queries without failing", async () => {
     const built = await index(hits);
     for (const query of ["", " ", "__proto__", ".*(", "constructor", "a".repeat(5000)]) {

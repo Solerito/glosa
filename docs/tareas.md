@@ -2,7 +2,7 @@
 
 El detalle de cada tarea (archivos, dependencias, criterios y verificación) está en la sección 10 de `PLAN.md`.
 
-**Siguiente: 3.7**, con su especificación aprobada por Unai el 2026-12-25. La 3.6 está hecha. La fase 4 está bloqueada.
+**Siguiente: 3.8**, con su especificación aprobada por Unai el 2026-12-25. La 3.7 está hecha. La fase 4 sigue bloqueada.
 
 Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `implementador-web`.
 
@@ -49,8 +49,9 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
 - **3.4** C#: relaciones y endpoints (M). Depende de: 3.3. Estado: `hecha`
 - **3.5** Lenguajes en la web (W, con una entrega previa de M). Depende de: 3.2 y 3.4. Estado: `hecha`
 - **3.6** Ampliar el tapado de claves, en todos los lenguajes (M). Añadida el 2026-12-25 a petición de Unai. Depende de: 3.5. Estado: `hecha`
-- **3.7** Rutas de FastAPI que faltan: `add_api_route` y `websocket` (M, y W para la prueba E2E). Añadida el 2026-12-25, al revisar Unai la 3.2. Especificación en `docs/specs/fase-3/3.7-rutas-de-fastapi-que-faltan.md`, aprobada por Unai el 2026-12-25; no se empieza hasta cerrar la 3.6. Depende de: 3.6. Estado: `pendiente`
+- **3.7** Rutas de FastAPI que faltan: `add_api_route` y `websocket` (M, y W para la prueba E2E). Añadida el 2026-12-25, al revisar Unai la 3.2. Especificación en `docs/specs/fase-3/3.7-rutas-de-fastapi-que-faltan.md`, aprobada por Unai el 2026-12-25. Depende de: 3.6. Estado: `hecha`
 - **3.8** Claves que siguen a la vista: los límites que dejó la 3.6 (M). Añadida el 2026-12-25 a petición de Unai. Especificación en `docs/specs/fase-3/3.8-claves-que-siguen-a-la-vista.md`, aprobada por Unai el 2026-12-25. Depende de: 3.7. Estado: `pendiente`
+- **3.9** Repaso de todo lo hecho, de la 0.1 a la 3.8 (guardian y probador; arregla quien toque). Añadida el 2026-12-25 a petición de Unai. Depende de: 3.8. Estado: `pendiente`
 
 ## Fase 4: explicaciones y comentarios
 
@@ -76,6 +77,7 @@ Solo lo puede hacer él.
 - Descargar un SVG y un PNG a mano, también en un iPhone.
 - Pegar en GitHub los cinco diagramas del ejemplo en Mermaid, para ver que los pinta.
 - Probar los diagramas en un móvil de verdad y con VoiceOver.
+- Revisar lo precisado en «Cambios tras aprobarla» de la 3.7, sobre todo si quiere que la ficha de función enseñe las rutas que atiende (R6). Recomendación: sí, para todos los lenguajes, como tarea aparte.
 
 ## Registro de tareas cerradas
 
@@ -803,3 +805,15 @@ Solo lo puede hacer él.
   - Reglas repetidas entre `floor.ts` y `assignments.ts` (`attributeKeys`, el valor sin comillas y las comillas escapadas).
   - Fallo anterior, ajeno a esta tarea: `test/readme-merge.test.ts` falló una vez con un caso al azar. Al unir un README que empieza por `<div>`, un comentario HTML con una línea en blanco dentro y un bloque `---`, una sección añadida puede quedar dentro de otra cosa. Semilla 840946091, camino `864:0:2:0:2:7:8:9`.
   - `test/adapter-contract.test.ts` (C#, archivos cortados) falló una vez y no se ha repetido.
+
+### 3.7 Rutas de FastAPI que faltan (2026-12-25)
+- Rama: `tarea/3.7-rutas-de-fastapi-que-faltan`.
+- Especificación: `docs/specs/fase-3/3.7-rutas-de-fastapi-que-faltan.md`, aprobada el 2026-12-25. Lo precisado al programarla, en «Cambios tras aprobarla», está por revisar por Unai.
+- Hecho: R1 a R10. Salen las rutas de `add_api_route` y `websocket`, también en un enrutador guardado en `self`. `py-api` suma tres rutas; los demás `expected.json` no cambian. Detalle en `docs/arquitectura.md`.
+- Comprobado:
+  - `pnpm check`, `typecheck`, `test` (5.772 pruebas en el motor y 701 en la web), `build` y `e2e` (985 pasan y 260 se saltan) en Windows, con Playwright a 2 workers. La CI, en el pull request.
+  - 600 programas generados por marco y todos los `fixtures`, comparados con el código anterior: ninguna ruta perdida y ninguna de más en Flask, Quart y Django (`probador`).
+- Hallazgos, ninguno grave:
+  - Medio (`guardian`): R6 pedía ver la ruta en la ficha de función, donde no sale en ningún lenguaje. Queda sin añadir y apuntado para Unai.
+  - Leves: una prueba que no probaba lo que decía, corregida. Una `self.app = FastAPI()` montada en otro sitio sale `exact` sin ese prefijo: apuntada como límite.
+- Sin comprobar: contra un FastAPI en marcha.

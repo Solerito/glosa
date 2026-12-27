@@ -212,7 +212,7 @@ export interface Relation {
 }
 
 export interface Endpoint {
-  method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD" | "OPTIONS" | "ANY";
+  method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD" | "OPTIONS" | "WEBSOCKET" | "ANY";
   /** Normalizada: `/users/:id`. */
   path: string;
   rawPath: string;

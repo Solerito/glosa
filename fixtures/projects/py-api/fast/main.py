@@ -30,3 +30,6 @@ def set_flag(name: str):
 @admin.patch("/settings")
 def change_settings():
     return SETTINGS
+
+
+app.add_api_route("/start", home, methods=["GET", "POST"])

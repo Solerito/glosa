@@ -540,6 +540,26 @@ describe("unsafe-path", () => {
   });
 });
 
+describe("R7 de la 3.7: lo guardado antes de las rutas `WEBSOCKET`", () => {
+  it("se abre igual, y uno nuevo también, con la misma versión del modelo", () => {
+    expect(MODEL_VERSION).toBe(1);
+    // La muestra solo lleva los métodos de antes.
+    const before = sampleProject();
+    expect(before.model.endpoints.map(({ method }) => method)).not.toContain("WEBSOCKET");
+    expect(readStoredProject(JSON.parse(JSON.stringify(before)))).toStrictEqual({
+      ok: true,
+      project: before,
+    });
+    const after = sampleProject();
+    const [first] = after.model.endpoints;
+    if (first) first.method = "WEBSOCKET";
+    expect(readStoredProject(JSON.parse(JSON.stringify(after)))).toStrictEqual({
+      ok: true,
+      project: after,
+    });
+  });
+});
+
 describe("R1 de la 2.1: lo guardado antes", () => {
   it("se abre con sus hechos como missing, con la misma versión del modelo", () => {
     const project = sampleProject();

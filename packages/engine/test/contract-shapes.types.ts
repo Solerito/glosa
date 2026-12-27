@@ -141,6 +141,8 @@ type SpecExtractedEndpoint = Omit<Endpoint, "framework"> & {
     isClass?: boolean;
   } | null;
   methodsFromHandler?: boolean;
+  // De la 3.7.
+  requiredFramework?: string;
 };
 interface SpecRawReference {
   kind: "extends" | "implements" | "calls" | "instantiates";

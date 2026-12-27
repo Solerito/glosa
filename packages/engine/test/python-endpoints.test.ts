@@ -16,6 +16,10 @@ const PY_API = [
   "DELETE /api/v1/users/:user_id/files/*file_path fast/routers/users.py#delete_file",
   "GET /api/v1/users/search fast/routers/users.py#search",
   "HEAD /api/v1/users/search fast/routers/users.py#search",
+  "WEBSOCKET /api/v1/users/feed fast/routers/users.py#feed",
+  // Sin decorador (3.7)
+  "GET /start fast/main.py#home",
+  "POST /start fast/main.py#home",
   // Flask: el `url_prefix` del registro sustituye a `/blog`
   "GET /news web/blog.py#index",
   "GET /news/:post_id web/blog.py#detail",

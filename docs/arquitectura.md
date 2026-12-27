@@ -1,6 +1,6 @@
 # Arquitectura
 
-Describe lo que hay hoy (hasta la tarea 3.6). Lo planeado está en `PLAN.md`. Desplegado en <https://glosa-liard.vercel.app>; ver `docs/despliegue.md`.
+Describe lo que hay hoy (hasta la tarea 3.7). Lo planeado está en `PLAN.md`. Desplegado en <https://glosa-liard.vercel.app>; ver `docs/despliegue.md`.
 
 ## Monorepo
 - Gestor: pnpm 12.30.1. `pnpm-workspace.yaml` declara `packages/*` y `apps/*`; hoy existen `packages/engine` y `apps/web`.
@@ -460,13 +460,18 @@ Solo cuenta lo que se ve que viene del marco. Lo de un objeto importado del proy
 
 | Marco | Qué se entiende |
 |---|---|
-| FastAPI | `@app.get` y demás verbos, `api_route`, lo mismo sin decorador (`app.get("/x")(f)`), `APIRouter(prefix=…)`, `include_router` y `mount`. |
+| FastAPI | `@app.get` y demás verbos, `api_route`, `websocket`, lo mismo sin decorador (`app.get("/x")(f)`), `add_api_route`, `add_api_websocket_route`, `APIRouter(prefix=…)`, `include_router` y `mount`. |
 | Flask | `route` (sin `methods`, `GET`), `get` y compañía, `add_url_rule`, `Blueprint(url_prefix=…)` y `register_blueprint`. El `url_prefix` del registro sustituye al del `Blueprint`. |
 | Django | `path`, `re_path` y `url` en `urlpatterns`, con `include`. El método lo dicen `require_GET`, `require_POST`, `require_safe`, `require_http_methods`, `api_view` o los verbos de la clase de vista, propios y heredados. Si no, `ANY`. |
 
 - `{id}`, `<int:id>` y `<id>` salen como `:id`; los de tipo `path`, como `*nombre`.
 - La ruta es `inferred`, entre otros casos, si no se lee entera, si `methods` no se lee, si `**opciones` puede traer lo que falta, si el objeto recibe además otra cosa o si no se sabe qué atiende una vista.
-- `websocket`, `trace` y `add_api_route` no salen.
+- `websocket` y `add_api_websocket_route` dan el método `WEBSOCKET`.
+- `add_api_route` sin `methods`, o con `None`, es `GET`. Sin la función no hay ruta.
+- **Enrutador en `self`** (solo FastAPI): `self.router = APIRouter()` o `FastAPI()`, con sus rutas en la misma clase. Hay uno por clase y atributo. `self.leer` es el método que atiende. Con `APIRouter` la ruta sale `inferred` y solo con su prefijo: no se sigue dónde se monta.
+- En un objeto de otro archivo, `add_api_route` y `websocket` llevan `requiredFramework: "fastapi"` (ver «Endpoints», más abajo).
+- `trace`, `websocket_route` y `add_websocket_route` no salen.
+- Los límites están en `docs/specs/fase-3/3.7-rutas-de-fastapi-que-faltan.md`.
 
 #### Qué es un símbolo
 | En el código | `kind` |
@@ -747,7 +752,7 @@ Está en `packages/engine/src/linking`. Une lo que cada archivo ha dado por sepa
 6. Los avisos.
 
 ### Campos opcionales del contrato
-Están en `adapters/types.ts`. Los añadió la 3.2 para Python, sin nombrar ningún lenguaje en `linking/`. El modelo guardado no cambia.
+Están en `adapters/types.ts`. Los añadió la 3.2 para Python, y la 3.7 `requiredFramework`, sin nombrar ningún lenguaje en `linking/`. No cambian el modelo guardado.
 
 | Campo | Para qué |
 |---|---|
@@ -763,6 +768,7 @@ Están en `adapters/types.ts`. Los añadió la 3.2 para Python, sin nombrar ning
 | `FileExtraction.verbs` | Los verbos que contesta un símbolo cuando atiende como vista. |
 | `endpoint.methodsFromHandler` | El método lo dice quien atiende: sale un endpoint por verbo. |
 | `endpoint.handler.isClass` | Quien atiende puede ser una clase. |
+| `endpoint.requiredFramework` | Interno (`ExtractedEndpoint`): el enlazador descarta la ruta si el objeto importado no resulta de ese marco. |
 | `RawMount.replaces` | El prefijo sustituye al propio del hijo en vez de sumarse. |
 
 ### Nombres por espacio de nombres: `scoped`
@@ -823,7 +829,9 @@ Primero, cada archivo. En TypeScript y JavaScript, en `adapters/typescript/endpo
 | `next.ts` | Rutas de Next, por el sitio del archivo y lo que exporta. |
 | `build.ts` | `readRoutes`: saca `endpoints`, `mounts`, `routers` y `constants`. |
 
-Después, el proyecto entero, en `linking/routes.ts`. No conoce ningún marco: usa lo que dicen los enrutadores y montajes. Aplica los prefijos, también entre archivos, sin recursión (los montajes en círculo terminan). Rellena `handlerId` solo si es seguro y se puede llamar. Si no se conoce todo hasta la aplicación, el endpoint es `inferred`.
+Después, el proyecto entero, en `linking/routes.ts`. No conoce ningún marco: usa lo que dicen los enrutadores y montajes. Aplica los prefijos, también entre archivos, sin recursión (los montajes en círculo terminan). Rellena `handlerId` solo si es seguro y se puede llamar. Si no se conoce todo hasta la aplicación, el endpoint es `inferred`. Si el endpoint trae `requiredFramework` y su enrutador es de otro marco, se descarta.
+
+El método de un endpoint es un verbo HTTP, `ANY` o `WEBSOCKET` (FastAPI).
 
 Topes principales: 1.000 endpoints y 1.000 montajes por archivo, 50.000 combinaciones por archivo, 20.000 endpoints por proyecto, 100 prefijos por enrutador, nombres de 500 caracteres y rutas de 1.000 con prefijos. Al faltar rutas sale `limit-reached`, `params.limit: "endpoints"`.
 

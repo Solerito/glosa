@@ -406,7 +406,8 @@ export class Routes {
         const router = name === null ? null : this.router(table, name);
         if (name !== null && !router) continue;
         const framework = extracted.framework ?? router?.framework ?? null;
-        if (framework === null) continue;
+        const { requiredFramework = framework } = extracted;
+        if (framework === null || framework !== requiredFramework) continue;
         const global = this.global(framework);
         let handlerId: SymbolId | null | undefined;
         let methods: readonly Endpoint["method"][] = [method];
