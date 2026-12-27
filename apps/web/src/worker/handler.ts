@@ -62,24 +62,31 @@ const UNREADABLE = { size: 0, arrayBuffer: () => Promise.reject(new Error("unrea
  *
  * En 20 000 lecturas de un archivo así con el WebKit de Playwright falló el 39 %, con rachas de 13
  * como mucho, a un milisegundo por fallo. Las 40 dejan margen y, si el archivo ya no está, se
- * rinden enseguida.
+ * rinden enseguida. Si se rinden varios seguidos, es que faltan de verdad: los demás se leen una
+ * sola vez, para no gastar en ellos el tiempo del análisis.
  */
 const READ_TRIES = 40;
-function retried(source: BinarySource, gaveUp?: () => void): BinarySource {
-  return {
+const GIVE_UPS = 3;
+function createRetry() {
+  let lost = 0;
+  return (source: BinarySource, gaveUp?: () => void): BinarySource => ({
     size: source.size,
     async arrayBuffer() {
-      for (let left = READ_TRIES; ; left -= 1) {
+      for (let left = lost < GIVE_UPS ? READ_TRIES : 1; ; left -= 1) {
         try {
-          return await source.arrayBuffer();
+          const bytes = await source.arrayBuffer();
+          lost = 0;
+          return bytes;
         } catch (error) {
-          if (left > 1 && (error as { name?: string } | null)?.name === "NotFoundError") continue;
+          const gone = (error as { name?: string } | null)?.name === "NotFoundError";
+          if (gone && left > 1) continue;
+          if (gone) lost += 1;
           gaveUp?.();
           throw error;
         }
       }
     },
-  };
+  });
 }
 
 /**
@@ -124,6 +131,7 @@ export function createHandler({ parser, highlighter, post, now, hash }: HandlerC
     opened = undefined;
     /** El zip no se ha podido leer: el motor no lo distingue de uno dañado. */
     let unread = false;
+    const retried = createRetry();
     const source =
       input.kind === "files"
         ? prepare(input, (data) => ahead.wrap(retried(data)))

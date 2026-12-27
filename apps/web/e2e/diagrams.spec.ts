@@ -29,10 +29,12 @@ test("R3 R9 to R13 R15 R16: keyboard, documentation and back, and the table, als
   await settled(page);
   await context.setOffline(true);
   await openDiagram(page);
-  await expect(page.getByText("4 cajas y 3 líneas. Nada se oculta por tamaño.")).toBeVisible();
+  await expect(
+    page.getByText("4 cajas y 3 líneas. Ninguna caja ni línea se oculta por tamaño."),
+  ).toBeVisible();
   await expect(page).toHaveTitle("Diagramas · Glosa");
   await expect(box(page, "orders")).toHaveAccessibleName(
-    "Módulo orders. Entran 2, salen 1. En un ciclo.",
+    "Módulo orders. Entran 2, sale 1. En un ciclo.",
   );
   await axe(page);
   await noSideScroll(page);

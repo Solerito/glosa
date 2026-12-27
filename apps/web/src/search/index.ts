@@ -2,8 +2,9 @@
  * El índice del buscador: símbolos, módulos y endpoints, por nombre, ruta y resumen. Solo vive en
  * memoria. Sin React.
  */
-import type { ProjectModel, SymbolKind } from "@glosa/engine";
+import type { DocComment, ProjectModel, SymbolKind } from "@glosa/engine";
 import type { Target } from "../navigation/fragment";
+import { cut, summaryOf, symbolKey } from "../project/docs";
 
 export interface Hit {
   id: number;
@@ -13,6 +14,8 @@ export interface Hit {
   summary: string;
   exported: boolean;
   target: Target;
+  /** Se dice, para distinguirlo del de instancia que se llama igual. */
+  isStatic?: boolean;
 }
 
 /** Lo más largo que se busca: nadie escribe más, y así no se cuelga con un pegado enorme. */
@@ -59,35 +62,52 @@ function indexTerms(text: string): string[] {
 export const queryTerms = (query: string) =>
   words(query.slice(0, MAX_QUERY)).flatMap(humps).map(fold).slice(0, MAX_TERMS);
 
-export function searchDocuments(model: ProjectModel): Hit[] {
+/** El resumen de una línea de la lista. */
+export const brief = (summary: string) => cut(summary, MAX_SUMMARY);
+
+export function searchDocuments(
+  model: ProjectModel,
+  /** Los comentarios de los módulos como los da la referencia, con su `@fileoverview`. */
+  described: readonly { path: string; doc: DocComment | null }[] = model.modules,
+): Hit[] {
   const paths = new Map(model.modules.map(({ id, path }) => [id, path]));
   const found: Hit[] = [];
-  const seen = new Set<string>();
-  const add = (hit: Omit<Hit, "id">) => found.push({ ...hit, id: found.length });
-  const brief = (summary: string | undefined) => (summary ?? "").slice(0, MAX_SUMMARY);
+  /** De cada símbolo, su resultado: las sobrecargas son uno. */
+  const seen = new Map<string, Hit>();
+  const add = (hit: Omit<Hit, "id">) => {
+    const added = { ...hit, id: found.length };
+    found.push(added);
+    return added;
+  };
 
   for (const symbol of model.symbols) {
     const path = paths.get(symbol.moduleId);
     if (path === undefined) continue;
-    // Las sobrecargas son un solo resultado.
-    const key = JSON.stringify([path, symbol.qualifiedName, symbol.kind]);
-    if (seen.has(key)) continue;
-    seen.add(key);
-    add({
+    const key = symbolKey(symbol);
+    const same = seen.get(key);
+    if (same) {
+      // El comentario puede estar solo en una sobrecarga posterior.
+      same.summary ||= brief(summaryOf([symbol]));
+      continue;
+    }
+    const hit = add({
       kind: symbol.kind,
       name: symbol.qualifiedName,
       path,
-      summary: brief(symbol.doc?.summary),
+      summary: brief(summaryOf([symbol])),
       exported: symbol.exported,
       target: { symbol: symbol.id },
+      ...(symbol.modifiers.includes("static") && { isStatic: true }),
     });
+    seen.set(key, hit);
   }
-  for (const { path, doc } of model.modules) {
+  const overviews = new Map(described.map(({ path, doc }) => [path, doc?.summary ?? ""]));
+  for (const { path } of model.modules) {
     add({
       kind: "module",
       name: path.slice(path.lastIndexOf("/") + 1),
       path,
-      summary: brief(doc?.summary),
+      summary: brief(overviews.get(path) ?? ""),
       exported: true,
       target: { module: path },
     });

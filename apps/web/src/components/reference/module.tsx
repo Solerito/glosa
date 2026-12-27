@@ -1,7 +1,8 @@
 import type { ReferenceSymbol, StoredProject } from "@glosa/engine";
+import { commentsOf, descriptionOf, inherits, summaryOf } from "../../project/docs";
 import { firstOf, githubUrl, type IndexFile, type ReferenceData } from "../../project/reference";
 import { failReasonText, languageNames } from "../../texts/es-project";
-import { referenceTexts } from "../../texts/es-reference";
+import { agreeing, referenceTexts } from "../../texts/es-reference";
 import { CodeView } from "../code-view";
 import { Comment, InlineText } from "../comment";
 import { Notice } from "../notice";
@@ -35,7 +36,8 @@ export function SymbolRow({
   const symbol = firstOf(entry);
   const { startLine, endLine } = symbol.span;
   const url = githubUrl(data.model, path, startLine, endLine);
-  const summary = entry.declarations.find((declaration) => declaration.doc)?.doc?.summary;
+  const summary = summaryOf(entry.declarations);
+  const inherited = commentsOf(entry.declarations).find(({ doc }) => inherits(doc));
   return (
     <div className="py-2">
       <p className="flex flex-wrap items-baseline gap-x-3">
@@ -46,7 +48,7 @@ export function SymbolRow({
         </Go>
         <span className="text-faded text-sm">
           {texts.kinds[symbol.kind]}
-          {symbol.exported ? `, ${texts.exported}` : ""}
+          {symbol.exported ? `, ${agreeing(symbol.kind, texts.exported)}` : ""}
         </span>
       </p>
       <p className="font-mono text-sm [overflow-wrap:anywhere]" translate="no">
@@ -57,7 +59,9 @@ export function SymbolRow({
           <InlineText text={summary} resolve={resolver(data)} />
         </p>
       ) : (
-        <p className="text-faded text-sm">{texts.undocumented}</p>
+        <p className="text-faded text-sm">
+          {inherited ? texts.inheritedDoc(inherited.doc.format === "xml") : texts.undocumented}
+        </p>
       )}
       <p className="flex flex-wrap gap-x-5 text-sm">
         <Go to={{ module: path, line: startLine }}>{texts.seeInCode(startLine, endLine)}</Go>
@@ -87,7 +91,7 @@ export function ModuleView({
   const url = githubUrl(data.model, path);
   const resolve = resolver(data);
   // Un comentario solo con etiquetas no describe nada.
-  const overview = [module?.doc?.summary, module?.doc?.description].filter(Boolean).join("\n\n");
+  const overview = module?.doc ? descriptionOf(module.doc) : "";
 
   return (
     <div className="space-y-10">
@@ -135,14 +139,14 @@ export function ModuleView({
             {module.imports.length === 0 ? (
               <p>{texts.noImports}</p>
             ) : (
-              <Links id="imports" links={module.imports} />
+              <Links id="imports" links={module.imports} marked />
             )}
           </Passage>
           <Passage title={texts.importedBy}>
             {module.importedBy.length === 0 ? (
               <p>{texts.noImporters}</p>
             ) : (
-              <Links id="importedBy" links={module.importedBy} />
+              <Links id="importedBy" links={module.importedBy} marked />
             )}
           </Passage>
           {module.endpoints.length > 0 && (

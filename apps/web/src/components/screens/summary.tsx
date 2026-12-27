@@ -9,6 +9,7 @@ import { Notice } from "../notice";
 import { Diagnostics } from "./diagnostics";
 import { formatNumber } from "./format";
 import { ScreenTitle } from "./screen-title";
+import { usePageTitle } from "./use-page-title";
 
 /** El título de cada bloque va al margen, como una nota de lo que tiene al lado. */
 function Block({ title, children }: { title: string; children: ReactNode }) {
@@ -37,6 +38,7 @@ export function Summary({ project }: { project: StoredProject }) {
   const { model } = project;
   const summary = useMemo(() => summarizeModel(model), [model]);
   const { documentedPercent, documented } = summary;
+  usePageTitle(summaryTexts.metaTitle);
 
   return (
     <div className="space-y-10">

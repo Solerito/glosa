@@ -24,7 +24,7 @@ import { projectStore, useProject, useSave } from "../../project/use-project";
 import { es } from "../../texts/es";
 import { projectTexts, savedProjectTexts } from "../../texts/es-project";
 import { referenceTexts } from "../../texts/es-reference";
-import { Header } from "../header";
+import { Header, useIgnoreDrops } from "../header";
 import { Notice } from "../notice";
 import { Progress } from "../progress";
 import { loadMarkdown } from "../safe-markdown";
@@ -41,21 +41,6 @@ import { useHydrated } from "./use-hydrated";
 
 export const homeLink =
   "inline-flex min-h-11 items-center text-verdigris underline underline-offset-4 hover:decoration-2";
-
-/** Soltar un archivo aquí no abre nada, y tampoco saca de la página. */
-function useIgnoreDrops() {
-  useEffect(() => {
-    const ignore = (event: DragEvent) => {
-      if (event.dataTransfer?.types.includes("Files")) event.preventDefault();
-    };
-    window.addEventListener("dragover", ignore);
-    window.addEventListener("drop", ignore);
-    return () => {
-      window.removeEventListener("dragover", ignore);
-      window.removeEventListener("drop", ignore);
-    };
-  }, []);
-}
 
 /**
  * Coloca la página cuando el destino ya está pintado: donde estaba al volver atrás o adelante, en la
@@ -232,8 +217,8 @@ export function Project() {
   else if (foreign) {
     screen = (
       <div className="space-y-4">
-        <ScreenTitle>{savedProjectTexts.missing}</ScreenTitle>
-        <p>{savedProjectTexts.missingBody}</p>
+        <ScreenTitle>{savedProjectTexts.forgotten}</ScreenTitle>
+        <p>{savedProjectTexts.forgottenBody}</p>
         <Link href="/" className={homeLink}>
           {projectTexts.home}
         </Link>

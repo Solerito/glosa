@@ -32,6 +32,8 @@ export const savedProjectTexts = {
   opening: "Abriendo el proyecto guardado…",
   openingLabel: "Proyecto guardado",
   missing: "Este proyecto ya no está guardado",
+  forgotten: "Este proyecto ya no está en memoria",
+  forgottenBody: "Ábrelo desde el inicio.",
   removedElsewhere:
     "Este proyecto se ha borrado en otra pestaña y ya no está guardado. Lo que ves está solo en memoria: se pierde al cerrar o recargar, y puede perderse al abrir otro proyecto.",
   missingBody: "Se ha borrado, quizá desde otra pestaña, o no llegó a guardarse.",
@@ -46,12 +48,14 @@ export const savedProjectTexts = {
 } as const;
 
 export const reviewTexts = {
+  metaTitle: "Revisión · Glosa",
   title: "Revisa qué se va a leer",
   included: (count: number, files: string, size: string) =>
     `${count === 1 ? "Se va" : "Se van"} a leer ${files}, ${size} en total.`,
   ignored: (count: number, files: string) =>
     `${count === 1 ? "Se ignora" : "Se ignoran"} ${files}.`,
-  omitted: (folders: string) => `Además, hay ${folders} que no se han recorrido.`,
+  omitted: (count: number, folders: string) =>
+    `Además, hay ${folders} que no se ${count === 1 ? "ha" : "han"} recorrido.`,
   analyze: "Analizar",
   reset: "Volver a lo propuesto",
   stale: "El resumen es de la selección anterior. Analiza otra vez para actualizarlo.",
@@ -79,7 +83,8 @@ export const analysisTexts = {
     link: "Uniendo los archivos",
     generate: "Preparando el resumen",
   },
-  count: (done: string, total: string) => `${done} de ${total} archivos.`,
+  count: (done: string, total: string) =>
+    `${done} de ${total} ${total === "1" ? "archivo" : "archivos"}.`,
   cancel: "Cancelar",
   label: "Progreso del análisis",
   announce: (phase: string, percent: number) => `${phase}, ${percent} %.`,
@@ -91,6 +96,7 @@ export const analysisTexts = {
 } as const;
 
 export const summaryTexts = {
+  metaTitle: "Resumen · Glosa",
   title: "Resumen",
   truncated:
     "Resultado parcial: el análisis se ha cortado al llegar al tiempo máximo. Excluye carpetas y analiza otra vez para verlo entero.",
@@ -102,7 +108,9 @@ export const summaryTexts = {
   relations: "Relaciones",
   documentation: "Documentación",
   documented: (percent: number, documented: string, total: string) =>
-    `${percent} % documentado: ${documented} de ${total} símbolos públicos.`,
+    `${percent} % documentado: ${documented} de ${total} ${
+      total === "1" ? "símbolo público" : "símbolos públicos"
+    }.`,
   nothingPublic: "No hay nada público que documentar.",
   notices: "Avisos",
   noNotices: "Sin avisos.",
@@ -111,6 +119,7 @@ export const summaryTexts = {
 } as const;
 
 export const coverageTexts = {
+  metaTitle: "Cobertura · Glosa",
   title: "Cobertura",
   total: (percent: number, documented: string, total: string) =>
     `${percent} % documentado: ${documented} de ${total}.`,
@@ -122,15 +131,22 @@ export const coverageTexts = {
   missing: "Por documentar",
   missingNote: "De más a menos importante: empieza por arriba.",
   complete: "Todo lo público está documentado",
+  completeRead: "Todo lo público de lo que se ha leído está documentado",
   why: (reasons: string[]) =>
     reasons.length === 0 ? "" : `Importa porque ${new Intl.ListFormat("es").format(reasons)}.`,
   reasons: {
     exported: "se exporta",
     endpoint: "atiende un endpoint",
-    called: "otras partes la llaman",
+    called: "se llama desde otras partes",
     complex: "tiene muchos caminos",
   } satisfies Record<CoverageReason, string>,
 } as const;
+
+/** Con ellos, no encontrar algo no quiere decir que no esté. */
+export const someUnread = (count: number) =>
+  count === 1
+    ? "1 archivo de código no se ha podido leer: lo que tenga dentro no está aquí."
+    : `${count.toLocaleString("es")} archivos de código no se han podido leer: lo que tengan dentro no está aquí.`;
 
 export const unitTexts = {
   file: (count: number, shown: string) => `${shown} ${count === 1 ? "archivo" : "archivos"}`,
@@ -210,6 +226,6 @@ export const limitTexts = {
   relations: "Demasiadas relaciones: faltan algunas.",
   "unresolved-imports": "Hay más importaciones sin localizar de las que se apuntan.",
   "link-steps": "El proyecto es demasiado enrevesado para seguir todas sus relaciones.",
-  "call-targets": "Alguna llamada puede ir a demasiados sitios: no se listan todos.",
+  "call-targets": "Hay llamadas con demasiados destinos posibles: no se lista ninguno.",
   manifests: "Demasiados manifiestos o demasiado grandes: faltan datos del proyecto.",
 } as Record<string, string>;

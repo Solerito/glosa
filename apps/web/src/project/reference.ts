@@ -102,6 +102,16 @@ function joinCalls(own: ReferenceCalls, more: ReferenceCalls): ReferenceCalls {
   };
 }
 
+/**
+ * Quién la llama. Las de `new C()` se apuntan en la clase: su constructor también las enseña. Sin
+ * cambiar la referencia, que es de la que se copia.
+ */
+export function callersOf({ symbol, parent }: SymbolEntry): ReferenceCalls {
+  return parent && firstOf(symbol).kind === "constructor"
+    ? joinCalls(symbol.calledBy, parent.symbol.calledBy)
+    : symbol.calledBy;
+}
+
 export function indexReference(
   project: StoredProject,
   reference: Reference,
@@ -144,11 +154,6 @@ export function indexReference(
         }
       }
       for (const symbol of entry.symbol.children) pending.push({ symbol, module, parent: entry });
-      // Las llamadas de `new C()` se apuntan en la clase: su constructor también las enseña.
-      const { parent } = entry;
-      if (parent && firstOf(entry.symbol).kind === "constructor") {
-        entry.symbol.calledBy = joinCalls(entry.symbol.calledBy, parent.symbol.calledBy);
-      }
     }
     // Las sobrecargas son un solo símbolo.
     (files.get(path) as IndexFile).symbols = pending.length;

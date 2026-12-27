@@ -79,7 +79,7 @@ test("the tab title follows the page when leaving the reference and coming back"
   await titled("Referencia · Glosa");
   await goToSection(page, "Exportar");
   await expect(heading(page, "Exportar")).toBeVisible();
-  await titled("Proyecto · Glosa");
+  await titled("Exportar · Glosa");
   await page.getByRole("banner").getByRole("link", { name: "Glosa" }).click();
   await expect(page).toHaveURL("/");
   await titled("Glosa");

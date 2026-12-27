@@ -2,6 +2,7 @@
 import type { Diagnostic, LanguageId, ProjectModel } from "@glosa/engine";
 import { unreadNotice } from "../texts/es-project";
 import { percentOf } from "./coverage";
+import { symbolKey } from "./docs";
 
 export interface DiagnosticGroup {
   code: Diagnostic["code"];
@@ -76,6 +77,13 @@ export function unreadText(model: ProjectModel): string | null {
   return unreadNotice(languages, testsRead);
 }
 
+/** Los archivos de código que no se han podido leer. */
+export const unreadFiles = ({ files }: ProjectModel) =>
+  files.filter(({ role, status }) => role === "source" && status.kind === "failed").length;
+
+export const isTruncated = ({ diagnostics }: ProjectModel) =>
+  diagnostics.some(({ params }) => params.limit === "total-time");
+
 export function summarizeModel(model: ProjectModel) {
   const languages = new Map<LanguageId, number>();
   let others = 0;
@@ -95,14 +103,14 @@ export function summarizeModel(model: ProjectModel) {
     unread: unreadText(model),
     languages: [...languages].sort((a, b) => b[1] - a[1]),
     others,
-    symbols: model.symbols.length,
+    symbols: new Set(model.symbols.map(symbolKey)).size,
     endpoints: model.endpoints.length,
     relations: model.relations.length,
     /** `null`: no hay nada público que documentar. */
     documentedPercent: percentOf(documented, total),
     documented,
     public: total,
-    truncated: model.diagnostics.some(({ params }) => params.limit === "total-time"),
+    truncated: isTruncated(model),
     groups,
   };
 }

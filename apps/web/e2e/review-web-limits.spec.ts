@@ -36,7 +36,9 @@ test("121: deleting an older analysis in another tab does not say this one is go
   await expect(page.getByText(SAVED)).toBeVisible();
   const first = projectId(page);
   await toHome(page);
-  await page.getByRole("textbox").first().fill("https://github.com/nadie/nada");
+  await page.getByRole("textbox").first().fill("https://github.com/nadie/nada/tree/rama");
+  // La rama la pone React desde la dirección: con ella puesta, Intro ya envía lo escrito.
+  await expect(page.getByRole("textbox").nth(1)).toHaveValue("rama");
   await page.getByRole("textbox").first().press("Enter");
   await expect.poll(() => asked).toBe(1);
   await expect(page.getByRole("button", { name: "Abrir repositorio" })).toBeEnabled();
@@ -186,6 +188,41 @@ test("64: back and forward in a hurry end in the project the address says", asyn
   }
   await page.getByRole("button", { name: "Abrir uno", exact: true }).click();
   await expect(heading(page, "Referencia")).toBeVisible();
+
+  /** Ruta y proyecto de la dirección: lo que distingue un destino. */
+  const address = () => {
+    const { pathname } = new URL(page.url());
+    return `${pathname} ${projectId(page) ?? ""}`;
+  };
+  // Se recorre una vez, despacio, para saber adónde lleva cada salto.
+  const move = (step: number) =>
+    page.evaluate(
+      (by) =>
+        new Promise<boolean>((resolve) => {
+          const stuck = setTimeout(() => resolve(false), 2000);
+          addEventListener(
+            "popstate",
+            () => {
+              clearTimeout(stuck);
+              resolve(true);
+            },
+            { once: true },
+          );
+          history.go(by);
+        }),
+      step,
+    );
+  // Los saltos de abajo llegan como mucho seis entradas atrás: más allá puede haber otro documento.
+  const BACK = 6;
+  const entries = [address()];
+  for (let step = 0; step < BACK; step++) {
+    expect(await move(-1)).toBe(true);
+    entries.unshift(address());
+  }
+  for (let step = 0; step < BACK; step++) expect(await move(1)).toBe(true);
+  let at = BACK;
+  expect(address()).toBe(entries[at]);
+
   for (const steps of [-2, -4, 2, -1, 3]) {
     await page.evaluate(async (count) => {
       for (let step = 0; step < Math.abs(count); step++) {
@@ -193,6 +230,9 @@ test("64: back and forward in a hurry end in the project the address says", asyn
         await new Promise((resolve) => setTimeout(resolve, 10));
       }
     }, steps);
+    // `history.go` no espera: primero, a que la dirección sea la de destino.
+    at += steps;
+    await expect.poll(address).toBe(entries[at]);
     // La portada no tiene dirección de proyecto: allí no hay nada que comparar.
     await expect
       .poll(async () => {

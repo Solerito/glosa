@@ -4,6 +4,34 @@
  */
 import type { Modifier, SymbolKind, Visibility } from "@glosa/engine";
 
+/** Las clases de símbolo cuyo nombre es masculino: lo que se dice de ellas concuerda. */
+const MASCULINE: ReadonlySet<SymbolKind> = new Set([
+  "record",
+  "enum-member",
+  "type-alias",
+  "method",
+  "constructor",
+  "field",
+  "delegate",
+  "event",
+  "namespace",
+]);
+const IN_MASCULINE: Record<string, string> = {
+  exportada: "exportado",
+  pública: "público",
+  protegida: "protegido",
+  interna: "interno",
+  privada: "privado",
+  estática: "estático",
+  abstracta: "abstracto",
+  asíncrona: "asíncrono",
+  generadora: "generador",
+  "sustituye a la heredada": "sustituye al heredado",
+  sellada: "sellado",
+};
+export const agreeing = (kind: SymbolKind, word: string) =>
+  MASCULINE.has(kind) ? (IN_MASCULINE[word] ?? word) : word;
+
 export const referenceTexts = {
   title: "Referencia",
   metaTitle: "Referencia · Glosa",
@@ -36,7 +64,9 @@ export const referenceTexts = {
   syntaxErrors: "Este archivo tiene errores de sintaxis. Se muestra lo que se ha podido leer.",
   imports: "Importa",
   importedBy: "Lo importan",
-  noImports: "No importa nada.",
+  // El modelo no dice qué importa un archivo fuera de esto: no se afirma que no importe nada.
+  noImports:
+    "No se ha visto que importe otro módulo del proyecto ni un paquete externo. Aquí no salen los JSON, las hojas de estilo ni lo que no se ha leído o localizado.",
   noImporters: "Ningún módulo del proyecto lo importa.",
   external: "de fuera del proyecto",
   externalPackage: "de fuera, paquete",
@@ -47,6 +77,10 @@ export const referenceTexts = {
   codeStretch: (name: string, start: number, end: number) =>
     `Código de ${name}, líneas ${start} a ${end}`,
   noSource: "El código de este archivo no está disponible.",
+  inheritedDoc: (xml: boolean) =>
+    `Hereda la documentación (${xml ? "<inheritdoc/>" : "@inheritDoc"}).`,
+  githubLines: (start: number, end: number) =>
+    start === end ? `, línea ${start}` : `, líneas ${start} a ${end}`,
   seeInCode: (start: number, end: number) =>
     start === end ? `Línea ${start}` : `Líneas ${start} a ${end}`,
   lineCount: (count: number, shown: string) => `${shown} ${count === 1 ? "línea" : "líneas"}`,
@@ -74,10 +108,11 @@ export const referenceTexts = {
   exported: "exportada",
   notExported: "sin exportar",
   calls: "A quién llama",
-  calledBy: "Quién la llama",
+  calledBy: (kind: SymbolKind) => (MASCULINE.has(kind) ? "Quién lo llama" : "Quién la llama"),
   certain: "Seguras",
   callDiagram: "Ver sus llamadas en un diagrama",
   possible: "Posibles",
+  possibleLink: "posible",
   confidenceNote:
     "Segura: lo escrito en el código identifica el destino. Posible: se ha deducido por el nombre y puede ser otro.",
   noCalls: "No llama a nada que se haya podido reconocer.",
@@ -89,7 +124,8 @@ export const referenceTexts = {
   inheritedBy: "Lo heredan",
   notesLabel:
     "Las notas señalan la primera llamada a cada parte del proyecto y dónde lanza errores.",
-  notesCut: (count: number) => `Solo se anotan las primeras ${count} líneas.`,
+  notesCut: (count: number) =>
+    `Solo se anotan ${count} sitios: puede haber más llamadas o errores sin nota.`,
   noteCalls: "Llama a",
   noteMayCall: "Puede llamar a",
   noteThrows: "Lanza",
@@ -150,7 +186,8 @@ export const searchTexts = {
 } as const;
 
 export const codeTexts = {
-  cut: (left: number) => ` … línea cortada: faltan ${left} caracteres`,
+  cut: (left: number) =>
+    ` … línea cortada: ${left === 1 ? "falta 1 carácter" : `faltan ${left} caracteres`}`,
 } as const;
 
 export const annotatedTexts = {

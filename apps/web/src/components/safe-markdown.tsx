@@ -195,6 +195,9 @@ function finish(fragment: DocumentFragment, headingOffset: number) {
     }
   }
 
+  // El código no se traduce.
+  for (const code of fragment.querySelectorAll("code, pre")) code.setAttribute("translate", "no");
+
   for (const block of fragment.querySelectorAll("table, pre")) {
     const frame = own.createElement("div");
     frame.className = "md-scroll";

@@ -3,8 +3,9 @@
  * Cada frase afirma solo lo que se ha mirado: con una carpeta o sin las pruebas, lo dice.
  */
 import type { DiagramGraph, ProjectModel, SymbolNode } from "@glosa/engine";
-import { unreadText } from "../../project/summary";
+import { unreadFiles, unreadText } from "../../project/summary";
 import { diagramTexts as texts } from "../../texts/es-diagrams";
+import { limitTexts, someUnread } from "../../texts/es-project";
 import { overloadKey } from "./functions";
 import type { Params } from "./params";
 import type { Choices } from "./session";
@@ -34,8 +35,19 @@ const insideOf = (folder: string | null) => {
   return (path: string) => path.startsWith(prefix);
 };
 
+/** Las tablas no salen del código; lo demás, con archivos sin leer, lo dice. */
+function withUnread(model: ProjectModel, kind: Params["kind"], said: Empty): Empty {
+  const failed = unreadFiles(model);
+  if (kind === "entities" || failed === 0 || unreadText(model)) return said;
+  return { ...said, note: [said.note, someUnread(failed)].filter(Boolean).join(" ") };
+}
+
 /** El diagrama no tiene ninguna caja. */
 export function emptyOf(model: ProjectModel, params: Params, chosen: Choices): Empty {
+  return withUnread(model, params.kind, emptyWhy(model, params, chosen));
+}
+
+function emptyWhy(model: ProjectModel, params: Params, chosen: Choices): Empty {
   const { kind, folder } = params;
   const isInside = insideOf(folder);
   const inFolder = folder !== null;
@@ -169,6 +181,16 @@ export function bareOf(
   chosen: Choices,
   graph: DiagramGraph,
 ): Empty | null {
+  const said = bareWhy(model, params, chosen, graph);
+  return said && withUnread(model, params.kind, said);
+}
+
+function bareWhy(
+  model: ProjectModel,
+  params: Params,
+  chosen: Choices,
+  graph: DiagramGraph,
+): Empty | null {
   if (graph.nodes.length === 0 || graph.edges.length > 0 || graph.omitted.edges > 0) return null;
   const { folder, direction } = params;
   if (graph.kind === "dependencies") {
@@ -191,5 +213,7 @@ export function bareOf(
   }
   if (hidden.tests) actions.push(includeTests());
   if (hidden.direction) actions.push({ label: texts.bothWays, params: { direction: "both" } });
-  return { text: texts.lonely[direction], actions };
+  const crowded = model.diagnostics.some(({ params }) => params.limit === "call-targets");
+  const note = [texts.directOnly, crowded && limitTexts["call-targets"]].filter(Boolean).join(" ");
+  return { text: texts.lonely[direction], note, actions };
 }

@@ -20,6 +20,7 @@ import { Diagnostics } from "./diagnostics";
 import { formatNumber, formatSize } from "./format";
 import { ScreenTitle } from "./screen-title";
 import { Rows } from "./tree";
+import { usePageTitle } from "./use-page-title";
 
 const sameChoices = (a: Loaded["overrides"], b: Loaded["overrides"]) =>
   a.size === b.size && [...a].every(([path, include]) => b.get(path) === include);
@@ -40,6 +41,8 @@ export function Review({ state }: { state: Loaded & { analyzed?: Loaded["overrid
   const tooMany = included > MAX_INCLUDED_FILES;
   const blocked = tooMany || sources === 0;
 
+  usePageTitle(reviewTexts.metaTitle);
+
   const toggle = (node: TreeNode, include: boolean) =>
     projectStore.setOverrides(setIncluded(node, include, overrides));
 
@@ -59,7 +62,7 @@ export function Review({ state }: { state: Loaded & { analyzed?: Loaded["overrid
           <p className="text-faded">{reviewTexts.ignored(ignored, files(ignored))}</p>
           {folders > 0 && (
             <p className="text-faded">
-              {reviewTexts.omitted(unitTexts.folder(folders, formatNumber(folders)))}
+              {reviewTexts.omitted(folders, unitTexts.folder(folders, formatNumber(folders)))}
             </p>
           )}
         </div>

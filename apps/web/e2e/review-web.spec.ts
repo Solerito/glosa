@@ -154,7 +154,8 @@ test("71: after reloading, back returns to the position", async ({ page }) => {
   await expect(heading(page, "otro.ts")).toBeVisible();
   await page.goBack();
   await expect(heading(page, "largo.ts")).toBeVisible();
-  await expect.poll(position).toBe(500);
+  // Con 1 px de margen: el navegador redondea la posición que se le devuelve.
+  await expect.poll(async () => Math.abs((await position()) - 500)).toBeLessThanOrEqual(1);
 });
 
 const SECTIONS = [
@@ -734,7 +735,7 @@ test("64: the entry of a project no longer in memory never shows another", async
   }
   await page.goBack();
   await expect.poll(() => new URL(page.url()).hash).toBe("#vista=readme");
-  await expect(heading(page, "Este proyecto ya no está guardado")).toBeVisible();
+  await expect(heading(page, "Este proyecto ya no está en memoria")).toBeVisible();
   await expect(page.getByText("gamma.ts")).toHaveCount(0);
 });
 

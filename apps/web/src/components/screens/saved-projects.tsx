@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useRef, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { routeHref } from "../../navigation/fragment";
 import { projectStore } from "../../project/use-project";
 import type { ListEntry, SavedProject } from "../../storage/projects";
@@ -15,11 +15,23 @@ import { useSavedProjects } from "./use-saved-projects";
 const texts = es.saved;
 const date = () => new Intl.DateTimeFormat("es", { dateStyle: "medium", timeStyle: "short" });
 
-function origin({ origin }: SavedProject): string {
-  if (origin.kind === "zip") return texts.origins.zip(origin.fileName);
-  if (origin.kind === "folder") return texts.origins.folder(origin.folderName);
+/** Una frase con un nombre dentro, que no se traduce. */
+function around(write: (name: string) => string, name: string): ReactNode {
+  const [before, after] = write("\u0000").split("\u0000");
+  return (
+    <>
+      {before}
+      <span translate="no">{name}</span>
+      {after}
+    </>
+  );
+}
+
+function origin({ origin }: SavedProject): ReactNode {
+  if (origin.kind === "zip") return around(texts.origins.zip, origin.fileName);
+  if (origin.kind === "folder") return around(texts.origins.folder, origin.folderName);
   if (origin.kind === "github") {
-    return texts.origins.github(`${origin.owner}/${origin.repo}, ${origin.ref}`);
+    return around(texts.origins.github, `${origin.owner}/${origin.repo}, ${origin.ref}`);
   }
   return texts.origins.sample();
 }
@@ -63,7 +75,7 @@ export function SavedProjects() {
     if (node) openers.current.set(which, node);
   };
 
-  const confirm = (which: string, question: string) => (
+  const confirm = (which: string, question: ReactNode) => (
     <ConfirmRemove
       key={which}
       question={question}
@@ -95,7 +107,12 @@ export function SavedProjects() {
                 {entries.map((entry) => (
                   <li key={entry.id} className="py-3">
                     {asking === entry.id ? (
-                      confirm(entry.id, texts.confirm(nameOf(entry)))
+                      confirm(
+                        entry.id,
+                        "damaged" in entry
+                          ? texts.confirm(texts.damaged)
+                          : around(texts.confirm, entry.name),
+                      )
                     ) : (
                       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
                         <div className="min-w-0 flex-[1_1_16rem] [overflow-wrap:anywhere]">

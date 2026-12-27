@@ -13,6 +13,7 @@ import { Passage } from "../reference/parts";
 import { formatNumber } from "./format";
 import { useReference } from "./reference";
 import { ScreenTitle } from "./screen-title";
+import { usePageTitle } from "./use-page-title";
 
 const texts = exportTexts;
 /** Desde aquí se avisa de que tarda: con 5.000 módulos son unos segundos. */
@@ -129,6 +130,7 @@ export function Export({ project, target }: { project: StoredProject; target: st
   const exported = useExport();
   const { data, failed, retry } = useReference(project);
   const { name, symbols } = project.model;
+  usePageTitle(texts.metaTitle);
   const files = [...(data?.files.values() ?? [])];
   const modules = files.filter(({ module }) => module !== null).length;
 

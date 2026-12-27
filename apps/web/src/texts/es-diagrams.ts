@@ -78,9 +78,15 @@ export const diagramTexts = {
 
   summary: (nodes: number, edges: number) =>
     `${counted(nodes, "caja")} y ${counted(edges, "línea")}.`,
-  nothingHidden: "Nada se oculta por tamaño.",
-  hidden: (nodes: number, edges: number) =>
-    `Se ocultan ${counted(nodes, "caja")} y ${counted(edges, "línea")}.`,
+  nothingHidden: "Ninguna caja ni línea se oculta por tamaño.",
+  hidden: (nodes: number, edges: number) => {
+    const parts = [
+      { count: nodes, one: "caja" },
+      { count: edges, one: "línea" },
+    ].filter(({ count }) => count > 0);
+    const verb = parts[0]?.count === 1 ? "Se oculta" : "Se ocultan";
+    return `${verb} ${parts.map(({ count, one }) => counted(count, one)).join(" y ")}.`;
+  },
   seeHidden: "Para verlo, abre un grupo o elige una carpeta.",
   seeHiddenCalls: "Para verlo, abre un grupo, baja la profundidad o elige un solo sentido.",
   seeHiddenArchitecture:
@@ -115,10 +121,11 @@ export const diagramTexts = {
   noRelatedClasses: "Ninguna clase hereda ni implementa otra.",
   noRelatedInFolder: "Ninguna clase de esta carpeta hereda ni implementa otra de ella.",
   lonely: {
-    both: "Nada la llama ni ella llama a nada del proyecto, con estos filtros.",
-    callers: "Nada del proyecto la llama, con estos filtros.",
-    callees: "No llama a nada del proyecto, con estos filtros.",
+    both: "No se ha visto ninguna llamada directa entre ella y el resto del proyecto, con estos filtros.",
+    callers: "No se ha visto ninguna llamada directa hacia ella, con estos filtros.",
+    callees: "No se ha visto que llame directamente a nada del proyecto, con estos filtros.",
   },
+  directOnly: "Pasarla como valor no cuenta como llamada.",
   noSchema: "No hay Prisma ni SQL.",
   noTables:
     "No se ha sacado ninguna tabla de los archivos de Prisma o SQL. Si guardaste este proyecto con una versión anterior de Glosa, vuelve a analizarlo.",
@@ -154,7 +161,7 @@ export const diagramTexts = {
     classes:
       "Las líneas discontinuas son posibles: hay varios tipos con ese nombre y el análisis no sabe de cuál se hereda.",
     calls:
-      "Las líneas discontinuas son llamadas posibles: el análisis no mira los tipos, así que obj.save(), con varias clases que tengan save, apunta a todas.",
+      "Las líneas discontinuas son llamadas posibles: el análisis no ha podido saber a cuál van, como en obj.save() cuando varias clases tienen save.",
     architecture:
       "Las líneas discontinuas son posibles: el análisis no sabe con seguridad a qué archivo apunta el import.",
   } satisfies Record<Exclude<Kind, "entities">, string>,
@@ -183,13 +190,15 @@ export const diagramTexts = {
   /** Con ratón y teclado. */
   help: "Arrastra para moverlo y usa Ctrl con la rueda para ampliar. Con el teclado: flechas entre cajas, Mayús y flechas entre las unidas, Ctrl y flechas para mover, + y - para el tamaño, 0 para verlo entero.",
   /** Con el dedo. */
-  touchHelp:
-    "Con un dedo se desplaza la página y con dos se mueve el dibujo: pellizca para ampliar. Toca una caja para ver su documentación.",
+  touchHelp: (opens: boolean) =>
+    `Con un dedo se desplaza la página y con dos se mueve el dibujo: pellizca para ampliar.${
+      opens ? " Toca una caja para ver su documentación." : ""
+    }`,
   legend: "Qué significan las líneas",
 
   /** En el orden en que se lee la caja: así el nombre contiene lo que se ve. */
   box: (name: string, group: string, into: number, out: number, inCycle: boolean) =>
-    `${name}.${group && ` ${group}.`} Entran ${into}, salen ${out}.${inCycle ? " En un ciclo." : ""}`,
+    `${name}.${group && ` ${group}.`} ${into === 1 ? "Entra" : "Entran"} ${into}, ${out === 1 ? "sale" : "salen"} ${out}.${inCycle ? " En un ciclo." : ""}`,
   origin: "Función de partida.",
   whole: "Sin cortar:",
   originKey: "Doble borde: la función de partida.",

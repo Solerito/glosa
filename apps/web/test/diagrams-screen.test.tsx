@@ -94,7 +94,7 @@ describe("DiagramsScreen", () => {
     expect(await screen.findByText(/Se ocultan 3 cajas y 1 línea\./)).toBeTruthy();
     cleanup();
     show(drawn());
-    expect(await screen.findByText(/Nada se oculta por tamaño\./)).toBeTruthy();
+    expect(await screen.findByText(/Ninguna caja ni línea se oculta por tamaño\./)).toBeTruthy();
   });
 
   it("keeps the focus on the button that swaps the drawing and the table", async () => {

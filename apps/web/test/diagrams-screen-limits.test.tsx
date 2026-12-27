@@ -89,6 +89,7 @@ function projectOf(
     })),
     endpoints: [],
     entities: [],
+    diagnostics: [],
     facts: { docker: { status: "missing", lookedIn: [] } },
   };
   return { model } as unknown as StoredProject;
@@ -129,7 +130,7 @@ describe("R14: lo que falta por un filtro se puede quitar", () => {
       "#vista=diagramas&tipo=llamadas&simbolo=target",
     );
     await settled();
-    expect(await screen.findByText(/Nada la llama ni ella llama a nada/)).toBeTruthy();
+    expect(await screen.findByText(/No se ha visto ninguna llamada directa/)).toBeTruthy();
     expect(withTests()).toBeTruthy();
   });
 

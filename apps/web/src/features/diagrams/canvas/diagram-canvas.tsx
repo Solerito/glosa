@@ -541,7 +541,9 @@ export function DiagramCanvas({
         {/* Según con qué se apunte, sin preguntarlo desde JavaScript (R14b). */}
         <p id={help} className="max-w-prose text-faded text-sm">
           <span className="pointer-coarse:hidden">{texts.help}</span>
-          <span className="hidden pointer-coarse:inline">{texts.touchHelp}</span>
+          <span className="hidden pointer-coarse:inline">
+            {texts.touchHelp(items.some(({ target, group }) => target !== null && group === null))}
+          </span>
         </p>
       </div>
     </div>

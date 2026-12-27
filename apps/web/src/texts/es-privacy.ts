@@ -15,6 +15,7 @@ export const privacyTexts = {
       "El código, el análisis y lo que exportas o copias.",
       "Cada proyecto que analizas se guarda automáticamente, con su código y lo que cambies en su README, en este navegador, y aparece en la portada. En un equipo compartido, bórralo al terminar.",
       "Lo que va detrás de # en la dirección, como el archivo o la función que estás viendo: el navegador no lo envía al servidor.",
+      "Las direcciones que visitas, con los nombres de archivos y funciones que llevan, quedan también en el historial del navegador. «Borrar todo» no las quita: se borran desde el navegador.",
     ],
   },
   leaves: {

@@ -183,7 +183,9 @@ test("R5 R6 R8 R9: groups, cycles and the last filter wins", async ({ page }) =>
   for (let i = 0; i < 5; i += 1) await external.click();
   await page.getByRole("combobox", { name: "Carpeta" }).selectOption("src/ui");
   await page.getByRole("combobox", { name: "Carpeta" }).selectOption("src/core");
-  await expect(page.getByText("3 cajas y 3 líneas. Nada se oculta por tamaño.")).toBeVisible();
+  await expect(
+    page.getByText("3 cajas y 3 líneas. Ninguna caja ni línea se oculta por tamaño."),
+  ).toBeVisible();
   await expect(page.locator("[data-stale]")).toHaveCount(0);
   await expect(
     drawing(page, "dependencias").getByRole("img", { name: /^Paquete left-pad/ }),

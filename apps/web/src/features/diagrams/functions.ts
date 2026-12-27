@@ -1,7 +1,8 @@
 /** Las funciones del proyecto, para elegir de cuál se dibujan las llamadas. */
 import type { ProjectModel, StoredProject, SymbolNode } from "@glosa/engine";
 // Sin `import()`: sin red, el trozo aparte podría no llegar.
-import { buildSearchIndex, type Hit, type SearchIndex } from "../../search";
+import { summaryOf } from "../../project/docs";
+import { brief, buildSearchIndex, type Hit, type SearchIndex } from "../../search";
 
 const CALLABLE = new Set(["function", "method", "constructor"]);
 /** Cuántos se miran antes de soltar el hilo. */
@@ -56,7 +57,7 @@ async function collect(model: ProjectModel, tests: boolean): Promise<Functions> 
   for (const { id, path } of model.modules) if (skipped.has(path)) unseen.add(id);
   let hidden = 0;
   await each(model.symbols, (symbol) => {
-    const { id, moduleId, kind, qualifiedName, exported, doc } = symbol;
+    const { id, moduleId, kind, qualifiedName, exported } = symbol;
     const path = paths.get(moduleId);
     if (path === undefined) return;
     if (skipped.has(path)) {
@@ -70,11 +71,14 @@ async function collect(model: ProjectModel, tests: boolean): Promise<Functions> 
     if (at === undefined) {
       at = documents.length;
       seen.set(key, at);
-      const summary = (doc?.summary ?? "").slice(0, 200);
+      const summary = brief(summaryOf([symbol]));
       const target = { symbol: id };
       documents.push({ id: at, kind, name: qualifiedName, path, summary, exported, target });
       if (isStatic(symbol)) statics.add(at);
     }
+    // El comentario puede estar solo en una sobrecarga posterior.
+    const document = documents[at] as Hit;
+    document.summary ||= brief(summaryOf([symbol]));
     byId.set(id, at);
   });
 

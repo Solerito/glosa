@@ -9,14 +9,15 @@ import {
   type SortKey,
   sortModules,
 } from "../../project/coverage";
-import { unreadText } from "../../project/summary";
-import { coverageTexts, summaryTexts } from "../../texts/es-project";
+import { unreadFiles, unreadText } from "../../project/summary";
+import { coverageTexts, someUnread, summaryTexts } from "../../texts/es-project";
 import { referenceTexts } from "../../texts/es-reference";
 import { Button } from "../button";
 import { Notice } from "../notice";
 import { Go, linkClass, MoreList } from "../reference/parts";
 import { formatNumber } from "./format";
 import { ScreenTitle } from "./screen-title";
+import { usePageTitle } from "./use-page-title";
 import { useReveal } from "./use-reveal";
 
 const texts = coverageTexts;
@@ -90,6 +91,8 @@ export function Coverage({ project }: { project: StoredProject }) {
   const { documented, total } = model.coverage;
   const percent = percentOf(documented, total);
   const unread = unreadText(model);
+  const failed = unreadFiles(model);
+  usePageTitle(texts.metaTitle);
 
   return (
     <div className="space-y-8">
@@ -99,6 +102,7 @@ export function Coverage({ project }: { project: StoredProject }) {
           {model.name}
         </p>
       </header>
+      {!unread && failed > 0 && <Notice kind="warning">{someUnread(failed)}</Notice>}
       {unread ? (
         <Notice kind="error">{unread}</Notice>
       ) : percent === null ? (
@@ -118,7 +122,7 @@ export function Coverage({ project }: { project: StoredProject }) {
           <section className="max-w-2xl space-y-3">
             <h2 className="font-semibold text-lg leading-7">{texts.missing}</h2>
             {rows.missing.length === 0 ? (
-              <p>{texts.complete}</p>
+              <p>{failed > 0 ? texts.completeRead : texts.complete}</p>
             ) : (
               <>
                 <p className="text-faded">{texts.missingNote}</p>

@@ -139,18 +139,18 @@ export function DiagramTable({
                   {cell(texts.to, name(edge.to))}
                   {cell(
                     texts.kind,
-                    [
-                      texts.kinds[edge.kind] ?? edge.kind,
-                      edge.label,
-                      edge.weight > 1 ? texts.times(edge.weight) : null,
-                    ]
-                      .filter(Boolean)
-                      .join(" "),
+                    <>
+                      {texts.kinds[edge.kind] ?? edge.kind}
+                      {edge.label && (
+                        <>
+                          {" "}
+                          <span translate="no">{edge.label}</span>
+                        </>
+                      )}
+                      {edge.weight > 1 && ` ${texts.times(edge.weight)}`}
+                    </>,
                   )}
-                  {cell(
-                    texts.certainty,
-                    edge.confidence === "ambiguous" ? texts.possible : texts.sure,
-                  )}
+                  {cell(texts.certainty, edge.confidence === "exact" ? texts.sure : texts.possible)}
                   {cell(
                     texts.cycle,
                     edge.inCycle ? (

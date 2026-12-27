@@ -124,11 +124,15 @@ describe("empty diagrams say only what has been looked at", () => {
       return bareOf(filtered, asked, chosen(), graphOf(filtered, asked));
     };
     // `caller` llama a `out` y nadie la llama.
-    expect(lone("callers")?.text).toBe("Nada del proyecto la llama, con estos filtros.");
+    expect(lone("callers")?.text).toBe(
+      "No se ha visto ninguna llamada directa hacia ella, con estos filtros.",
+    );
     expect(labels(lone("callers")?.actions)).toEqual(["Ver las dos direcciones"]);
     const out = params({ kind: "calls", symbol: idOf(filtered, "out"), direction: "callees" });
     const found = bareOf(filtered, out, chosen(), graphOf(filtered, out));
-    expect(found?.text).toBe("No llama a nada del proyecto, con estos filtros.");
+    expect(found?.text).toBe(
+      "No se ha visto que llame directamente a nada del proyecto, con estos filtros.",
+    );
   });
 
   it("R14: offers only the filters that hide something", () => {

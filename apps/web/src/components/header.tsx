@@ -50,6 +50,22 @@ function focusTitle() {
   target.focus({ preventScroll: true });
 }
 
+/** Soltar un archivo aquí no abre nada, y tampoco saca de la página. */
+export function useIgnoreDrops(enabled = true) {
+  useEffect(() => {
+    if (!enabled) return;
+    const ignore = (event: DragEvent) => {
+      if (event.dataTransfer?.types.includes("Files")) event.preventDefault();
+    };
+    window.addEventListener("dragover", ignore);
+    window.addEventListener("drop", ignore);
+    return () => {
+      window.removeEventListener("dragover", ignore);
+      window.removeEventListener("drop", ignore);
+    };
+  }, [enabled]);
+}
+
 /**
  * Cabecera. Por debajo de 900 px las secciones y el índice van en un panel. `dialog` modal ya
  * cierra con Escape y encierra el foco.
@@ -61,6 +77,7 @@ export function Header({
   action,
   tools,
   privacy = false,
+  ignoreDrops = false,
 }: {
   /** Sin él, el nombre no es un enlace. */
   homeHref?: string;
@@ -71,7 +88,10 @@ export function Header({
   tools?: ReactNode;
   /** El enlace a la privacidad; por debajo de 900 px, dentro del panel si lo hay. */
   privacy?: boolean;
+  /** Para las páginas que no abren archivos: la de «no existe» no puede usar el `hook`. */
+  ignoreDrops?: boolean;
 }) {
+  useIgnoreDrops(ignoreDrops);
   const [open, setOpen] = useState(false);
   const panel = useRef<HTMLDialogElement>(null);
   const opener = useRef<HTMLButtonElement>(null);

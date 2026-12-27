@@ -1,6 +1,6 @@
 import type { ReferenceData } from "../../project/reference";
-import { unreadText } from "../../project/summary";
-import { failReasonText } from "../../texts/es-project";
+import { isTruncated, unreadText } from "../../project/summary";
+import { failReasonText, summaryTexts } from "../../texts/es-project";
 import { referenceTexts } from "../../texts/es-reference";
 import { InlineText } from "../comment";
 import { Notice } from "../notice";
@@ -39,6 +39,7 @@ export function ReferenceHome({ data }: { data: ReferenceData }) {
         </p>
       </header>
 
+      {isTruncated(data.model) && <Notice kind="warning">{summaryTexts.truncated}</Notice>}
       {unread && <Notice kind="error">{unread}</Notice>}
 
       {!unread && (

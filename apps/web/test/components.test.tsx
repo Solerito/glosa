@@ -267,7 +267,11 @@ describe("pieces", () => {
 
 describe("R6 ReferenceHome", () => {
   it("says that a project has no modules and no endpoints", () => {
-    const data = { ordered: [], endpoints: [], model: { name: "demo", files: [] } };
+    const data = {
+      ordered: [],
+      endpoints: [],
+      model: { name: "demo", files: [], diagnostics: [] },
+    };
     render(<ReferenceHome data={data as unknown as ReferenceData} />);
 
     expect(screen.getByText("No hay ningún módulo que enseñar.")).toBeTruthy();

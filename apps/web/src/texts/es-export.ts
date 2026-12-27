@@ -4,6 +4,7 @@
  */
 
 export const exportTexts = {
+  metaTitle: "Exportar · Glosa",
   title: "Exportar",
   lead: "La documentación del proyecto en Markdown, dentro de un .zip. Se prepara en tu navegador.",
   contents: "Lo que lleva el zip",
@@ -47,7 +48,8 @@ export const exportTexts = {
   retry: "Reintentar",
   progressLabel: "Preparación del zip",
   preparing: "Preparando las páginas…",
-  count: (done: string, total: string) => `${done} de ${total} archivos.`,
+  count: (done: string, total: string) =>
+    `${done} de ${total} ${total === "1" ? "archivo" : "archivos"}.`,
   done: "Descargado:",
   failed:
     "No se ha podido preparar el zip; puede haber faltado memoria. El proyecto sigue abierto. Reintenta y, si vuelve a fallar, copia los módulos que necesites desde la referencia.",
