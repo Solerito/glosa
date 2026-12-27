@@ -24,6 +24,27 @@ const PASSWORD_NAME = new RegExp(
 );
 export const namesPassword = (name: string): boolean => PASSWORD_NAME.test(name);
 
+/** Un nombre de campo más largo no existe. */
+const MAX_NAME = 80;
+
+/** Una parte de un nombre: letras y, si acaso, un número corto. `Passw0rd` no lo es. */
+const NAME_PART = /^[A-Za-z]+\d{0,2}$/;
+const LOWER_CAMEL = /^[a-z]+(?:[A-Z][a-z]*)+\d{0,2}$/;
+const HOLDS_KEY = /pass|pwd|secret|token/i;
+
+/**
+ * El nombre de una opción, de una columna o de un campo, como `smtp_pass`, `Database:Password` o
+ * `dbPassword`, o un selector, como `#password`. Solo lo miran las formas de la 3.9 que leen un
+ * respaldo: en ellas, un texto así puede ser lo que se pide y no lo que vale.
+ */
+export function isLookupName(value: string): boolean {
+  if (value.length > MAX_NAME || !HOLDS_KEY.test(value)) return false;
+  const isPart = (part: string) => NAME_PART.test(part);
+  if (/^[#.]/.test(value)) return value.slice(1).split(/[-_]/).every(isPart);
+  const parts = value.split(/[_:.]/);
+  return parts.every(isPart) && (parts.length > 1 || LOWER_CAMEL.test(value));
+}
+
 /**
  * Las palabras de las que están hechos los nombres de campo (R2 de la 3.8). Lista cerrada: un texto
  * hecho solo de ellas, como `"confirm_password"`, nombra algo y no es una clave.
@@ -43,9 +64,6 @@ const FIELD_WORDS = new Set(
     "service provider controller module manager store handler factory jwt"
   ).split(" "),
 );
-/** Un nombre de campo más largo no existe. */
-const MAX_NAME = 80;
-
 /** Hecho solo de palabras de la lista, partidas por `_`, `-`, blancos y mayúsculas. */
 export function isFieldName(value: string): boolean {
   if (value.length > MAX_NAME) return false;

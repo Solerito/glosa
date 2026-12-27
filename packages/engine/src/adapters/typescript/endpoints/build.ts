@@ -1,6 +1,6 @@
 // De lo apuntado a los enrutadores, endpoints y montajes del archivo (R1 a R13 de la 1.5).
 import type { FilePath, Span } from "../../../model/project";
-import type { ExtractedEndpoint, RawConstant, RawMount, RawRouter } from "../../types";
+import type { ExtractedEndpoint, RawAlias, RawConstant, RawMount, RawRouter } from "../../types";
 import type { Context, Draft } from "../context";
 import type { Resolved } from "../exports";
 import { exportedName, MAX_NAME, Names, type Target } from "./bindings";
@@ -28,6 +28,7 @@ export interface Routes {
   endpoints: { endpoint: ExtractedEndpoint; draft: Draft | null }[];
   mounts: RawMount[];
   constants: RawConstant[];
+  aliases: RawAlias[];
   complete: boolean;
 }
 
@@ -46,6 +47,7 @@ function dottedName({ root, rest }: Ref): string {
 }
 
 type Method = ExtractedEndpoint["method"];
+const KNOWN_METHODS: ReadonlySet<string> = new Set(VERBS.values());
 /** `null`: la lista está llena y no hace falta seguir. */
 type Add = (endpoint: ExtractedEndpoint, draft?: Draft | null) => boolean;
 
@@ -60,6 +62,7 @@ class Builder {
     endpoints: [],
     mounts: [],
     constants: [],
+    aliases: [],
     complete: true,
   };
   private readonly seen = new Set<string>();
@@ -148,16 +151,34 @@ class Builder {
     return this.context.spanBetween({ start, end });
   }
 
+  /** Los escritos, los que dicen las constantes y si alguno puede ser cualquiera. */
+  private methodsOf({ methods, named, isOpen }: Extract<RouteCall, { kind: "verb" }>) {
+    const found = new Set(methods);
+    let unknown = isOpen === true;
+    for (const parts of named ?? []) {
+      const chunks = this.texts.resolve(parts);
+      if (!chunks.every(({ fixed }) => fixed)) unknown = true;
+      else {
+        const written = chunks.map(({ text }) => text).join("");
+        const method = written.toUpperCase();
+        if (KNOWN_METHODS.has(method)) found.add(method);
+      }
+    }
+    // Sin saber uno, puede ser cualquier verbo: un solo `ANY`, como probable (R3).
+    return { methods: unknown ? ["ANY"] : [...found], isOpen: unknown };
+  }
+
   private verb(call: Extract<RouteCall, { kind: "verb" }>, target: Exclude<Target, "nest" | null>) {
     const { framework, router, isRoot } = target;
+    const { methods, isOpen } = this.methodsOf(call);
     const handler = this.handler(call.handler);
     const at = { path: this.path, span: this.span(call) };
     for (const written of call.paths) {
       if (framework === null && !this.looksLikeRoute(written)) continue;
       const { path, rawPath, isExact } = this.value(written);
       // Sin nombre, solo se sabe que está entero si es la aplicación.
-      const confidence = isExact && (router !== null || isRoot) ? "exact" : "inferred";
-      for (const method of call.methods as Method[]) {
+      const confidence = isExact && !isOpen && (router !== null || isRoot) ? "exact" : "inferred";
+      for (const method of methods as Method[]) {
         const endpoint: ExtractedEndpoint = {
           method,
           path,
@@ -418,6 +439,14 @@ export function readRoutes(
   builder.next(exported);
   builder.constants();
   const { routes } = builder;
+  for (const alias of builder.names.aliases()) {
+    if (alias.name.length > MAX_NAME || alias.of.length > MAX_NAME) continue;
+    if (routes.aliases.length >= MAX_ROUTES) {
+      routes.complete = false;
+      break;
+    }
+    routes.aliases.push(alias);
+  }
   routes.endpoints.sort((a, b) => a.endpoint.at.span.startOffset - b.endpoint.at.span.startOffset);
   routes.complete &&= !collector.cut;
   return routes;

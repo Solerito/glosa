@@ -306,7 +306,7 @@ function Editor({ session, target, savingProject, removed }: Target & { session:
           <ul>
             {outside.map((section, at) => (
               <li key={section.id} className="flex flex-wrap items-center gap-x-4">
-                <span className="min-w-40">{sectionName(section)}</span>
+                <span className="min-w-[min(10rem,100%)]">{sectionName(section)}</span>
                 <Button
                   variant="quiet"
                   data-focus={`add:${section.id}`}

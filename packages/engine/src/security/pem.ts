@@ -10,9 +10,12 @@ const HEADER = /^(?:Proc-Type|DEK-Info|Version|Comment|Charset|Hash|MessageID):/
 /** Con menos, lo que sigue a una marca sin cerrar no parece una clave. */
 const MIN_FIRST_LINE = 16;
 
-/** La línea se escribe con una llamada, como `sb.AppendLine("`, o es de una lista de YAML. */
+/**
+ * La línea se escribe con una llamada, como `sb.AppendLine("` o, encadenada, `.AppendLine("`; es una
+ * cadena de C# con su marca, como `$"`, o es de una lista de YAML.
+ */
 const LEAD =
-  /^[ \t]*(?:(?:[A-Za-z_$][\w$]{0,60}\.){0,4}[A-Za-z_$][\w$]{0,60}\([ \t]*[@$]{0,2}(?=["'`])|-[ \t]+)/;
+  /^[ \t]*(?:(?:\??\.)?(?:[A-Za-z_$][\w$]{0,60}\.){0,4}[A-Za-z_$][\w$]{0,60}\([ \t]*[@$]{0,2}(?=["'`])|[@$]{1,2}(?=["'])|-[ \t]+)/;
 const BEFORE = new Set(" \t\"'`*#>+,");
 const AFTER = new Set(" \t\"'`+,;\\)]");
 

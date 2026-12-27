@@ -56,6 +56,29 @@ const inputKey = (jobId: string) => jobId.split(":")[0];
 const UNREADABLE = { size: 0, arrayBuffer: () => Promise.reject(new Error("unreadable")) };
 
 /**
+ * WebKit compara la fecha del archivo al segundo, y la calcula restando dos relojes: si cae en un
+ * segundo exacto, como al descomprimir un zip, cada lectura falla a suertes con `NotFoundError`. Se
+ * vuelve a leer; `gaveUp` avisa de que ni así.
+ */
+const READ_TRIES = 40;
+function retried(source: BinarySource, gaveUp?: () => void): BinarySource {
+  return {
+    size: source.size,
+    async arrayBuffer() {
+      for (let left = READ_TRIES; ; left -= 1) {
+        try {
+          return await source.arrayBuffer();
+        } catch (error) {
+          if (left > 1 && (error as { name?: string } | null)?.name === "NotFoundError") continue;
+          gaveUp?.();
+          throw error;
+        }
+      }
+    },
+  };
+}
+
+/**
  * Las fuentes de una carpeta, como las lee el motor: lo que la página marcó como ilegible falla y
  * queda anotado, y el resto se puede pedir por adelantado.
  */
@@ -95,10 +118,16 @@ export function createHandler({ parser, highlighter, post, now, hash }: HandlerC
     const key = inputKey(jobId);
     if (opened && opened.key === key) return opened;
     opened = undefined;
-    const source = input.kind === "files" ? prepare(input, ahead.wrap) : input;
+    /** El zip no se ha podido leer: el motor no lo distingue de uno dañado. */
+    let unread = false;
+    const source =
+      input.kind === "files"
+        ? prepare(input, (data) => ahead.wrap(retried(data)))
+        : { ...input, data: retried(input.data, () => (unread = true)) };
     const result = await openInput(source, languageAdapters);
     if (!result.ok) {
-      post({ type: "failure", jobId, code: result.code, params: result.params });
+      if (unread) postWeb({ type: "failure", jobId, code: "file-unreadable", params: {} });
+      else post({ type: "failure", jobId, code: result.code, params: result.params });
       return null;
     }
     const files = source.kind === "files" ? source.files : [];

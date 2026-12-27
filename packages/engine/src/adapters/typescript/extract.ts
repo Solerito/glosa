@@ -3,7 +3,7 @@ import { createSymbolIds, moduleId } from "../../model/ids";
 import type { Diagnostic, DocComment, ExportEntry, FilePath, SymbolId } from "../../model/project";
 import { fillSymbols, limitWarning, lineCount, syntaxWarning } from "../shared/result";
 import { whatFits } from "../shared/size";
-import type { ExtractedSymbol, ExtractInput, FileExtraction } from "../types";
+import type { ExtractedSymbol, ExtractInput, FileExtraction, LinkHints } from "../types";
 import { type Comment, collectComments } from "./comments";
 import { Context, type Draft, type Item, type LanguageRules } from "./context";
 import { declare, isClass, isFunction, queue, type Statement } from "./declarations";
@@ -241,7 +241,23 @@ function withHandlers(
   });
 }
 
-export function extractFile(input: ExtractInput, rules: LanguageRules): FileExtraction {
+/** Los campos con una función que han salido. */
+function heldFunctions(
+  { symbols }: FileExtraction,
+  { drafts }: Context,
+  ids: ReadonlyMap<Draft, SymbolId>,
+): SymbolId[] {
+  const kept = new Set<SymbolId>(symbols.map(({ id }) => id));
+  return drafts.flatMap((draft) => {
+    const id = draft.holdsFunction ? ids.get(draft) : undefined;
+    return id !== undefined && kept.has(id) ? [id] : [];
+  });
+}
+
+export function extractFile(
+  input: ExtractInput,
+  rules: LanguageRules,
+): FileExtraction & LinkHints {
   const { path, source, tree, signal } = input;
   const root = tree.rootNode;
   const context = new Context(source, collectComments(source, tree), rules);
@@ -284,7 +300,7 @@ export function extractFile(input: ExtractInput, rules: LanguageRules): FileExtr
     ...[...context.limits].map((limit) => limitWarning(path, limit)),
   ];
 
-  const result: FileExtraction = {
+  const result: FileExtraction & LinkHints = {
     module: {
       id: moduleId(path),
       path,
@@ -304,6 +320,7 @@ export function extractFile(input: ExtractInput, rules: LanguageRules): FileExtr
     mounts: routes.mounts,
     routers: routes.routers,
     constants: routes.constants,
+    ...(routes.aliases.length > 0 && { aliases: routes.aliases }),
     diagnostics: warnings(),
   };
   const { complete, free } = fillSymbols(result, toSymbols(context, path, ids), entries);
@@ -311,5 +328,7 @@ export function extractFile(input: ExtractInput, rules: LanguageRules): FileExtr
   if (!fillReferences(result, context, usage, ids, free)) context.limits.add("references");
   result.diagnostics = warnings();
   result.endpoints = withHandlers(result, routes, ids);
+  const held = heldFunctions(result, context, ids);
+  if (held.length > 0) result.callables = held;
   return result;
 }

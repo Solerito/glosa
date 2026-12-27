@@ -456,10 +456,8 @@ export function loadSession(project: StoredProject, target: string | null): Prom
         }
         return sections;
       };
-      const inView = () => {
-        const now = projectStore.getState();
-        return "project" in now && ready.get(now.project) === created;
-      };
+      // También el apartado en memoria: cerrar se lo llevaría.
+      const inView = () => projectStore.keeps(project) && ready.get(project) === created;
       const storage = { read: readDraft, save: saveDraft };
       const existing = findReadme(project, (text) => redactSecrets(text).count > 0);
       const created: ReadmeSession = createReadmeSession(

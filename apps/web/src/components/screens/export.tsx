@@ -24,7 +24,7 @@ const WAITING =
 function Entry({ name, what }: { name: string; what: string }) {
   return (
     <div className="flex flex-wrap items-baseline gap-x-4 py-1.5">
-      <dt className="w-36 flex-none font-mono text-sm" translate="no">
+      <dt className="w-36 max-w-full flex-none font-mono text-sm" translate="no">
         {name}
       </dt>
       <dd className="min-w-0 flex-[1_1_12rem]">{what}</dd>

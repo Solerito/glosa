@@ -50,6 +50,8 @@ export interface Draft extends Omit<SymbolInput, "doc">, Qualified {
   doc: SymbolNode["doc"];
   /** La pone una cláusula `export { … }` o `module.exports`. */
   exportedByName: boolean;
+  /** Un campo al que se le da una función: se puede llamar, como quien atiende una ruta. */
+  holdsFunction?: boolean;
 }
 
 /** Una sentencia pendiente de mirar, con el `namespace` que la contiene. */

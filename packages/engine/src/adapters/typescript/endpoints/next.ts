@@ -48,7 +48,11 @@ const isHidden = (folder: string) =>
 function folderOf(written: readonly string[], kind: Folder["kind"]): Folder | null {
   if (written.some((folder) => folder.startsWith("_"))) return null;
   const rawPath = `/${written.join("/")}`.slice(0, MAX_PATH);
-  const shown = kind === "app" ? written.filter((folder) => !isHidden(folder)) : written;
+  // En `app`, `%5F` es como se escribe una carpeta que empieza por `_` y sí es una ruta (R5).
+  const shown =
+    kind === "app"
+      ? written.filter((folder) => !isHidden(folder)).map((f) => f.replace(/^%5f/i, "_"))
+      : written;
   const text = `/${shown.map(segment).join("/")}`.slice(0, MAX_PATH);
   return { kind, path: pathOf([{ text, fixed: true }]).path, rawPath };
 }

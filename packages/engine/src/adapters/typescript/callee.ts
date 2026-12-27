@@ -11,7 +11,13 @@ export interface Callee {
   node: SyntaxNode;
 }
 
-const NAMES = new Set(["identifier", "type_identifier", "property_identifier"]);
+const NAMES = new Set([
+  "identifier",
+  "type_identifier",
+  "property_identifier",
+  // `{ handler }` es `handler`.
+  "shorthand_property_identifier",
+]);
 const EXPRESSION = { receiver: { kind: "expression" }, root: null } as const;
 
 /** Si `this` y `super` son los de una clase. Dentro de una `function` o de un objeto, ninguno. */

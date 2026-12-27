@@ -45,7 +45,7 @@ export function partsOf(
     const fixed = literalText(source, node);
     if (fixed !== null) parts.push({ kind: "text", text: fixed.slice(0, MAX_PATH + 1) });
     else if (node.type === "template_string") templateParts(source, node, pending);
-    else if (node.type === "identifier") {
+    else if (node.type === "identifier" || node.type === "shorthand_property_identifier") {
       const name = source.slice(node.startIndex, node.endIndex);
       parts.push({ kind: "name", name, key: ask(name), code: codeOf(source, node) });
     } else if (node.type === "binary_expression") {

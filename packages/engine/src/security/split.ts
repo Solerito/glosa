@@ -3,7 +3,7 @@
 // sola vez y lo hallado se reparte entre sus trozos.
 import { type Finding, newGroup } from "./finding";
 import { knownFormats } from "./formats";
-import { closingOf, finder, isLineComment, isQuote, skipBlank } from "./literals";
+import { closingOf, finder, isQuote, newWalk, skipBlank, type Walk } from "./literals";
 
 /** Lo que puede ir pegado a la comilla que abre un trozo. */
 const PREFIX = /(?:[rRbBuUfF]{1,2}|[@$]{1,4})?(?=["'`])/y;
@@ -14,9 +14,7 @@ type Finder = (from: number) => number;
 interface Finders {
   commentEnd: Finder;
   lineEnd: Finder;
-  /** Los saltos de línea de blancos y comentarios por los que ya se ha pasado, y el último. */
-  seen: Set<number>;
-  last: number;
+  walk: Walk;
 }
 
 /**
@@ -29,36 +27,9 @@ interface Segments {
   lengths: number[];
 }
 
-/**
- * Lo que sigue a `from` tras los blancos y comentarios. Se recuerda por dónde se ha pasado: ante un
- * bloque de comentarios, cada comilla de dentro lo volvería a recorrer entero.
- */
-function afterBlank(text: string, from: number, stop: number, finders: Finders): number {
-  const blank = { lines: false, stop, commentEnd: finders.commentEnd, lineEnd: finders.lineEnd };
-  const walked: number[] = [];
-  let isKnown = false;
-  let at = from;
-  while (true) {
-    at = skipBlank(text, at, blank);
-    if (at < stop && isLineComment(text, at)) {
-      const end = finders.lineEnd(at);
-      at = end < 0 || end > stop ? stop : end;
-    }
-    if (at >= stop || text.charAt(at) !== "\n") break;
-    if (finders.seen.has(at) && finders.last > at && finders.last < stop) {
-      isKnown = true;
-      at = finders.last;
-    } else walked.push(at);
-    at += 1;
-  }
-  const last = walked.at(-1);
-  if (last !== undefined) {
-    if (!isKnown && !finders.seen.has(walked[0] as number)) finders.seen.clear();
-    for (const line of walked) finders.seen.add(line);
-    finders.last = isKnown ? Math.max(finders.last, last) : last;
-  }
-  return at;
-}
+/** Lo que sigue a `from` tras los blancos, los comentarios y las líneas. */
+const afterBlank = (text: string, from: number, stop: number, finders: Finders): number =>
+  skipBlank(text, from, { lines: true, stop, ...finders });
 
 /**
  * La comilla que abre el trozo siguiente al que se cierra en `at`, o `-1`. En medio puede haber
@@ -103,8 +74,7 @@ function chains(text: string): { joined: string; segments: Segments } {
   const finders: Finders = {
     commentEnd: finder(text, "*/"),
     lineEnd: finder(text, "\n"),
-    seen: new Set(),
-    last: -1,
+    walk: newWalk(),
   };
   let length = 0;
   /** La última comilla de cada clase, que es la que abre lo que la siguiente cierra. */

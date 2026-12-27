@@ -56,6 +56,12 @@ export interface PreparesSource {
   prepare?: (source: string) => string;
 }
 
+/** Un lenguaje con archivos de configuración que heredan de otros, que se llaman como sea. */
+export interface ExtendsConfigs {
+  /** Cómo se pueden llamar, sin carpeta, los archivos de los que hereda el de ruta `path`. */
+  extendedNames?: (path: FilePath, text: string) => string[];
+}
+
 /** Un lenguaje cuyos archivos se agrupan en proyectos que comparten lo que abren. */
 export interface HasUnits {
   unitOf?: (path: FilePath, index: ProjectIndex) => ProjectUnit;
@@ -253,6 +259,20 @@ export interface RawVerbs {
   methods: Endpoint["method"][];
   /** La lista está escrita de forma que no se lee: puede ser cualquiera. */
   isUnknown?: boolean;
+}
+
+/** Lo que un adaptador puede decirle además al enlazador, sin cambiar el contrato. */
+export interface LinkHints {
+  /** Lo que guarda una función sin ser una, como un campo con una flecha: puede atender una ruta. */
+  callables?: SymbolId[];
+  /** Nombres del módulo que son otro enrutador, como `const api = router`. */
+  aliases?: RawAlias[];
+}
+
+export interface RawAlias {
+  name: string;
+  /** A qué enrutador del módulo, o a qué importado, se refiere. */
+  of: string;
 }
 
 export interface RawConstant {

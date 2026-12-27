@@ -8,9 +8,11 @@ import { loadDiff } from "../../features/readme/diff/load";
 import { ReadmeScreen } from "../../features/readme/readme-screen";
 import { readySession } from "../../features/readme/session";
 import {
+  claimEntry,
   entryKey,
   readRoute,
   takeScroll,
+  useEntryOwner,
   useHash,
   useProjectId,
   VIEWS,
@@ -82,20 +84,32 @@ export function Project() {
   const save = useSave();
   const wanted = useProjectId();
 
-  // Manda la dirección: al recargar, con un enlace y con Atrás. Salvo con una apertura en marcha, que
-  // no se corta por navegar (una descarga puede durar).
+  // Manda la dirección: al recargar, con un enlace y con Atrás. Salvo con una apertura o un análisis
+  // en marcha, que no se cortan por navegar.
+  const busy = state.status === "opening" || state.status === "analyzing";
   const current = "id" in state ? state.id : null;
-  const elsewhere = state.status !== "opening" && wanted !== null && wanted !== current;
+  const elsewhere = !busy && wanted !== null && wanted !== current;
+  // Las entradas sin identificador dicen de quién son con un número.
+  const asked = useEntryOwner();
+  const owner = projectStore.getOwner();
+  const other = !busy && wanted === null && asked !== null && asked !== owner;
   useEffect(() => {
-    if (elsewhere) void projectStore.openSaved(wanted);
-  }, [elsewhere, wanted]);
+    if (elsewhere || other) projectStore.follow(wanted, asked);
+  }, [elsewhere, other, wanted, asked]);
+  // En el mismo pintado en el que Next apunta la dirección: un cambio del historial más tarde puede
+  // cruzarse con un Atrás.
+  useLayoutEffect(() => {
+    if (!elsewhere && !other) claimEntry();
+  });
+  // La entrada es de otro proyecto: el que hay no se enseña en ella.
+  const foreign = elsewhere || (other && state.status !== "idle");
   // El HTML del servidor no conoce el fragmento: hasta leerlo no se sabe si hay proyecto.
   const hydrated = useHydrated();
   // La posición de la página no se pone hasta que está lo que pide la dirección.
-  const settled = hydrated && !elsewhere && state.status !== "restoring";
+  const settled = hydrated && !foreign && state.status !== "restoring";
 
   const project =
-    !elsewhere && (state.status === "done" || state.status === "saved") ? state.project : null;
+    !foreign && (state.status === "done" || state.status === "saved") ? state.project : null;
   // Lo que se descarga tarde, ya: referencia y colores tienen que seguir sin red.
   useEffect(() => {
     if (!project) return;
@@ -120,8 +134,8 @@ export function Project() {
         .filter((id) => state.status === "done" || id !== "revision")
         .map((id) => ({ label: VIEWS[id].section, href: viewHref(id), current: id === shown }))
     : [];
-  const notice =
-    project && (state.status === "done" || save === "removed") ? <SaveNotice save={save} /> : null;
+  // Está siempre que hay proyecto, para que se oiga lo que cambie.
+  const notice = project ? <SaveNotice save={save} /> : null;
 
   if (project && shown === "referencia") {
     return (
@@ -195,16 +209,37 @@ export function Project() {
   }
 
   if (!hydrated) {
+    const title = "font-medium text-[2rem] leading-10";
     screen = (
       <>
         {/* Sin `ScreenTitle`: dura lo que tarda en llegar el código y no toma el foco. */}
-        <h1 className="font-medium text-[2rem] leading-10">{projectTexts.loading}</h1>
+        <h1 className={`${title} noscript:hidden`}>{projectTexts.loading}</h1>
         <noscript>
-          <p>{es.home.noScript}</p>
+          <h1 className={title}>{es.home.noScript}</h1>
         </noscript>
+        {/* La zona que anuncia está antes de que se vea, para que el aviso se oiga. */}
+        <div className="mt-4 noscript:hidden" aria-live="polite">
+          <div className="late space-y-4">
+            <p>{projectTexts.stuck}</p>
+            <Link href="/" className={homeLink}>
+              {projectTexts.home}
+            </Link>
+          </div>
+        </div>
       </>
     );
-  } else if (elsewhere) screen = opening;
+  } else if (elsewhere || (other && projectStore.holds(asked))) screen = opening;
+  else if (foreign) {
+    screen = (
+      <div className="space-y-4">
+        <ScreenTitle>{savedProjectTexts.missing}</ScreenTitle>
+        <p>{savedProjectTexts.missingBody}</p>
+        <Link href="/" className={homeLink}>
+          {projectTexts.home}
+        </Link>
+      </div>
+    );
+  }
 
   // El dibujo usa el ancho de la ventana; lo demás de esa pantalla sigue en la columna.
   const wide = project !== null && shown === "diagramas";

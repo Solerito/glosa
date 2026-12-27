@@ -3,8 +3,8 @@
 // else "…"` y `get(Keys.DbPassword, "…")`. El nombre lo dice él, no lo que se asigne.
 import type { Finding } from "./finding";
 import { isDisplayed, isNamedKey } from "./judge";
-import { closingOf } from "./literals";
-import { KEY_NAME, namesPassword } from "./names";
+import { closingOf, nearest, skipBlank } from "./literals";
+import { isLookupName, KEY_NAME, namesPassword } from "./names";
 import { findKeys, type Key, type Source, sourceOf, ValueReader } from "./values";
 import { zonesOf } from "./zones";
 
@@ -19,6 +19,9 @@ const CLOSERS =
 /** Con lo que sigue un respaldo o una rama. */
 const OPERATOR =
   /[ \t]{0,20}(?:\r?\n[ \t]{0,40})?(\|\||\?\?|or(?![\w$])|if(?![\w$])|\?(?![?.:=]))(?!=)/y;
+/** Lo que, negado, dice que la primera rama es la de cuando falta: `!env.X ? "…" : …`. */
+const NEGATED_READ =
+  /!(?:process\.env|import\.meta\.env|os\.environ|env|config|settings)[.[]["']?[\w$]{0,60}$/;
 /** Un nombre entre comillas que se le pide a algo: `env["…"]` o `get("…"`. */
 const QUOTED_READ = /(?:[\w$)\]]\[|([\w$]{1,60})(?:<[\w.?]{1,40}>)?\()[ \t]{0,4}["'][\w.:-]{0,60}$/;
 /** Las lecturas de C#: sin sus formas, no se entienden. */
@@ -43,10 +46,42 @@ const AHEAD = 200;
 const lineAfter = (text: string, from: number): string =>
   text.slice(from, from + AHEAD).split("\n", 1)[0] as string;
 
-function isCodeBeforeOr(text: string, index: number): boolean {
+/** Dónde empieza `a.b["c"]`, con su `!`, sabiendo dónde está su última parte. */
+function chainOf(text: string, index: number): number {
   let at = index;
   while (at > 0 && index - at < BEHIND && CHAIN.test(text.charAt(at - 1))) at -= 1;
+  return at;
+}
+
+function isCodeBeforeOr(text: string, index: number): boolean {
+  const at = chainOf(text, index);
   return BEFORE_OR.test(text.slice(Math.max(0, at - 16), at));
+}
+
+/**
+ * El operador que sigue a la lectura acabada en `from`, desde dónde se lee y dónde sigue. Entre
+ * medias puede haber líneas de comentario, pero no antes de un `or` o un `if`, que en un texto son
+ * palabras sueltas.
+ */
+function operatorAfter(text: string, from: number) {
+  let start = from;
+  OPERATOR.lastIndex = from;
+  let operator = OPERATOR.exec(text)?.[1];
+  if (operator === undefined) {
+    const at = skipBlank(text, from, {
+      lines: true,
+      stop: Math.min(text.length, from + AHEAD),
+      commentEnd: nearest(text, "*/"),
+      lineEnd: nearest(text, "\n"),
+    });
+    if (!/\/[/*]|#/.test(text.slice(from, at))) return null;
+    // El lector no salta líneas antes de un operador: se le pone delante de él.
+    start = at;
+    OPERATOR.lastIndex = at;
+    operator = OPERATOR.exec(text)?.[1];
+    if (operator === undefined || operator === "or" || operator === "if") return null;
+  }
+  return { operator, start, after: OPERATOR.lastIndex };
 }
 
 /** Lo que hay justo antes del nombre, con él. Se recorta solo si hace falta mirarlo. */
@@ -79,10 +114,9 @@ function afterRead(
   const { text } = source;
   CLOSERS.lastIndex = end;
   const closers = CLOSERS.exec(text)?.[0] ?? "";
-  OPERATOR.lastIndex = end + closers.length;
-  const operator = OPERATOR.exec(text)?.[1];
-  if (operator === undefined) return null;
-  const after = OPERATOR.lastIndex;
+  const next = operatorAfter(text, end + closers.length);
+  if (!next) return null;
+  const { operator, after } = next;
   // Cerrando una comilla, el nombre era un texto: solo cuenta si se le pide a algo.
   if (/^[ \t]{0,4}["'`]/.test(closers)) {
     const read = QUOTED_READ.exec(behindOf(text, index, end));
@@ -95,13 +129,13 @@ function afterRead(
     const [condition = "", other] = lineAfter(text, after).split(/(?<![\w$])else(?![\w$])/, 2);
     if (other === undefined || !condition.includes(name)) return null;
   }
-  if (operator === "?") {
+  if (operator === "?" && !NEGATED_READ.test(text.slice(chainOf(text, index), end))) {
     const branch = text.slice(after, after + AHEAD).split(":", 1)[0] as string;
     if (!branch.includes(name)) return null;
   }
   if (operator === "or" && !isCodeBeforeOr(text, index)) return null;
   // La cadena en la que está el nombre, si no se cierra antes.
-  const start = end + closers.length;
+  const { start } = next;
   const around = zone(index).quote;
   const enclosing = around && closingOf(text, index, around, false, start) < 0 ? around : null;
   return new ValueReader(source, start, enclosing).rest();
@@ -122,6 +156,7 @@ function afterConstant(
 }
 
 function take(found: Finding[], name: string, keys: Key[]): void {
-  const isExcluded = (value: string) => isDisplayed(value) || !isNamedKey(name, value);
+  const isExcluded = (value: string) =>
+    isDisplayed(value) || isLookupName(value) || !isNamedKey(name, value);
   findKeys(keys, found, undefined, isExcluded, namesPassword(name));
 }

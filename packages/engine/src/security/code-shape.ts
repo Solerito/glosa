@@ -62,15 +62,24 @@ export function isCodeShaped(value: string): boolean {
 
 const STRING = /"[^"\\\n]{0,40}"|'[^'\\\n]{0,40}'/g;
 
-/** Una llamada, como `readPassword()` o `req.headers.get("x")`, sin claves escritas dentro. */
+/** Lo que distingue el nombre de una función de una palabra: `readPassword`, `env.get` o `a_b`. */
+const FUNCTION_NAME = /^[a-z][^!]*?[._A-Z]/;
+
+/**
+ * Una llamada, como `readPassword()` o `req.headers.get("x")`, sin claves escritas dentro. `Summer(2024)`
+ * y `hunter2!()` no lo son: se piden un nombre de función y nada de cifras entre los paréntesis.
+ */
 export function isCodeCall(value: string): boolean {
   if (value.length > MAX_CODE || !/\)[;!?]?$/.test(value)) return false;
+  const name = value.slice(0, Math.max(0, value.indexOf("(")));
+  if (name.includes("!") || !FUNCTION_NAME.test(name)) return false;
   let hasKey = false;
   const bare = value.replace(STRING, (written) => {
     hasKey ||= looksLikeKey(written.slice(1, -1));
     return "x";
   });
-  return !hasKey && isCodeShaped(bare.replace(/,[ \t]{1,4}/g, ","));
+  if (hasKey || /\d/.test(bare.slice(name.length))) return false;
+  return isCodeShaped(bare.replace(/,[ \t]{1,4}/g, ","));
 }
 
 const MEMBER = /^[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+$/;
@@ -79,10 +88,14 @@ const HOLDER =
 
 /**
  * `config?.password` o `process.env.DB_PASSWORD!`: una referencia con signos (fallo 100 de la 3.9).
- * Solo de algo que guarda ajustes, o hasta un nombre de clave.
+ * Solo de algo que guarda ajustes, o hasta un nombre de clave. En una línea `.env` o de
+ * configuración un `!` suelto es de la clave, como en `conf.MyP4ss!`: ahí tiene que acabar en un
+ * nombre de clave y, además, guardar ajustes o llevar el signo en medio.
  */
-export function isSignedReference(value: string): boolean {
+export function isSignedReference(value: string, isSetting = false): boolean {
   const plain = value.replace(/\?\./g, ".").replace(/!(?=\.|$)/g, "");
   if (plain === value || !MEMBER.test(plain)) return false;
-  return HOLDER.test(plain) || endsAsKey(plain.slice(plain.lastIndexOf(".") + 1));
+  const isKey = endsAsKey(plain.slice(plain.lastIndexOf(".") + 1));
+  if (isSetting) return isKey && (HOLDER.test(plain) || /[?!]\./.test(value));
+  return isKey || HOLDER.test(plain);
 }

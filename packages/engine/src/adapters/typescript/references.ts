@@ -123,14 +123,16 @@ export function rawReferences(
   };
 
   const references: RawReference[] = [];
-  for (const { kind, name, receiver, owner, start, end } of uses) {
+  for (const { kind, name, receiver, owner, start, end, isOwn } of uses) {
     const { from, seen } = ownerOf(owner);
-    const key = `${kind} ${receiver.kind} ${receiver.kind === "name" ? receiver.name : ""} ${name}`;
+    const builtinName = isOwn === true || isBuiltinMethod(name);
+    const on = receiver.kind === "name" || receiver.kind === "type" ? receiver.name : "";
+    const key = `${kind} ${receiver.kind} ${on} ${name} ${builtinName}`;
     if (seen.has(key)) continue;
     if (references.length >= room) return { references, complete: false };
     seen.add(key);
     const span = context.spanBetween({ start, end });
-    references.push({ kind, from, name, span, receiver, builtinName: isBuiltinMethod(name) });
+    references.push({ kind, from, name, span, receiver, builtinName });
   }
   return { references, complete: true };
 }

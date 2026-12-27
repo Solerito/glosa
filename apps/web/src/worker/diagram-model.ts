@@ -70,7 +70,15 @@ export type DiagramEvent = { type: "diagram"; jobId: string } & Built;
 
 /** Lo que va y viene del worker: el protocolo del motor y lo de los diagramas, que es de la web. */
 export type WebRequest = EngineRequest | DiagramJob;
-export type WebEvent = EngineEvent | DiagramEvent;
+/** El archivo elegido no se ha podido leer: solo lo sabe quien lo lee. */
+type UnreadEvent = {
+  type: "failure";
+  jobId: string;
+  code: "file-unreadable";
+  params: Record<string, never>;
+};
+
+export type WebEvent = EngineEvent | DiagramEvent | UnreadEvent;
 
 const SLIM: { [List in ListName]: (item: Item<List>) => Slim[List] } = {
   modules: ({ id, name, path, language }) => ({ id, name, path, language }),

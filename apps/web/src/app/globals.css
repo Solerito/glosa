@@ -119,6 +119,18 @@
     }
   }
 
+  /* Sale solo si el código de la página no llega: sin él no hay quien lo diga. */
+  .late {
+    visibility: hidden;
+    animation: late 0s 10s forwards;
+  }
+
+  @keyframes late {
+    to {
+      visibility: visible;
+    }
+  }
+
   /*
    * Código anotado. `data-layout="flow"` es lo que llega del servidor: cada nota debajo de sus
    * líneas. Con sitio y JavaScript pasa a `margin` y las notas salen al margen.
@@ -639,6 +651,11 @@
     font-size: 0.875rem;
     line-height: 1.25rem;
     overflow-wrap: normal;
+  }
+
+  /* La tabla ya es de 14 px: su código no baja más. */
+  .markdown table code {
+    font-size: 1em;
   }
 
   .markdown th,

@@ -9,6 +9,7 @@ import { type Callee, calleeOf } from "./callee";
 import type { Context, Draft } from "./context";
 import { bindings } from "./declarations";
 import { Collector, type Place, ROUTE_WORDS } from "./endpoints/collect";
+import { DocumentedTypes } from "./endpoints/documented";
 import {
   callPath,
   type ImportClause,
@@ -19,7 +20,7 @@ import {
   requireNames,
 } from "./imports";
 import { type Container, declareName, IMPORTED, type Scope, ScopeLog, TYPE, VALUE } from "./scopes";
-import { namedChildren, type SyntaxNode, unwrap } from "./source";
+import { calledNode, namedChildren, type SyntaxNode, unwrap } from "./source";
 
 /** Cada cuántos nodos se mira si se ha cancelado. */
 
@@ -59,6 +60,12 @@ interface Frame {
   owner: Draft | null;
   /** La clase en cuyo cuerpo se está. */
   inside: Draft | null;
+  /** Se está dentro de una clase que no es un símbolo. */
+  localClass: boolean;
+  /** `this` es el de una clase que no es un símbolo: sus miembros no están en el proyecto. */
+  localThis: LocalClass | null;
+  /** El `extends` de la clase en la que se está. */
+  heritage: SyntaxNode | null;
   /** La función de la que son los `throw`. `null` si es local. */
   fn: Draft | null;
   /** El nombre de la función en la que se está; `""`, ninguna. */
@@ -90,6 +97,12 @@ class Walk {
   /** Los nombres que recibe cada `require("…")`, por su nodo. */
   readonly required = new Map<number, ImportedName[]>();
   readonly hasRequire: boolean;
+  /** Puede haber un `` tag<T>`x` ``, que la gramática no lee como una llamada. */
+  readonly hasTypedTags: boolean;
+  /** Las comparaciones que son parte de uno de esos ya apuntado. */
+  readonly tagParts = new Set<number>();
+  /** Solo en JavaScript: los tipos de los parámetros que dicen los comentarios. */
+  readonly documented: DocumentedTypes | null;
   top: Frame;
   depth = 0;
   /** El próximo bloque es el de un `try` con `catch`. */
@@ -105,6 +118,8 @@ class Walk {
     this.source = context.source;
     this.routes = new Collector(context.source, this.scopes, context.owners);
     this.hasRequire = /\brequire\b/.test(context.source);
+    this.hasTypedTags = context.rules.id === "typescript" && />[ \t]?`/.test(context.source);
+    this.documented = context.rules.jsDocTypes ? new DocumentedTypes(context) : null;
     this.nextImportWord = context.source.indexOf("import");
     this.pieces = context.drafts
       .map((draft) => ({ ...draft.hash.range, draft }))
@@ -120,6 +135,9 @@ class Walk {
       otherThis: false,
       owner: null,
       inside: null,
+      localClass: false,
+      localThis: null,
+      heritage: null,
       fn: null,
       fnName: "",
       caught: false,
@@ -213,11 +231,22 @@ class Walk {
     if (!written || this.top.inType) return;
     const callee = this.callee(written);
     if (!callee) return;
-    const { name, receiver, root, node } = callee;
+    const { name, node } = callee;
+    let { receiver, root } = callee;
     if (receiver.kind === "expression" && isBuiltinMethod(name)) return;
+    // `this.f()` de una clase local es de ella o de sus bases: no se busca por el nombre (R21).
+    const local = receiver.kind === "expression" ? this.top.localThis : null;
+    const word = local && thisWord(written);
+    const isOwn = Boolean(word);
+    // Lo que no define ella lo hereda: como `x.f()` con `x` del tipo de su base.
+    if (local?.base && (word === "super" || (word && !local.members.has(name)))) {
+      receiver = { kind: "type", name: local.base };
+      [root = null] = local.base.split(".", 1);
+    }
     const owner = this.ownerAt(this.cursor.startIndex);
     const { startIndex: start, endIndex: end } = node;
-    this.scopes.use({ kind, role, name, receiver, root, owner, start, end });
+    const use = { kind, role, name, receiver, root, owner, start, end };
+    this.scopes.use(isOwn ? { ...use, isOwn } : use);
   }
 
   addImport(kind: RawImport["kind"], clause: ImportClause, node: SyntaxNode): void {
@@ -227,6 +256,48 @@ class Walk {
 }
 
 type Use = Parameters<ScopeLog["use"]>[0];
+
+/** `this` o `super`, si es `this.f` o `super.f`, sin nada entre medias. */
+function thisWord(written: SyntaxNode): "this" | "super" | null {
+  const node = unwrap(written);
+  const object = node.type === "member_expression" ? node.childForFieldName("object") : null;
+  const word = object && unwrap(object).type;
+  return word === "this" || word === "super" ? word : null;
+}
+
+/** De una clase que no es un símbolo: lo que define y de quién hereda. */
+interface LocalClass {
+  base: string | null;
+  members: ReadonlySet<string>;
+}
+
+/** `Base` o `espacio.Base`: lo demás que se escriba tras `extends` no se sabe qué es. */
+const PLAIN_BASE = /^[\p{L}_$][\p{L}\p{N}_$.]*$/u;
+const MAX_BASE = 200;
+const MEMBER_NAMES: ReadonlySet<string> = new Set([
+  "property_identifier",
+  "private_property_identifier",
+]);
+
+function localClass(walk: Walk, body: SyntaxNode): LocalClass {
+  const { heritage } = walk.top;
+  let base = heritage ? (namedChildren(heritage)[0] ?? null) : null;
+  // En TypeScript va dentro de `extends_clause`; `implements` no da nada.
+  if (base?.type === "extends_clause") base = base.childForFieldName("value");
+  // Solo se lee el texto de lo que puede ser un nombre: `extends (class …)` mide lo que sea.
+  const isName =
+    base &&
+    (base.type === "identifier" || base.type === "member_expression") &&
+    base.endIndex - base.startIndex <= MAX_BASE;
+  const text = base && isName ? walk.context.text(base) : "";
+  const members = new Set<string>();
+  for (const member of namedChildren(body)) {
+    const name = member.childForFieldName("name") ?? member.childForFieldName("property");
+    // Un nombre calculado, `[x]`, no es ninguno y puede llevar el resto del archivo dentro.
+    if (name && MEMBER_NAMES.has(name.type)) members.add(walk.context.text(name));
+  }
+  return { base: PLAIN_BASE.test(text) ? text : null, members };
+}
 
 /** Un tipo solo se mira si dentro hay un `import("…")`. */
 const type: Handler = (walk) => {
@@ -249,14 +320,20 @@ function enterFunction(walk: Walk, node: SyntaxNode, self: boolean): Frame {
   frame.fnName = owner ? owner.qualifiedName : `/${node.startIndex}`;
   frame.caught = false;
   frame.self = self;
-  if (node.type !== "arrow_function") frame.otherThis = false;
+  if (node.type !== "arrow_function") {
+    frame.otherThis = false;
+    frame.localThis = null;
+  }
   return frame;
 }
 
 const functionDeclaration: Handler = (walk) => {
   const node = walk.cursor.currentNode;
   walk.declare(walk.top.scope, node.childForFieldName("name"));
-  if (!walk.context.owners.has(node.id)) walk.routes.localFunction(node, walk.place);
+  // También las del módulo que son un símbolo: en `use` son un middleware.
+  if (!walk.context.owners.has(node.id) || walk.top.scope.container) {
+    walk.routes.localFunction(node, walk.place);
+  }
   enterFunction(walk, node, false);
   return true;
 };
@@ -282,13 +359,17 @@ const arrow: Handler = (walk) => {
   const { scope } = enterFunction(walk, node, walk.top.self);
   const single = node.childForFieldName("parameter");
   walk.declare(scope, single);
-  if (single) walk.routes.parameter(single, null, walk.place, true, false);
+  if (single) {
+    const written = walk.documented?.before(single.startIndex)?.get(walk.context.text(single));
+    walk.routes.parameter(single, null, walk.place, true, false, written);
+  }
   return true;
 };
 
 const method: Handler = (walk) => {
-  const { kind, self } = walk.top;
-  enterFunction(walk, walk.cursor.currentNode, kind === "class-body" && self);
+  const { kind, self, localThis } = walk.top;
+  const frame = enterFunction(walk, walk.cursor.currentNode, kind === "class-body" && self);
+  frame.localThis = kind === "class-body" ? localThis : null;
   return true;
 };
 
@@ -304,7 +385,9 @@ const signature: Handler = (walk) => {
 const parameters: Handler = (walk) => {
   const { scope } = walk.top;
   let first = true;
-  for (const parameter of namedChildren(walk.cursor.currentNode)) {
+  const list = walk.cursor.currentNode;
+  const types = walk.top.muted ? null : walk.documented?.before(list.startIndex);
+  for (const parameter of namedChildren(list)) {
     const { type } = parameter;
     if (type === "required_parameter" || type === "optional_parameter") {
       const pattern = parameter.childForFieldName("pattern");
@@ -321,7 +404,8 @@ const parameters: Handler = (walk) => {
       }
     } else {
       walk.declare(scope, parameter);
-      walk.routes.parameter(parameter, null, walk.place, first, false);
+      const written = types?.get(walk.context.text(parameter));
+      walk.routes.parameter(parameter, null, walk.place, first, false, written);
     }
     first = false;
   }
@@ -366,6 +450,9 @@ const classNode: Handler = (walk) => {
   const frame = isLocal ? walk.enterScope("class") : walk.enter("class");
   walk.declare(isLocal ? frame.scope : outside, name, VALUE | TYPE);
   frame.owner = walk.context.owners.get(node.id) ?? null;
+  frame.localClass ||= frame.owner === null;
+  // Se guarda aquí: subir desde el cuerpo al padre cuesta lo que mida la anidación.
+  frame.heritage = namedChildren(node).find((child) => child.type === "class_heritage") ?? null;
   walk.routes.decoratedClass(node);
   return true;
 };
@@ -375,6 +462,8 @@ const classBody: Handler = (walk) => {
   const frame = walk.enter("class-body");
   frame.inside = kind === "class" ? owner : null;
   frame.self = frame.inside !== null;
+  frame.localThis =
+    kind === "class" && owner === null ? localClass(walk, walk.cursor.currentNode) : null;
   frame.otherThis = false;
   return true;
 };
@@ -522,11 +611,14 @@ const fieldDefinition: Handler = (walk) => {
 
 /** `this.router = Router()`. */
 const assignment: Handler = (walk) => {
-  const { owner } = walk.place;
-  if (!owner) return true;
   const node = walk.cursor.currentNode;
   const left = node.childForFieldName("left");
-  if (left?.type !== "member_expression") return true;
+  if (left?.type === "identifier") {
+    walk.routes.assignedTo(left, node.childForFieldName("right"), walk.place);
+    return true;
+  }
+  const { owner } = walk.place;
+  if (!owner || left?.type !== "member_expression") return true;
   const object = left.childForFieldName("object");
   const property = left.childForFieldName("property");
   if (object?.type !== "this" || !property) return true;
@@ -538,8 +630,9 @@ const assignment: Handler = (walk) => {
 const call: Handler = (walk) => {
   const { source, top } = walk;
   const node = walk.cursor.currentNode;
-  const callee = node.childForFieldName("function");
-  if (!callee) return true;
+  const written = node.childForFieldName("function");
+  if (!written) return true;
+  const callee = calledNode(written);
   if (callee.type === "import") {
     const specifier = callPath(source, node, false);
     if (specifier === null) return true;
@@ -562,6 +655,7 @@ const call: Handler = (walk) => {
         const property = callee.childForFieldName("property");
         const method = property && walk.context.text(property);
         if (method && ROUTE_WORDS.has(method)) walk.routes.call(node, callee, method, walk.place);
+        else if (method === "then") walk.routes.thenCall(node, callee);
       }
     } else {
       const names = walk.required.get(node.id) ?? [];
@@ -580,7 +674,53 @@ const decorator: Handler = (walk) => {
   const [written] = namedChildren(walk.cursor.currentNode);
   // `@f()` ya es una llamada.
   if (written && unwrap(written).type !== "call_expression") walk.use("calls", written);
-  walk.enter("other").muted = true;
+  // Las de un símbolo no son de ninguna función. Las de una clase local, de la que la contiene.
+  const counts = walk.top.localClass && !walk.top.muted;
+  walk.enter("other").muted = !counts;
+  return true;
+};
+
+/** Tipos dentro de tipos: más no los escribe nadie. */
+const MAX_NESTED = 32;
+
+/**
+ * `` tag<T>`x` `` llega como `(tag < T) > `x``, y `` tag<A<B>>`x` `` como `tag < (A < (B >> `x`))`.
+ * Devuelve la etiqueta y, de la segunda forma, las comparaciones que son parte de ella.
+ */
+function typedTag(node: SyntaxNode): { tag: SyntaxNode; parts: number[] } | null {
+  const operatorOf = (of: SyntaxNode) => of.childForFieldName("operator")?.type;
+  const operator = operatorOf(node);
+  const left = node.childForFieldName("left");
+  let right = node.childForFieldName("right");
+  if (!left || !right) return null;
+  if (operator === ">") {
+    if (right.type !== "template_string" || left.type !== "binary_expression") return null;
+    const tag = operatorOf(left) === "<" ? left.childForFieldName("left") : null;
+    return tag && { tag, parts: [] };
+  }
+  const parts: number[] = [];
+  // En bucle y con tope: los tipos se anidan, y cada comparación de la cadena recorre el resto.
+  while (operator === "<" && right?.type === "binary_expression" && parts.length < MAX_NESTED) {
+    parts.push(right.id);
+    const inner = operatorOf(right);
+    const next: SyntaxNode | null = right.childForFieldName("right");
+    if (inner === ">>" || inner === ">>>") {
+      return next?.type === "template_string" ? { tag: left, parts } : null;
+    }
+    right = inner === "<" ? next : null;
+  }
+  return null;
+}
+
+const binary: Handler = (walk) => {
+  if (!walk.hasTypedTags) return true;
+  const node = walk.cursor.currentNode;
+  if (walk.tagParts.has(node.id)) return true;
+  const found = typedTag(node);
+  if (found) {
+    walk.use("calls", calledNode(found.tag));
+    for (const part of found.parts) walk.tagParts.add(part);
+  }
   return true;
 };
 
@@ -612,7 +752,8 @@ const importStatement: Handler = (walk) => {
 
 const exportStatement: Handler = (walk) => {
   const node = walk.cursor.currentNode;
-  const declaration = node.childForFieldName("declaration");
+  // `export default class {}`, sin nombre, llega como un valor.
+  const declaration = node.childForFieldName("declaration") ?? node.childForFieldName("value");
   if (declaration) {
     const decorators = node.children.filter((child) => child.type === "decorator");
     if (decorators.length > 0) walk.routes.outer.set(declaration.id, decorators);
@@ -700,6 +841,7 @@ const HANDLERS = new Map<string, Handler>([
   ["throw_statement", throwStatement],
 
   ["call_expression", call],
+  ["binary_expression", binary],
   ["return_statement", returnStatement],
   ["public_field_definition", fieldDefinition],
   ["field_definition", fieldDefinition],

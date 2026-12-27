@@ -47,5 +47,26 @@ export function isKeyShapedPath(value: string): boolean {
   return letters && (bare.match(/\d+/g)?.length ?? 0) >= 2 && isMixed(bare);
 }
 
-export const isPath = (value: string): boolean =>
-  URL.test(value) || (PATH_START.test(value) && !isKeyShapedPath(value));
+/** Un tramo que se lee, como `run`, `Projects`, `db_password` o `cdn.a.test`. */
+const NAMED_PART =
+  /^\.?(?:[a-z]{3,}|[A-Z][a-z]{2,})(?:[A-Z][a-z]{2,})*(?:[-_.](?:[a-z]+|[A-Z][a-z]+|\d{1,4}))*\d{0,3}$/;
+/** Más corto, lo que empieza por `/` no se toma por una clave. */
+const MIN_HELD = 8;
+
+/** Empieza como una ruta, pero nada dice que lo sea: ni un tramo que se lea ni un archivo. */
+function isUnmarkedPath(value: string): boolean {
+  if (value.length < MIN_HELD || value.length > MAX_LENGTH) return false;
+  const start = PATH_START.exec(value)?.[0];
+  if (start === undefined) return false;
+  const rest = value.slice(start.length);
+  return !NOT_A_KEY.test(rest) && !rest.split("/").some((part) => NAMED_PART.test(part));
+}
+
+/**
+ * `isHeld`: va tras un nombre de contraseña o de secreto. Ahí una ruta tiene que verse que lo es,
+ * porque las claves de AWS también empiezan por `/` (fallo 50 de la 3.9).
+ */
+export const isPath = (value: string, isHeld = false): boolean => {
+  if (isHeld && isUnmarkedPath(value)) return false;
+  return URL.test(value) || (PATH_START.test(value) && !isKeyShapedPath(value));
+};

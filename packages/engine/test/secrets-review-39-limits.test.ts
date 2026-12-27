@@ -85,11 +85,15 @@ describe("Tapado de más que trae el repaso", () => {
   // El segundo texto es el nombre de una opción, de una columna o de un campo, no un respaldo.
   it.each([
     ["Fallo 48", 'password = config.get(SECTION, "smtp_pass")'],
-    ["Fallo 48", 'db.get(PASSWORD, "users")'],
     ["Fallo 48", 'password: config.get(Keys.Password, "Database:Password")'],
     ["Fallo 171", 'selectors.password || "#password"'],
   ])("%s: %s no cambia", (_, line) => {
     kept(line);
+  });
+
+  // `users` no se distingue de una clave débil, como `admin` en el mismo sitio: se queda tapado.
+  it('Fallo 48: db.get(PASSWORD, "users") se tapa', () => {
+    hidden('db.get(PASSWORD, "«users»")');
   });
 });
 

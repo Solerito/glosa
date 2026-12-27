@@ -6,8 +6,11 @@
 import type {
   ExtractedEndpoint,
   ExtractedSymbol,
+  FileExtraction,
+  LinkHints,
   RawMount,
   RawPrefix,
+  RawReference,
   RawVerbs,
 } from "../adapters/types";
 import type { Endpoint, Span, SymbolId } from "../model/project";
@@ -23,6 +26,8 @@ const MAX_ENDPOINTS = 20_000;
 const MAX_PREFIXES = 100;
 /** Lo que mide como mucho una ruta con sus prefijos. */
 const MAX_PATH = 1_000;
+/** Nombres de nombres que se siguen: en círculo no llevan a nada. */
+const MAX_ALIASES = 16;
 
 interface Prefix {
   path: string;
@@ -55,6 +60,8 @@ interface Router {
 }
 
 const APP: readonly Prefix[] = [{ path: "/", isComplete: true }];
+
+const hintsOf = (table: ModuleTable): FileExtraction & LinkHints => table.extraction;
 
 /** En el orden en que se enseñan los verbos de una vista que hereda. */
 const METHOD_ORDER: readonly Endpoint["method"][] = [
@@ -100,6 +107,12 @@ export class Routes {
   private readonly verbs = new Map<ModuleTable, Map<SymbolId, RawVerbs[]>>();
   /** Lo de cada vista, preguntado una sola vez: la pueden usar miles de rutas. */
   private readonly views = new Map<SymbolId, ViewVerbs>();
+  /** Los otros nombres de enrutadores de cada módulo. */
+  private readonly aliases = new Map<ModuleTable, Map<string, string>>();
+  /** La única llamada de cada símbolo; `null`: hace varias. */
+  private readonly calls = new Map<ModuleTable, Map<string, RawReference | null>>();
+  /** Lo que guarda una función sin serlo. */
+  private readonly callables = new Map<ModuleTable, Set<SymbolId>>();
   /** Los de todo un marco, sin repetidos. */
   private readonly globals = new Map<string, Map<string, Prefix>>();
 
@@ -233,10 +246,54 @@ export class Routes {
     child.mounts.push({ parent, path, isExact, replaces: false });
   }
 
+  /** El enrutador de un símbolo: el suyo, el que nombra o el que crea la función a la que llama. */
   private declared(id: SymbolId): Router | null {
-    const symbol = this.tables.symbol(id);
-    const table = symbol && this.tables.module(symbol.moduleId);
-    return table ? this.own(table, symbol.name) : null;
+    let symbol = this.tables.symbol(id);
+    for (let step = 0; symbol && step < MAX_ALIASES; step += 1) {
+      const table = this.tables.module(symbol.moduleId);
+      if (!table) return null;
+      const known = this.routers.get(table)?.get(symbol.name);
+      if (known?.framework) return known;
+      const of = this.aliasOf(table, symbol.name);
+      if (of === undefined) return this.created(table, symbol) ?? this.own(table, symbol.name);
+      const [root = ""] = of.split(".", 1);
+      const local = table.imports.has(root) ? undefined : this.routers.get(table)?.get(of);
+      if (local) return local;
+      const next = this.symbol(table, of);
+      if (!next) return this.isFromPackage(table, of) ? null : this.own(table, symbol.name);
+      symbol = next;
+    }
+    return null;
+  }
+
+  private aliasOf(table: ModuleTable, name: string): string | undefined {
+    let found = this.aliases.get(table);
+    if (!found) {
+      found = new Map(hintsOf(table).aliases?.map(({ name, of }) => [name, of]));
+      this.aliases.set(table, found);
+    }
+    return found.get(name);
+  }
+
+  /** `libros = crud()`, con el enrutador dentro de `crud`, en el archivo que sea (R8). */
+  private created(table: ModuleTable, symbol: ExtractedSymbol): Router | null {
+    if (symbol.kind !== "constant" && symbol.kind !== "variable") return null;
+    let calls = this.calls.get(table);
+    if (!calls) {
+      calls = new Map();
+      for (const reference of table.extraction.references) {
+        if (reference.kind !== "calls") continue;
+        calls.set(reference.from, calls.has(reference.from) ? null : reference);
+      }
+      this.calls.set(table, calls);
+    }
+    const call = calls.get(symbol.id);
+    const found = call && this.references.call(table, call);
+    const target = found?.confidence === "exact" ? found.targets[0] : undefined;
+    const maker = target?.kind === "symbol" ? this.tables.symbol(target.id) : null;
+    const home = maker?.callable && this.tables.module(maker.moduleId);
+    const router = home ? this.routers.get(home)?.get(maker.name) : undefined;
+    return router?.framework ? router : null;
   }
 
   /** El enrutador, plugin o función que hay detrás de `require("./x")`. */
@@ -521,8 +578,23 @@ export class Routes {
     const target = found?.targets[0];
     if (found?.confidence !== "exact" || target?.kind !== "symbol") return null;
     const symbol = this.tables.symbol(target.id);
-    const answers = symbol && (symbol.callable !== null || (handler.isClass && isClass(symbol)));
+    const answers =
+      symbol &&
+      (symbol.callable !== null || (handler.isClass && isClass(symbol)) || this.isHeld(symbol));
     return this.steps.exhausted || !answers ? null : target.id;
+  }
+
+  /** ¿Guarda una función, como un campo con una flecha? */
+  private isHeld({ id, moduleId }: ExtractedSymbol): boolean {
+    const table = this.tables.module(moduleId);
+    const callables = table && hintsOf(table).callables;
+    if (!callables) return false;
+    let found = this.callables.get(table);
+    if (!found) {
+      found = new Set(callables);
+      this.callables.set(table, found);
+    }
+    return found.has(id);
   }
 
   /** El símbolo más interno que contiene la posición: los padres van antes que sus hijos. */

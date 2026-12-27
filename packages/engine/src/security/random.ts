@@ -35,8 +35,9 @@ const URL_START = /^[a-z][a-z0-9+.-]{1,20}:\/\//i;
 const URL_INSIDE = /(?<![A-Za-z0-9+.-])(?:[a-z][a-z0-9+.-]{0,20}|HTTPS?|[}%]s?):\/\//;
 /** Con lo que se escribe una ruta, a diferencia de un texto suelto. */
 const ROUTE_SHAPE = /^$|[/:{<*^]/;
-/** El dibujo de un trazo de SVG. */
+/** Lo que cierra lo que rodea a una ruta, y no es de ella. */
 const TRAILING = /[)\]},;:>]{1,4}$/;
+/** El dibujo de un trazo de SVG. */
 const SVG = /^[Mm] ?-?\d[MmLlHhVvCcSsQqTtAaZzEe\d\s.,+-]*$/;
 /** Lo que puede haber a cada lado de un texto suelto, sin comillas. */
 const BEFORE_LOOSE = /^[\s`"'=:([,>*]?$/;

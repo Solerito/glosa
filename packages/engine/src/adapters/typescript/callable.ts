@@ -1,18 +1,20 @@
-// Parámetros, tipos y modificadores, siempre como texto del código.
+// Parámetros, tipos y modificadores, siempre como texto del código, sin sus comentarios (R9).
 import type { CallableInfo, Modifier, Parameter, TypeText } from "../../model/project";
-import { hasToken, namedChildren, type SyntaxNode } from "./source";
+import type { Context } from "./context";
+import { hasToken, namedChildren, type SyntaxNode, uncommented } from "./source";
 
-const text = (source: string, node: SyntaxNode) => source.slice(node.startIndex, node.endIndex);
+const text = ({ source, comments }: Context, node: SyntaxNode) =>
+  uncommented(source, node, comments);
 
 /** El tipo que sigue a los dos puntos. */
-export function typeText(source: string, annotation: SyntaxNode | null): TypeText | null {
+export function typeText(context: Context, annotation: SyntaxNode | null): TypeText | null {
   const type = annotation && namedChildren(annotation)[0];
-  return type ? { text: text(source, type) } : null;
+  return type ? { text: text(context, type) } : null;
 }
 
-export function typeParameters(source: string, node: SyntaxNode): string[] {
+export function typeParameters(context: Context, node: SyntaxNode): string[] {
   const list = node.childForFieldName("type_parameters");
-  return list ? namedChildren(list).map((parameter) => text(source, parameter)) : [];
+  return list ? namedChildren(list).map((parameter) => text(context, parameter)) : [];
 }
 
 /** Los nodos de cada parámetro: `x => x` no lleva paréntesis. */
@@ -23,7 +25,7 @@ export function parameterNodes(node: SyntaxNode): SyntaxNode[] {
   return list ? namedChildren(list) : [];
 }
 
-function parameter(source: string, node: SyntaxNode): Parameter {
+function parameter(context: Context, node: SyntaxNode): Parameter {
   let pattern = node;
   let value: SyntaxNode | null = null;
   let annotation: SyntaxNode | null = null;
@@ -40,21 +42,21 @@ function parameter(source: string, node: SyntaxNode): Parameter {
   const rest = pattern.type === "rest_pattern";
   if (rest) pattern = namedChildren(pattern)[0] ?? pattern;
   return {
-    name: text(source, pattern),
-    type: typeText(source, annotation),
+    name: text(context, pattern),
+    type: typeText(context, annotation),
     optional: optional || value !== null,
     rest,
-    defaultValue: value ? text(source, value) : null,
+    defaultValue: value ? text(context, value) : null,
   };
 }
 
 /** Las líneas van por el nodo de la función. La complejidad y lo que lanza los suma `usage.ts`. */
-export function callableOf(source: string, node: SyntaxNode): CallableInfo {
+export function callableOf(context: Context, node: SyntaxNode): CallableInfo {
   // Una firma de construcción lleva su tipo en `type`.
   const returns = node.childForFieldName("return_type") ?? node.childForFieldName("type");
   return {
-    parameters: parameterNodes(node).map((child) => parameter(source, child)),
-    returnType: typeText(source, returns),
+    parameters: parameterNodes(node).map((child) => parameter(context, child)),
+    returnType: typeText(context, returns),
     throws: [],
     complexity: 1,
     lineCount: node.endPosition.row - node.startPosition.row + 1,

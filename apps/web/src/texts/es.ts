@@ -111,6 +111,8 @@ export const es = {
   errors: {
     "input-unreadable":
       "No se puede leer el zip: está dañado o tiene contraseña. Vuelve a comprimir la carpeta, sin contraseña.",
+    "file-unreadable":
+      "No se ha podido leer el archivo. Comprueba que sigue en su sitio y vuelve a elegirlo.",
     "input-too-large":
       "Pasa del límite: 50 MB el zip y 300 MB descomprimido. Comprime o elige solo la carpeta que quieras documentar.",
     "too-many-entries":

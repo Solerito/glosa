@@ -208,7 +208,14 @@ function windowsOf(text: string, holes: readonly Hole[]): [number, number][] {
   return windows;
 }
 
-/** El texto de alrededor con cada hueco cambiado por su respaldo más largo. */
+/** Los huecos pegados, con algo escrito o sin ello: `${Y}` o `${Y:-z}` junto al de la clave. */
+const GLUED_BEFORE = /(?:\$\{[^{}\n]{0,100}\}){1,8}$/;
+const GLUED_AFTER = /(?:\$\{[^{}\n]{0,100}\}){1,8}/y;
+
+/**
+ * El texto de alrededor con cada hueco cambiado por su respaldo más largo. Los `${…}` pegados a él
+ * se quitan: el valor con el respaldo sería ilegible, que un hueco suelto parece de relleno.
+ */
 function collapsed(text: string, holes: readonly Hole[]): { text: string; copies: Copy[] } {
   const parts: string[] = [];
   const copies: Copy[] = [];
@@ -222,13 +229,16 @@ function collapsed(text: string, holes: readonly Hole[]): { text: string; copies
     let at = from;
     for (let hole = holes[next]; hole && hole.start < to; hole = holes[next]) {
       next += 1;
-      write(text.slice(at, hole.start));
+      write(text.slice(at, hole.start).replace(GLUED_BEFORE, ""));
       const [first, ...others] = hole.literals as [Span, ...Span[]];
       let span = first;
       for (const other of others) if (other.value.length > span.value.length) span = other;
       copies.push({ at: length, length: span.value.length, span, hole });
       write(span.value);
-      at = hole.end;
+      GLUED_AFTER.lastIndex = hole.end;
+      // Sin llegar al siguiente hueco con respaldo, que se cambia en su turno.
+      const glued = GLUED_AFTER.exec(text)?.[0].length ?? 0;
+      at = Math.min(hole.end + glued, holes[next]?.start ?? Number.POSITIVE_INFINITY);
     }
     write(text.slice(at, to));
     write("\n");

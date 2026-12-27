@@ -241,39 +241,88 @@ function findings(text: string, reading: Reading, withNew: boolean, depth = 0): 
 const HEADER_LINE = /:[ \t]{0,200}(?:[|>][1-9+-]{0,2}[ \t]{0,200})?\r?$/;
 const indentOf = (line: string): number => line.length - line.trimStart().length;
 
-/**
- * Lo que quedaba a la vista junto a lo tapado, en un texto demasiado grande para releerlo entero:
- * las líneas cambiadas de `before` a `after`, cada una con la que la encabeza, se leen con `read`.
- */
-function reread(before: string, after: string, read: (digest: string) => string): string {
-  const old = before.split("\n");
-  const lines = after.split("\n");
-  if (old.length !== lines.length) return after;
-  const taken: number[] = [];
-  const changed = new Set<number>();
+/** Cuatro seguidos con letras y cifras: lo que puede ser una clave que ha quedado a la vista. */
+const CANDIDATE = /(?<![A-Za-z0-9])(?=[A-Za-z]{0,40}\d)(?=\d{0,40}[A-Za-z])[A-Za-z0-9]{4}/;
+const masksIn = (line: string): number => line.split(MASK).length - 1;
+
+/** Una línea cambiada, con la que la encabeza, y dónde está ella y las que son iguales. */
+interface Changed {
+  header: number;
+  first: number;
+  same: number[];
+}
+
+/** Las líneas cambiadas de `old` a `lines`. Con la misma cabecera y el mismo texto, una sola vez. */
+function changedLines(old: readonly string[], lines: readonly string[]): Changed[] {
+  const seen = new Map<string, Changed>();
   let header = -1;
-  let size = 0;
-  const take = (at: number) => {
-    taken.push(at);
-    size += (lines[at] as string).length + 1;
-  };
   for (const [at, line] of lines.entries()) {
     if (line !== old[at]) {
       const isUnder = header >= 0 && indentOf(lines[header] as string) <= indentOf(line);
-      if (isUnder && (taken.at(-1) ?? -1) < header) take(header);
-      take(at);
-      changed.add(at);
-      if (size > MAX_REREAD) return after;
+      const above = isUnder ? header : -1;
+      const key = `${above < 0 ? "" : lines[above]}\n${line}`;
+      const known = seen.get(key);
+      if (known) known.same.push(at);
+      else seen.set(key, { header: above, first: at, same: [] });
     }
     if (HEADER_LINE.test(line)) header = at;
   }
-  if (changed.size === 0) return after;
-  const found = read(taken.map((at) => lines[at]).join("\n")).split("\n");
-  if (found.length !== taken.length) return after;
-  for (const [index, at] of taken.entries()) {
-    if (changed.has(at)) lines[at] = found[index] as string;
+  return [...seen.values()];
+}
+
+/** Las que caben, en orden. Si no caben todas, antes las que aún pueden enseñar una clave. */
+function fitting(changed: readonly Changed[], lines: readonly string[]): Changed[] {
+  const taken: Changed[] = [];
+  const headers = new Set<number>();
+  let room = MAX_REREAD;
+  for (const isLikely of [true, false]) {
+    for (const each of changed) {
+      const line = lines[each.first] as string;
+      if (CANDIDATE.test(line) !== isLikely) continue;
+      const isNew = each.header >= 0 && !headers.has(each.header);
+      const size = line.length + 1 + (isNew ? (lines[each.header] as string).length + 1 : 0);
+      if (size > room) continue;
+      room -= size;
+      headers.add(each.header);
+      taken.push(each);
+    }
   }
-  return lines.join("\n");
+  return taken.sort((a, b) => a.first - b.first);
+}
+
+/**
+ * Lo que quedaba a la vista junto a lo tapado, en un texto demasiado grande para releerlo entero:
+ * las líneas cambiadas de `before` a `after`, cada una con la que la encabeza, se leen con `read`.
+ * `uncounted` corrige la cuenta de esa lectura: lo tapado en líneas repetidas, menos lo hallado en
+ * las cabeceras, que solo acompañan.
+ */
+function reread(before: string, after: string, read: (digest: string) => string) {
+  const unchanged = { text: after, uncounted: 0 };
+  const old = before.split("\n");
+  const lines = after.split("\n");
+  if (old.length !== lines.length) return unchanged;
+  const taken = fitting(changedLines(old, lines), lines);
+  if (taken.length === 0) return unchanged;
+  const digest: number[] = [];
+  let last = -1;
+  for (const { header, first } of taken) {
+    if (header > last) digest.push(header);
+    digest.push(first);
+    last = first;
+  }
+  const found = read(digest.map((at) => lines[at]).join("\n")).split("\n");
+  if (found.length !== digest.length) return unchanged;
+  const result = new Map(digest.map((at, index) => [at, found[index] as string]));
+  const added = (at: number) =>
+    Math.max(0, masksIn(result.get(at) as string) - masksIn(lines[at] as string));
+  const firsts = new Set(taken.map(({ first }) => first));
+  let uncounted = 0;
+  for (const at of digest) if (!firsts.has(at)) uncounted -= added(at);
+  for (const { first, same } of taken) {
+    uncounted += added(first) * same.length;
+    for (const at of [first, ...same]) lines[at] = result.get(first) as string;
+  }
+  return { text: lines.join("\n"), uncounted };
 }
 
 interface Cut {
@@ -354,11 +403,13 @@ function redact(text: string, reading: Reading, isReread = false): { text: strin
     if (current === before || text.length > MAX_REREAD) break;
   }
   if (text.length > MAX_REREAD) {
-    current = reread(text, current, (digest) => {
+    const again = reread(text, current, (digest) => {
       const found = redact(digest, reading, true);
       count += found.count;
       return found.text;
     });
+    current = again.text;
+    count = Math.max(0, count + again.uncounted);
   }
   return { text: current, count };
 }
@@ -372,9 +423,10 @@ export function redactSecrets(
 
 /**
  * Como `redactSecrets`, para un texto que se sabe que es código, como una firma o un valor por
- * defecto: no se lee como configuración, así que `password: supersecret` no se tapa. Un valor sin
- * comillas todavía puede taparse por las reglas de la 3.6, las opciones de una orden y los formatos
- * conocidos.
+ * defecto: sus líneas no se leen como las de un archivo de configuración, así que en él
+ * `password: supersecret` es un tipo o un nombre y se queda. Las demás reglas que tapan un valor sin
+ * comillas sí valen: las de asignación de la 3.6, las de órdenes, sus opciones y direcciones, las de
+ * cadenas de conexión, los textos con pinta de clave y los formatos conocidos.
  */
 export function redactCode(
   text: string,
@@ -414,7 +466,7 @@ function hideWith(source: string, reading: Reading, marks: string): string {
     if (text === before || source.length > MAX_REREAD) break;
   }
   if (source.length <= MAX_REREAD) return text;
-  return reread(source, text, (digest) => hideWith(digest, reading, marks));
+  return reread(source, text, (digest) => hideWith(digest, reading, marks)).text;
 }
 
 /** Pone las marcas sobre lo hallado, que mide lo mismo: las posiciones no cambian. */

@@ -5,6 +5,8 @@
 
 /** Con lo que acaba una línea de código que sigue en otras. */
 const OPEN_END = /[{(,;]$/;
+/** Un único `;` o `,` al final. */
+const ONE_SIGN = /[^{(,;][,;]$/;
 const OPENS = /[{(]$/;
 /** Empieza un bloque de Markdown o un documento de YAML: lo de antes no cuenta. */
 const BOUNDARY = /^(?:```|~~~|---)/;
@@ -27,13 +29,19 @@ interface Parent {
   isSection: boolean;
 }
 
-/** Devuelve si `value`, en la línea de `at`, puede ser el de un ajuste. Se pide hacia delante. */
-export function settingLines(text: string): (at: number, value: string) => boolean {
+/**
+ * Devuelve si `value`, en la línea de `at`, puede ser el de un ajuste. Con `isTrailed`, si lo sería
+ * una línea acabada en un único `;` o `,`. Se pide hacia delante.
+ */
+export function settingLines(
+  text: string,
+): (at: number, value: string, isTrailed?: boolean) => boolean {
   const parents: Parent[] = [];
   let position = 0;
   let depth = 0;
   let afterComma = false;
   let isSetting = false;
+  let isTrailedSetting = false;
   let isSection = false;
 
   const read = (end: number) => {
@@ -69,7 +77,9 @@ export function settingLines(text: string): (at: number, value: string) => boole
       }
     }
     depth = Math.max(0, depth - closed);
-    isSetting = depth === 0 && !afterComma && !OPEN_END.test(bare) && !parent?.isCode;
+    const isAlone = depth === 0 && !afterComma && !parent?.isCode;
+    isSetting = isAlone && !OPEN_END.test(bare);
+    isTrailedSetting = isAlone && ONE_SIGN.test(bare);
     isSection = parent?.isSection ?? false;
     // Solo abre un bloque lo que acaba la línea: `:(` en una frase no lo hace a media línea.
     if (OPENS.test(bare)) depth += 1;
@@ -77,13 +87,14 @@ export function settingLines(text: string): (at: number, value: string) => boole
     parents.push({ indent, isCode: CODE_BLOCK.test(line), isSection: DOC_SECTION.test(bare) });
   };
 
-  return (at, value) => {
+  return (at, value, isTrailed = false) => {
     while (position <= at && position < text.length) {
       const newline = text.indexOf("\n", position);
       const end = newline < 0 ? text.length : newline;
       read(end);
       position = end + 1;
     }
-    return isSetting && !(isSection && TYPE_NAME.test(value));
+    const isOne = isTrailed ? isTrailedSetting : isSetting;
+    return isOne && !(isSection && TYPE_NAME.test(value));
   };
 }

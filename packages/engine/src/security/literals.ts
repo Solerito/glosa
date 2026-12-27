@@ -38,6 +38,31 @@ export const isLineComment = (text: string, at: number): boolean =>
     ? /\s/.test(text.charAt(at - 1))
     : text.charAt(at) === "/" && text.charAt(at + 1) === "/";
 
+/**
+ * Los saltos de línea de blancos y comentarios por los que ya se ha pasado, y el último de ellos.
+ * Desde cualquiera se llega a los siguientes, así que se salta de una vez al último: ante un bloque
+ * de comentarios, lo que hay tras cada valor de dentro lo volvería a recorrer entero.
+ */
+export interface Walk {
+  seen: Set<number>;
+  last: number;
+}
+
+export const newWalk = (): Walk => ({ seen: new Set(), last: -1 });
+
+/** Apunta un recorrido. Uno nuevo que llega menos lejos que el guardado no lo sustituye. */
+function remember(walk: Walk, walked: readonly number[], isKnown: boolean): void {
+  const first = walked[0];
+  const last = walked.at(-1);
+  if (first === undefined || last === undefined) return;
+  if (!isKnown && !walk.seen.has(first)) {
+    if (last < walk.last) return;
+    walk.seen.clear();
+  }
+  for (const line of walked) walk.seen.add(line);
+  walk.last = Math.max(walk.last, last);
+}
+
 export interface Blank {
   /** También líneas y comentarios de línea. */
   lines: boolean;
@@ -46,6 +71,8 @@ export interface Blank {
   lineEnd: (from: number) => number;
   /** Lo que se salta al empezar cada línea. */
   leader?: RegExp;
+  /** La memoria de lo recorrido: solo entre llamadas con el mismo texto, buscadores y `leader`. */
+  walk?: Walk;
 }
 
 /**
@@ -53,7 +80,9 @@ export interface Blank {
  * valor, o entre dos trozos, sin ser nada de ellos. Devuelve dónde sigue el texto.
  */
 export function skipBlank(text: string, from: number, blank: Blank): number {
-  const { lines, stop, commentEnd, lineEnd, leader } = blank;
+  const { lines, stop, commentEnd, lineEnd, leader, walk } = blank;
+  let walked: number[] | null = null;
+  let isKnown = false;
   let at = from;
   while (at < stop) {
     const char = text.charAt(at);
@@ -62,6 +91,15 @@ export function skipBlank(text: string, from: number, blank: Blank): number {
     else if (char === "\\" && (next === "\n" || next === "\r")) {
       at += text.startsWith("\r\n", at + 1) ? 3 : 2;
     } else if (char === "\n" && lines) {
+      if (walk) {
+        if (walk.last > at && walk.last < stop && walk.seen.has(at)) {
+          at = walk.last;
+          isKnown = true;
+        } else {
+          walked ??= [];
+          walked.push(at);
+        }
+      }
       at += 1;
       if (leader) {
         leader.lastIndex = at;
@@ -69,13 +107,14 @@ export function skipBlank(text: string, from: number, blank: Blank): number {
       }
     } else if (char === "/" && next === "*") {
       const close = commentEnd(at + 2);
-      if (close < 0 || close >= stop) return at;
+      if (close < 0 || close >= stop) break;
       at = close + 2;
     } else if (lines && isLineComment(text, at)) {
       const end = lineEnd(at);
       at = end < 0 || end > stop ? stop : end;
-    } else return at;
+    } else break;
   }
+  if (walk && walked) remember(walk, walked, isKnown);
   return at;
 }
 

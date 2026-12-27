@@ -46,7 +46,7 @@ export function isSecret(value: string, isPassword = false): boolean {
   // Una expresión regular que valida contraseñas.
   if (value.startsWith("^") || isPlaceholder(value)) return false;
   const patterns = [UUID, GIT_HASH, DOTTED, VERSION];
-  if (isPath(value) || patterns.some((pattern) => pattern.test(value))) return false;
+  if (isPath(value, isPassword) || patterns.some((pattern) => pattern.test(value))) return false;
   return !isLabel(value) || (isPassword && !isPasswordLabel(value));
 }
 

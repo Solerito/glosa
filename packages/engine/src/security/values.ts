@@ -10,10 +10,12 @@ import {
   isQuote,
   type Literal,
   literalAt,
+  newWalk,
   quoteAt,
   skipBlank,
+  type Walk,
 } from "./literals";
-import { ENDS_AS_KEY } from "./names";
+import { ENDS_AS_KEY, isLookupName } from "./names";
 
 /** Un texto fijo del valor. */
 export interface Piece {
@@ -48,6 +50,8 @@ export interface Source {
   /** Dónde están el siguiente fin de línea y el siguiente fin de comentario. */
   lineEnd: (from: number) => number;
   commentEnd: (from: number) => number;
+  /** Por dónde ya se ha pasado saltando blancos y comentarios. */
+  walk: Walk;
   /** Las siguientes comillas de cada clase. */
   quotes: readonly ((from: number) => number)[];
   /** Los textos ya recogidos sin presupuesto (comilla y dónde sigue), para no releerlos. */
@@ -69,6 +73,7 @@ export const sourceOf = (text: string, extended: boolean): Source => ({
   unclosed: new Map(),
   lineEnd: finder(text, "\n"),
   commentEnd: finder(text, "*/"),
+  walk: newWalk(),
   quotes: ['"', "'", "`"].map((quote) => finder(text, quote)),
   collected: new Map(),
 });
@@ -242,6 +247,9 @@ function append<T>(into: T[], from: readonly T[]): T[] {
   return into;
 }
 
+const isLookup = (keys: readonly Key[]): boolean =>
+  keys.every((key) => isLookupName(key.map(({ text }) => text).join("")));
+
 const keysOf = (items: readonly Item[]): Key[] => {
   const keys: Key[] = [];
   for (const item of items) append(keys, item.keys);
@@ -377,7 +385,7 @@ export class ValueReader {
 
   /** Salta blancos y comentarios; dentro de un corchete, también líneas. */
   private blank(multiline: boolean): void {
-    const { commentEnd, lineEnd } = this.source;
+    const { commentEnd, lineEnd, walk } = this.source;
     const { stop } = this;
     this.at = skipBlank(this.text, this.at, {
       lines: multiline,
@@ -385,6 +393,7 @@ export class ValueReader {
       commentEnd,
       lineEnd,
       leader: LEADER,
+      walk,
     });
   }
 
@@ -667,11 +676,15 @@ export class ValueReader {
     const keys: Key[] = [];
     let names = reader === "getattr" ? 2 : NAMED_FIRST.test(reader) ? 1 : 0;
     let named = names > 0;
+    let isWritten = false;
     for (const item of items) {
       if (item.label !== null) continue;
+      // Hasta la 3.9, el primer texto era el nombre: si además lo parece, no es un respaldo.
+      const isFirst = !isWritten && item.keys.length > 0;
+      isWritten ||= item.keys.length > 0;
       if (names > 0) names -= 1;
       else if (!named && item.keys.length > 0) named = true;
-      else append(keys, item.keys);
+      else if (!(isFirst && reader !== "getattr" && isLookup(item.keys))) append(keys, item.keys);
     }
     return append(keys, defaults);
   }

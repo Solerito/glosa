@@ -74,7 +74,8 @@ const DECLARES =
   /(?<![\w$])(option|add_option|add_argument|requiredOption|argument|Option)(?:<[\w.?]{1,40}>)?[ \t]{0,4}\(/g;
 /** `default=`, `name:` y parecidos, delante de un argumento. */
 const LABEL = /([A-Za-z_]\w{0,60})[ \t]{0,4}(?:=(?![=>])|:(?!:))[ \t]{0,8}/y;
-const DEFAULT_LABEL = /^(?:get)?default(?:value|valuefactory|_factory)?$/i;
+/** Los nombres de argumento que dicen el valor por defecto de una opción. */
+const OPTION_DEFAULT = /^(?:get)?default(?:value|valuefactory|_factory)?$/i;
 /** `{ default: "…" }`, las opciones de yargs. */
 const DEFAULT_FIELD = /(?<![\w$])default(?:Value)?["']?[ \t]{0,4}:[ \t\r\n]{0,40}/g;
 /** `() => "…"` y `_ => "…"`, de C#. */
@@ -163,7 +164,7 @@ function options(source: Source, found: Finding[]): void {
           ? (isCommander && index >= 2 && literal !== null && !literal.startsWith("-")) ||
             (isTyper && index === 0 && literal !== null && !literal.startsWith("-")) ||
             LAMBDA.test(text)
-          : DEFAULT_LABEL.test(label);
+          : OPTION_DEFAULT.test(label);
       if (isDefault) takeValue(source, at, name, found);
       else if (text.charAt(at) === "{") {
         const end = spans.starts[index + 1] ?? spans.end;

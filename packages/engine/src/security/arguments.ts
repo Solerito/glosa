@@ -153,13 +153,21 @@ function isPassed(text: string, name: string, value: string, from: number, after
   return isShaped || !(TRANSLATES.test(callee) || REPORTS.test(callee));
 }
 
-/** Lo escrito de un argumento: una suma es una sola clave; cada respaldo o rama, otra. */
-function written(key: Key): string | null {
+/** Un trozo que acaba o empieza en un blanco, como `"Token "`: lo que va delante de una clave. */
+const PREFIXING = /^\s|\s$/;
+
+/**
+ * Los trozos escritos de un argumento que pueden ser la clave: una suma es una sola; cada respaldo o
+ * rama, otra.
+ */
+function written(key: Key): Key {
   const pieces = key.filter(({ mode, text }) => mode !== "call" || looksLikeKey(text));
   // `"user-" + id`: junto a una variable, un trozo así es el nombre de algo.
   const fixed = pieces.filter(({ mixed, text }) => !(mixed && isFragment(text)));
-  return fixed.length > 0 ? fixed.map(({ text }) => text).join("") : null;
+  return fixed.length > 1 ? fixed.filter(({ text }) => !PREFIXING.test(text)) : fixed;
 }
+
+const valueOf = (pieces: Key): string => pieces.map(({ text }) => text).join("");
 
 function push(found: Finding[], key: Key): void {
   const group = key.length > 1 ? newGroup() : null;
@@ -205,9 +213,10 @@ function argumentOf(
   // Una suma, un respaldo, una rama o algo que se le hace al texto.
   const { keys, after } = argumentAt(source, start);
   for (const key of keys) {
-    const value = written(key);
-    if (value === null || !isValue(name, value)) continue;
-    if (isPassed(text, name, value, from, after)) push(found, key);
+    const pieces = written(key);
+    const value = valueOf(pieces);
+    if (pieces.length === 0 || !isValue(name, value)) continue;
+    if (isPassed(text, name, value, from, after)) push(found, pieces);
   }
 }
 
@@ -310,8 +319,8 @@ function namedFunctions(source: Source, found: Finding[]): void {
       if (isShapedKey(name, fixed, isReader)) found.push({ start, end, group: null });
     }
     for (const key of readArguments(source, from)) {
-      const value = written(key);
-      if (value !== null && isShapedKey(name, value, isReader)) push(found, key);
+      const pieces = written(key);
+      if (pieces.length > 0 && isShapedKey(name, valueOf(pieces), isReader)) push(found, pieces);
     }
   }
 }
@@ -323,7 +332,7 @@ const HAS_NAME =
 const HAS_CALL = /(?:pass|pwd|secret|token|api_?key)[\w$]{0,60}[ \t]{0,4}\(/i;
 
 export function argumentKeys(text: string, found: Finding[]): void {
-  const source = sourceOf(text, true);
-  if (HAS_NAME.test(text)) namedArguments(source, found);
+  // Cada recorrido, con su presupuesto: lo que lee uno no se lo quita al otro.
+  if (HAS_NAME.test(text)) namedArguments(sourceOf(text, true), found);
   if (HAS_CALL.test(text)) namedFunctions(sourceOf(text, true), found);
 }

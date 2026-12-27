@@ -189,7 +189,7 @@ function plainValue(line: string, operator: string, envLine: boolean): string | 
   const value = (comment < 0 ? line : line.slice(0, comment)).trimEnd();
   const signs = envLine ? /[\s"'`]/ : /[\s(){}[\]<>,;"'`|]/;
   if (signs.test(value) || NOT_A_VALUE.test(value)) return null;
-  if (isReference(value) || isSignedReference(value)) return null;
+  if (isReference(value) || isSignedReference(value, envLine)) return null;
   if (envLine && CALL.test(value)) return null;
   const spaced = operator !== "=" && operator.includes("=");
   if (spaced && SNAKE.test(value)) return null;
@@ -416,8 +416,9 @@ export function assignments(
     const envLine = operator === "=" && ENV_PREFIX.test(prefix) && ENV_NAME.test(word);
     const value = plainValue(text.slice(at, lineEnd), operator, envLine);
     if (value === null) continue;
-    // La única excepción a lo que tapaba la 3.6 (fallo 61 de la 3.9): en el código, fuera de cadenas
-    // y comentarios, un nombre que es el último valor por defecto de una lista de parámetros.
+    // Otra excepción a lo que tapaba la 3.6 (fallo 61 de la 3.9), como la de las referencias con `!` o
+    // `?.` y la de las llamadas entre acentos graves: en el código, fuera de cadenas y comentarios, un
+    // nombre que es el último valor por defecto de una lista de parámetros.
     const isDefault = isCode && operator.trim() === "=" && isBareName(value);
     if (isDefault && closesList(text, at + value.length) && !zone(at).isProse) continue;
     // Sin comillas, lo de R1 lo decide `assignments.ts`, que distingue una variable.

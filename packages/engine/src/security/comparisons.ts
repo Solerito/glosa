@@ -16,7 +16,9 @@ const STATIC_OWNER = /(?<![\w$.])(?:[Ss]tring|[Oo]bject)$/;
  * argumentos, la devuelve cualquiera salvo los de `DESCRIBES`.
  */
 const TRANSFORM =
-  /^(?:encode|decode|toString|ToString|normalize|Normalize|replace|Replace|strip|lstrip|rstrip|Trim|TrimStart|TrimEnd|ToLower|ToUpper|toLocaleLowerCase|toLocaleUpperCase|ElementAt|ElementAtOrDefault|FirstOrDefault|SingleOrDefault|GetValueOrDefault)$/;
+  /^(?:encode|decode|toString|ToString|normalize|Normalize|replace|Replace|strip|lstrip|rstrip|Trim|TrimStart|TrimEnd|ToLower|ToUpper|toLocaleLowerCase|toLocaleUpperCase|slice|substring|substr|Substring|padStart|padEnd|PadLeft|PadRight|concat|Concat|ElementAt|ElementAtOrDefault|FirstOrDefault|SingleOrDefault|GetValueOrDefault)$/;
+/** Los argumentos de un método de `TRANSFORM` que son números, como en `.slice(0, 20)`. */
+const NUMBERS = /\([ \t]{0,4}-?\d{1,6}(?:[ \t]{0,4},[ \t]{0,4}-?\d{1,6})?[ \t]{0,4}\)/y;
 /** Los que dicen algo de la clave en vez de devolverla. */
 const DESCRIBES =
   /^(?:(?:[Gg]et_?)?(?:[Tt]ype|[Kk]ind|[Ss]trength|[Ss]core|[Ss]tatus|[Ll]ength|[Cc]ount|[Ss]ize|[Nn]ame|[Mm]ode|[Ff]ormat|[Ss]tate)|(?:is|has|Is|Has)[A-Z_]\w{0,60}|(?:[Vv]alidate|[Cc]heck)\w{0,60})$/;
@@ -174,6 +176,12 @@ function nameAfter(text: string, at: number): string | null {
   let next = HEAD.lastIndex;
   let previous = name;
   for (let count = 0; count < MAX_STEPS; count += 1) {
+    NUMBERS.lastIndex = next;
+    if (TRANSFORM.test(name) && NUMBERS.test(text)) {
+      next = NUMBERS.lastIndex;
+      name = previous;
+      continue;
+    }
     STEP.lastIndex = next;
     const step = STEP.exec(text);
     if (!step) break;
@@ -265,10 +273,9 @@ function withName(
   const left = nameBefore(text, end);
   if (!left || TYPEOF.test(text.slice(Math.max(0, left.from - 12), left.from))) return;
   if (isIs && !CODE_BEFORE.test(text.slice(Math.max(0, left.from - 16), left.from))) return;
-  if (literal && !isWhole) {
-    take(found, left.name, chainOf(text, literal));
-    return;
-  }
+  // El texto de delante no depende de cuánto quede por leer: lo de abajo solo añade.
+  if (literal) take(found, left.name, chainOf(text, literal));
+  if (literal && !isWhole) return;
   const reader = new ValueReader(source, from, null);
   takeRead(found, left.name, isWhole ? reader.argument() : reader.single());
 }

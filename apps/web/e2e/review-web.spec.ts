@@ -1,13 +1,17 @@
 /** Fallos del repaso (3.9) de navegación, estado y foco. Cada prueba lleva el número del suyo. */
+import { copyFileSync, mkdirSync, utimesSync, writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import type { Page } from "@playwright/test";
 import {
   analyzeToReference,
+  count,
   goToSection,
   heading,
   openBare,
   openFolder,
   openHome,
   openSample,
+  showSummary,
 } from "./app.ts";
 import { expect, test } from "./fixtures.ts";
 
@@ -524,4 +528,426 @@ test("160: what was written while the project was saving is not lost", async ({ 
   await expect(heading(page, "Referencia")).toBeVisible();
   await goToSection(page, "README");
   await expect(page.getByText("Lo escrito mientras se guardaba")).toBeVisible();
+});
+
+/**
+ * Retiene lo que el worker devuelve al analizar mientras `window.glosaHold` diga. Se suelta con
+ * `release`; con `"fail"`, como un análisis que ha fallado.
+ */
+/** Lo que las pruebas dejan en `window` para mandar en la página. */
+type Hooks = {
+  glosaHold?: boolean;
+  glosaHeld: ((fail: boolean) => void)[];
+  glosaFull?: boolean;
+  glosaLive: Element[];
+};
+
+const holdAnalysis = (page: Page) =>
+  page.addInitScript(() => {
+    const Real = window.Worker;
+    const held: ((fail: boolean) => void)[] = [];
+    Object.assign(window, { glosaHeld: held });
+    window.Worker = class extends Real {
+      override set onmessage(listener: ((event: MessageEvent) => void) | null) {
+        super.onmessage =
+          listener &&
+          ((event: MessageEvent) => {
+            const data = event.data as { jobId?: string; payload?: { kind?: string } };
+            const hold = (window as unknown as Hooks).glosaHold;
+            if (data?.payload?.kind !== "project" || !hold) return listener.call(this, event);
+            const failure = { type: "failure", jobId: data.jobId, code: "internal", params: {} };
+            held.push((fail) =>
+              listener.call(this, fail ? ({ data: failure } as MessageEvent) : event),
+            );
+          });
+      }
+    };
+  });
+
+async function release(page: Page, fail = false) {
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as Hooks).glosaHeld.length))
+    .toBe(1);
+  await page.evaluate((value) => {
+    const hooks = window as unknown as Hooks;
+    hooks.glosaHold = false;
+    hooks.glosaHeld.pop()?.(value);
+  }, fail);
+}
+
+/** Con `uno` guardado, abre `dos`, pide analizarlo y deja el análisis en marcha. */
+async function analyzingSecond(page: Page) {
+  await holdAnalysis(page);
+  await openHome(page);
+  const first = await analyzed(page, "uno", one);
+  await toHome(page);
+  await openFolder(page, two, "dos");
+  await page.evaluate(() => {
+    (window as unknown as Hooks).glosaHold = true;
+  });
+  await page.getByRole("button", { name: "Analizar", exact: true }).click();
+  await expect(heading(page, "Analizando")).toBeVisible();
+  return first;
+}
+
+const content = (page: Page) => page.locator("#contenido");
+
+/** A la portada y de ahí al guardado anterior, con Atrás. */
+async function backToFirst(page: Page, first: string) {
+  await page.goBack();
+  await expect(page.getByRole("button", { name: "Abrir el ejemplo" })).toBeVisible();
+  await page.goBack();
+  await expect.poll(() => projectId(page)).toBe(first);
+}
+
+/** Dos pasos adelante: la portada y la revisión de `dos`. */
+async function forwardToSecond(page: Page) {
+  await page.goForward();
+  await expect(page.getByRole("button", { name: "Abrir el ejemplo" })).toBeVisible();
+  await page.goForward();
+}
+
+test("64: a running analysis is not cut by going back to a saved project", async ({ page }) => {
+  const first = await analyzingSecond(page);
+  await backToFirst(page, first);
+  await expect(heading(page, "Analizando")).toBeVisible();
+  await release(page);
+  // Al acabar manda la dirección, y la entrada sigue siendo la de `uno`.
+  await expect(heading(page, "Referencia")).toBeVisible();
+  await expect(content(page).getByText("alfa.ts").first()).toBeVisible();
+  expect(projectId(page)).toBe(first);
+  // `dos` no se ha tirado: está con sus archivos.
+  await forwardToSecond(page);
+  await expect(content(page).getByText("beta.ts").first()).toBeVisible();
+  await expect(page.getByText(SAVED)).toBeVisible();
+  await goToSection(page, "Revisión");
+  await expect(heading(page, REVIEW)).toBeVisible();
+});
+
+test("64: a failed analysis keeps the loaded files", async ({ page }) => {
+  const first = await analyzingSecond(page);
+  await release(page, true);
+  await expect(heading(page, "El análisis no ha terminado")).toBeVisible();
+  await backToFirst(page, first);
+  await expect(content(page).getByText("alfa.ts").first()).toBeVisible();
+  await forwardToSecond(page);
+  await expect(heading(page, "El análisis no ha terminado")).toBeVisible();
+  await page.getByRole("button", { name: "Volver a la revisión" }).click();
+  await expect(content(page).getByText("beta.ts").first()).toBeVisible();
+});
+
+test("64: a review not yet analyzed comes back with forward", async ({ page }) => {
+  await openHome(page);
+  const first = await analyzed(page, "uno", one);
+  await toHome(page);
+  await openFolder(page, two, "dos");
+  await backToFirst(page, first);
+  await expect(content(page).getByText("alfa.ts").first()).toBeVisible();
+  await forwardToSecond(page);
+  await expect(heading(page, REVIEW)).toBeVisible();
+  await expect(content(page).getByText("beta.ts").first()).toBeVisible();
+});
+
+/** Sin sitio para guardar mientras `window.glosaFull` diga. */
+const fullDatabase = (page: Page) =>
+  page.addInitScript(() => {
+    const add = IDBObjectStore.prototype.add;
+    IDBObjectStore.prototype.add = function (value: unknown, key?: IDBValidKey) {
+      if ((window as unknown as Hooks).glosaFull)
+        throw new DOMException("sin sitio", "QuotaExceededError");
+      return add.call(this, value, key);
+    };
+  });
+
+const full = (page: Page, value: boolean) =>
+  page.evaluate((next) => {
+    (window as unknown as Hooks).glosaFull = next;
+  }, value);
+
+const NO_ROOM = "no queda sitio en el navegador";
+
+async function unsaved(page: Page, name: string, files: Record<string, string>) {
+  await openFolder(page, files, name);
+  await analyzeToReference(page);
+  await expect(page.getByText(NO_ROOM)).toBeVisible();
+}
+
+test("64: a project that could not be saved comes back with its README", async ({ page }) => {
+  await fullDatabase(page);
+  await openHome(page);
+  await analyzed(page, "dos", two);
+  await toHome(page);
+  await full(page, true);
+  await unsaved(page, "uno", one);
+  await goToSection(page, "README");
+  await page
+    .getByRole("button", { name: /^Editar / })
+    .first()
+    .click();
+  await page.getByRole("textbox").first().fill("Escrito sin guardar");
+  await toHome(page);
+  await page.getByRole("button", { name: "Abrir dos", exact: true }).click();
+  await expect(content(page).getByText("beta.ts").first()).toBeVisible();
+
+  // La portada y el README de `uno`, que se apuntó sin identificador.
+  await page.goBack();
+  await expect(page.getByRole("button", { name: "Abrir el ejemplo" })).toBeVisible();
+  await page.goBack();
+  await expect(heading(page, "README")).toBeVisible();
+  await expect(page.getByRole("textbox").first()).toHaveValue("Escrito sin guardar");
+  await expect(page.getByText(NO_ROOM)).toBeVisible();
+  // Y su referencia, que se apuntó con el identificador que no llegó a guardarse.
+  await page.goBack();
+  await expect(content(page).getByText("alfa.ts").first()).toBeVisible();
+  await expect(page.getByText(NO_ROOM)).toBeVisible();
+  // Adelante, `dos` otra vez.
+  for (let step = 0; step < 3; step++) await page.goForward();
+  await expect(content(page).getByText("beta.ts").first()).toBeVisible();
+});
+
+test("64: the entry of a project no longer in memory never shows another", async ({ page }) => {
+  await fullDatabase(page);
+  await openHome(page);
+  await full(page, true);
+  await unsaved(page, "uno", one);
+  await goToSection(page, "README");
+  await expect(heading(page, "README")).toBeVisible();
+  for (const [name, files] of [
+    ["dos", two],
+    ["tres", { "gamma.ts": "export const gamma = 3;\n" }],
+  ] as const) {
+    await toHome(page);
+    await unsaved(page, name, files);
+  }
+  // De la referencia de `tres` al README de `uno`, que ya no está en ningún sitio. Entre medias:
+  // la revisión de `tres`, la portada, la referencia y la revisión de `dos` y otra vez la portada.
+  const home = page.getByRole("button", { name: "Abrir el ejemplo" });
+  for (const at of [
+    heading(page, REVIEW),
+    home,
+    heading(page, "Referencia"),
+    heading(page, REVIEW),
+    home,
+  ]) {
+    await page.goBack();
+    await expect(at).toBeVisible();
+  }
+  await page.goBack();
+  await expect.poll(() => new URL(page.url()).hash).toBe("#vista=readme");
+  await expect(heading(page, "Este proyecto ya no está guardado")).toBeVisible();
+  await expect(page.getByText("gamma.ts")).toHaveCount(0);
+});
+
+test("64: back after analyzing again keeps the files of the second analysis", async ({ page }) => {
+  await openHome(page);
+  const first = await analyzed(page, "uno", one);
+  await goToSection(page, "Revisión");
+  await expect(heading(page, REVIEW)).toBeVisible();
+  await analyzeToReference(page);
+  await expect.poll(() => projectId(page)).not.toBe(first);
+  await expect(page.getByText(SAVED)).toBeVisible();
+  const second = projectId(page);
+  // La revisión de la segunda y, antes, la referencia de la primera.
+  await page.goBack();
+  await page.goBack();
+  await expect.poll(() => projectId(page)).toBe(first);
+  await expect(heading(page, "Referencia")).toBeVisible();
+  await page.goForward();
+  await expect.poll(() => projectId(page)).toBe(second);
+  await expect(heading(page, REVIEW)).toBeVisible();
+});
+
+test("71: after reloading, a line left at the top stays at the top", async ({ page }) => {
+  const long = Array.from({ length: 200 }, (_, at) => `export const v${at} = ${at};`).join("\n");
+  await openHome(page);
+  await analyzed(page, "largo", { "largo.ts": `${long}\n`, "otro.ts": "export const b = 1;\n" });
+  await follow(page, "#vista=referencia&modulo=largo.ts");
+  await expect(heading(page, "largo.ts")).toBeVisible();
+  const position = () => page.evaluate(() => Math.round(window.scrollY));
+  await page.evaluate(() => {
+    location.hash = `${location.hash.slice(1).replace("&proyecto", "&linea=150&proyecto")}`;
+  });
+  await expect.poll(position).toBeGreaterThan(0);
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await expect.poll(position).toBe(0);
+  await follow(page, "#vista=referencia&modulo=otro.ts");
+  await expect(heading(page, "otro.ts")).toBeVisible();
+  await page.reload();
+  await expect(heading(page, "otro.ts")).toBeVisible();
+  await page.goBack();
+  await expect(heading(page, "largo.ts")).toBeVisible();
+  await expect(page.locator('[data-line="150"]').first()).toBeAttached();
+  await expect.poll(position).toBe(0);
+});
+
+test("71: past the limit of history changes the page still works", async ({ page }) => {
+  test.setTimeout(90_000);
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await openHome(page);
+  await analyzed(page, "uno", one);
+  // WebKit admite 100 en 10 s: con 130 cambios se pasa seguro.
+  const done = await page.evaluate(async () => {
+    let changes = 0;
+    for (let at = 0; at < 130; at++) {
+      const view = at % 2 ? "cobertura" : "resumen";
+      document.querySelector<HTMLAnchorElement>(`header a[href^="#vista=${view}"]`)?.click();
+      await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve)));
+      if (location.hash.startsWith(`#vista=${view}`)) changes += 1;
+    }
+    return changes;
+  });
+  expect(errors).toEqual([]);
+  expect(done).toBe(130);
+  await expect(heading(page, "Cobertura")).toBeVisible();
+  await follow(page, "#vista=exportar");
+  await expect(heading(page, "Exportar")).toBeVisible();
+});
+
+/** Un módulo largo, abierto. */
+async function longModule(page: Page) {
+  const long = Array.from({ length: 200 }, (_, at) => `export const v${at} = ${at};`).join("\n");
+  await openHome(page);
+  await analyzed(page, "largo", { "largo.ts": `${long}\n` });
+  await follow(page, "#vista=referencia&modulo=largo.ts");
+  await expect(heading(page, "largo.ts")).toBeVisible();
+  await expect(page.locator("[data-line]").first()).toBeVisible();
+}
+
+test("71: leaving by a link right after scrolling keeps the position", async ({ page }) => {
+  await longModule(page);
+  // Seguidas, sin dar tiempo a que se apunte nada.
+  await page.evaluate(() => {
+    window.scrollTo(0, 500);
+    document.querySelector<HTMLAnchorElement>('header a[href="/"]')?.click();
+  });
+  await expect(page.getByRole("button", { name: "Abrir el ejemplo" })).toBeEnabled();
+  await page.goBack();
+  await expect(heading(page, "largo.ts")).toBeVisible();
+  // Con margen: si la página cambia un píxel de alto al asentarse, el navegador mueve la posición.
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeCloseTo(500, -1);
+});
+
+test("71: back right after scrolling, reloading and forward, keeps the position", async ({
+  page,
+}) => {
+  await longModule(page);
+  await page.evaluate(() => {
+    window.scrollTo(0, 500);
+    history.back();
+  });
+  await expect(heading(page, "Referencia")).toBeVisible();
+  await page.reload();
+  await expect(heading(page, "Referencia")).toBeVisible();
+  await page.goForward();
+  await expect(heading(page, "largo.ts")).toBeVisible();
+  // Con margen: si la página cambia un píxel de alto al asentarse, el navegador mueve la posición.
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeCloseTo(500, -1);
+});
+
+test.describe("159: without JavaScript", () => {
+  test.use({ javaScriptEnabled: false });
+
+  test("the project page does not say it is loading", async ({ page }) => {
+    await page.goto("/proyecto");
+    await expect(page.getByRole("banner")).toBeVisible();
+    await expect(page.getByText("Cargando…")).toBeHidden();
+  });
+});
+
+test("159: if the code does not arrive, the page says so and offers a way out", async ({
+  page,
+}) => {
+  const stuck = page.getByText("Si no cambia, recarga la página");
+  await page.route(/_next\/static\/.*\.js/, (route) => route.abort());
+  await page.goto("/proyecto");
+  await expect(heading(page, "Cargando…")).toBeVisible();
+  // No de entrada: cargar tarda un poco.
+  await expect(stuck).toBeHidden();
+  await expect(stuck).toBeVisible({ timeout: 20_000 });
+  await page.getByRole("link", { name: "Volver al inicio" }).click();
+  await expect(page).toHaveURL(/\/$/);
+});
+
+test("121: on a reopened project the deletion is announced", async ({ page, context }) => {
+  await openHome(page);
+  await analyzed(page, "uno", one);
+  await page.reload();
+  await expect(heading(page, "Referencia")).toBeVisible();
+  // Las zonas que anuncian y están antes de que pase nada.
+  await page.evaluate(() => {
+    (window as unknown as Hooks).glosaLive = [
+      ...document.querySelectorAll("#contenido [aria-live]"),
+    ];
+  });
+  const other = await context.newPage();
+  await openHome(other);
+  await other.getByRole("button", { name: "Borrar todos" }).click();
+  await other.getByRole("button", { name: /^Sí/ }).click();
+  const notice = page.getByText(/se ha borrado en otra pestaña/);
+  await expect(notice).toBeVisible();
+  expect(
+    await notice.evaluate((node) =>
+      (window as unknown as Hooks).glosaLive.includes(node.closest("[aria-live]") as Element),
+    ),
+  ).toBe(true);
+});
+
+test("175: README and export with the text at 200 % do not scroll sideways", async ({ page }) => {
+  await openHome(page);
+  await openSample(page);
+  await analyzeToReference(page);
+  await textSize(page, "200%");
+  const overflow = () =>
+    page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  for (const width of [320, 360]) {
+    await page.setViewportSize({ width, height: 780 });
+    await goToSection(page, "README");
+    await expect(page.locator("[data-section], article").first()).toBeVisible();
+    await expect.soft.poll(overflow, `README a ${width} px`).toBeLessThanOrEqual(0);
+    await page.getByRole("radio", { name: /^Hacer uno nuevo/ }).check();
+    await expect(page.locator("[data-section]").first()).toBeVisible();
+    await expect.soft.poll(overflow, `README nuevo a ${width} px`).toBeLessThanOrEqual(0);
+    await goToSection(page, "Exportar");
+    await expect(heading(page, "Exportar")).toBeVisible();
+    await expect.soft.poll(overflow, `Exportar a ${width} px`).toBeLessThanOrEqual(0);
+  }
+});
+
+const ZIP = fileURLToPath(new URL("../../../fixtures/github/slugify-main.zip", import.meta.url));
+/** Un segundo exacto: así deja la fecha quien descomprime un zip. */
+const WHOLE_SECOND = 1_798_000_000;
+
+test("174: a zip dated on a whole second opens every one of 20 times", async ({ page }, info) => {
+  test.setTimeout(180_000);
+  const copy = info.outputPath("copia.zip");
+  copyFileSync(ZIP, copy);
+  utimesSync(copy, WHOLE_SECOND, WHOLE_SECOND);
+  const failed: number[] = [];
+  for (let at = 1; at <= 20; at++) {
+    await openHome(page);
+    await page.getByTestId("zip-input").setInputFiles(copy);
+    const review = heading(page, REVIEW);
+    // El aviso de que no se ha abierto, sea cual sea su texto.
+    const error = page.getByText(/No se (puede|ha podido) leer/);
+    await expect(review.or(error).first()).toBeVisible({ timeout: 20_000 });
+    if (!(await review.isVisible())) failed.push(at);
+  }
+  expect(failed).toEqual([]);
+});
+
+test("174: and so are read all the files of a folder dated like that", async ({ page }, info) => {
+  const folder = info.outputPath("fechas");
+  mkdirSync(folder, { recursive: true });
+  for (let at = 0; at < 30; at++) {
+    const file = `${folder}/m${at}.ts`;
+    writeFileSync(file, `export const v${at} = ${at};\n`);
+    utimesSync(file, WHOLE_SECOND, WHOLE_SECOND);
+  }
+  await openHome(page);
+  await page.getByTestId("folder-input").setInputFiles(folder);
+  await expect(heading(page, REVIEW)).toBeVisible();
+  await page.getByRole("button", { name: "Analizar", exact: true }).click();
+  await showSummary(page);
+  await expect(count(page, "Símbolos")).toHaveText("30");
 });

@@ -10,6 +10,8 @@ export { languageNames };
 export const projectTexts = {
   metaTitle: "Proyecto · Glosa",
   loading: "Cargando…",
+  stuck:
+    "Está tardando más de la cuenta. Si no cambia, recarga la página; si sigue igual, comprueba la conexión.",
   none: "No hay ningún proyecto abierto",
   noneBody: "Abre uno desde el inicio. Los guardados están allí.",
   home: "Volver al inicio",
@@ -31,7 +33,7 @@ export const savedProjectTexts = {
   openingLabel: "Proyecto guardado",
   missing: "Este proyecto ya no está guardado",
   removedElsewhere:
-    "Este proyecto se ha borrado en otra pestaña y ya no está guardado. Lo que ves dura hasta que cierres o recargues esta.",
+    "Este proyecto se ha borrado en otra pestaña y ya no está guardado. Lo que ves está solo en memoria: se pierde al cerrar o recargar, y puede perderse al abrir otro proyecto.",
   missingBody: "Se ha borrado, quizá desde otra pestaña, o no llegó a guardarse.",
   unreadable: "No se puede abrir este proyecto guardado",
   reasons: {

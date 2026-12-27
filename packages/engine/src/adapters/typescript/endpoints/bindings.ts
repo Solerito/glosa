@@ -12,6 +12,14 @@ export type Target =
 
 /** Un nombre más largo se repetiría en cada ruta y en cada montaje. */
 export const MAX_NAME = 500;
+/** Nombres de nombres que se siguen: en círculo no llevan a nada. */
+const MAX_ALIASES = 16;
+
+type Value = Extract<Binding, { kind: "value" }>;
+
+/** ¿Es solo otro nombre de algo? */
+const isAlias = (binding: Binding): binding is Value & { alias: Ref } =>
+  binding.kind === "value" && binding.alias !== undefined && !binding.call && !binding.type;
 
 const NEST_APPS = new Set(["INestApplication", "NestExpressApplication", "NestFastifyApplication"]);
 
@@ -57,9 +65,12 @@ export class Names {
   private readonly creators = new Set<string>();
   /** Las que reciben algo: un enrutador suyo que no devuelven no puede llamarse como ellas. */
   private readonly receivers = new Set<string>();
+  /** A qué lleva cada alias, mirado una sola vez. */
+  private readonly followed = new Map<Binding, Binding | null>();
 
   constructor(collector: Collector) {
     this.collector = collector;
+    this.assign();
     for (const { fn, ref } of collector.returns) {
       const binding = this.lookup(ref);
       if (binding && binding.fn === fn) this.returned.add(binding);
@@ -71,6 +82,27 @@ export class Names {
       this.count.set(binding.fn, (this.count.get(binding.fn) ?? 0) + 1);
       if (this.returned.has(binding)) this.creators.add(binding.fn);
     }
+  }
+
+  /** `let a;` y luego `a = express()`: es como haberlo declarado así (R1). */
+  private assign(): void {
+    for (const { name, key, call, fn, offset } of this.collector.assigned) {
+      const scope = this.collector.questions[key]?.scope;
+      // Solo lo que crea un enrutador: `x = crear()` se deja como está.
+      if (!scope || !this.kindOfCall(call)) continue;
+      let names = this.collector.bindings.get(scope);
+      if (!names) {
+        names = new Map();
+        this.collector.bindings.set(scope, names);
+      }
+      const known = names.get(name);
+      if (known && known.kind !== "value") continue;
+      if (known?.call && this.kindOfCall(known.call)) continue;
+      const module = scope.container !== null;
+      const declared = known ?? { name, fn: module ? "" : fn, offset, module, field: false };
+      names.set(name, { ...declared, kind: "value", call, type: known?.type ?? null, text: null });
+    }
+    this.followed.clear();
   }
 
   private *all(): Iterable<Binding> {
@@ -89,9 +121,46 @@ export class Names {
     return Boolean(this.collector.questions[key]?.scope?.container);
   }
 
-  lookup({ key, root }: Ref): Binding | null {
+  private declared({ key, root }: Ref): Binding | null {
     const scope = this.collector.questions[key]?.scope;
     return (scope && this.collector.bindings.get(scope)?.get(root)) || null;
+  }
+
+  /** Lo que es un nombre, siguiendo los que solo son otro nombre de algo. */
+  lookup(ref: Ref): Binding | null {
+    const binding = this.declared(ref);
+    if (!binding || !isAlias(binding)) return binding;
+    let found = this.followed.get(binding);
+    if (found === undefined) {
+      found = this.follow(binding);
+      this.followed.set(binding, found);
+    }
+    return found;
+  }
+
+  private follow(alias: Value & { alias: Ref }): Binding | null {
+    let ref = alias.alias;
+    let rest = ref.rest;
+    for (let step = 0; step < MAX_ALIASES && rest.length <= MAX_ALIASES; step += 1) {
+      const next = this.declared(ref);
+      if (!next) return null;
+      if (isAlias(next)) {
+        ref = next.alias;
+        rest = [...ref.rest, ...rest];
+        continue;
+      }
+      if (rest.length === 0) return next;
+      // `express.Router` es lo mismo que importar `Router`. De un archivo del proyecto, solo con
+      // `* as`: su `default` puede ser cualquier cosa.
+      if (next.kind !== "import" || rest.length > 1) return null;
+      const isDefault = next.imported === "default" && !next.specifier.startsWith(".");
+      if (next.imported !== "*" && !isDefault) return null;
+      const { name, fn, offset, module, field } = alias;
+      const imported = rest[0] as string;
+      const { specifier } = next;
+      return { kind: "import", specifier, imported, name, fn, offset, module, field };
+    }
+    return null;
   }
 
   private imported(ref: Ref): { specifier: string; name: string | null } | null {
@@ -125,10 +194,34 @@ export class Names {
       if (binding.kind === "value") {
         if (binding.call) kind = this.kindOfCall(binding.call);
         if (!kind && binding.type) kind = this.kindOfType(binding.type);
-      } else if (binding.kind === "param" && binding.type) kind = this.kindOfType(binding.type);
+      } else if (binding.kind === "param") kind = this.kindOfParameter(binding);
       this.kinds.set(binding, kind);
     }
     return kind;
+  }
+
+  private kindOfParameter(binding: Extract<Binding, { kind: "param" }>): Kind {
+    const { type, written, from } = binding;
+    if (type) return this.kindOfType(type);
+    if (written) return typed(written.specifier, written.name);
+    // De un `.then()` solo interesa la aplicación de NestJS, que se crea así (R9).
+    return from && this.kindOfCall(from) === "nest" ? "nest" : null;
+  }
+
+  /** Los nombres del módulo que son otro enrutador: así los encuentra quien los importa. */
+  *aliases(): Iterable<{ name: string; of: string }> {
+    for (const names of this.collector.bindings.values()) {
+      for (const binding of names.values()) {
+        if (!binding.module || !isAlias(binding)) continue;
+        const { alias, name } = binding;
+        const target = this.follow(binding);
+        if (!target) continue;
+        if (isRouter(this.kindOf(target))) yield { name, of: this.routerName(target) };
+        else if (target.kind === "import" && alias.rest.length === 0) {
+          yield { name, of: target.name };
+        }
+      }
+    }
   }
 
   /** Su nombre en el módulo, o el de la función que lo crea o lo recibe. */

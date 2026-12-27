@@ -52,7 +52,7 @@ const TYPED = new RegExp(
 const VALUE_START =
   /(?:\r?\n[ \t]{0,40}(?=(?:[rRbBuUfF]{1,2}|[@$]{1,4})?["'`(]))?(?:(?:[rRbBuUfF]{1,2}|[@$]{1,4})?["'`]|[[({]|(?:lambda|new)(?![\w$])|[A-Za-z_$][\w$]{0,60}(?:[.([]|[ \t]{0,10}(?:\|\||\?\?|\?[ \t]|(?:or|if)(?![\w$]))))/y;
 /** `usuario, clave = …`: delante del nombre solo hay otros nombres. */
-const TARGETS = /^[ \t]{0,80}(?:[A-Za-z_][\w.]{0,60}[ \t]{0,4},[ \t]{0,4}){1,8}$/;
+const TARGETS = /^[ \t]{0,80}(?:(?:\*|\.\.\.)?[A-Za-z_][\w.]{0,60}[ \t]{0,4},[ \t]{0,4}){1,8}$/;
 /** Lo que separa un valor del siguiente en una asignación múltiple. */
 const NEXT_VALUE = /[ \t]{0,20},[ \t]{0,40}/y;
 const MAX_TARGETS = 8;
@@ -60,15 +60,17 @@ const MAX_TARGETS = 8;
 const LISTED_NEXT = /[ \t]{0,20}[,)\]]/y;
 /** Antes de un nombre de la lista puede ir su tipo, como en `(string user, string password)`. */
 const TYPE_OF = String.raw`(?:[A-Za-z_][\w<>?]{0,40}[ \t]{1,4})?`;
+/** Y lo que recoge el resto: `*rest` en Python, `...rest` en JavaScript. */
+const REST = String.raw`(?:\*|\.\.\.)?`;
 const LISTED_BEFORE = new RegExp(
-  String.raw`^[ \t]{0,80}(?:(?:const|let|var|final|val)[ \t]{1,4})?([([])?[ \t]{0,4}(?:${TYPE_OF}[A-Za-z_][\w.]{0,60}[ \t]{0,4},[ \t]{0,4}){0,8}${TYPE_OF}[\w.]{0,60}$`,
+  String.raw`^[ \t]{0,80}(?:(?:const|let|var|final|val)[ \t]{1,4})?([([])?[ \t]{0,4}(?:${TYPE_OF}${REST}[A-Za-z_][\w.]{0,60}[ \t]{0,4},[ \t]{0,4}){0,8}${TYPE_OF}${REST}[\w.]{0,60}$`,
 );
 const LISTED_AFTER = new RegExp(
-  String.raw`(?:[ \t]{0,20},[ \t]{0,20}${TYPE_OF}[A-Za-z_][\w.]{0,60}){0,8}(?:[ \t]{0,20}([)\]]))?([ \t]{0,20})=(?![=>])`,
+  String.raw`(?:[ \t]{0,20},[ \t]{0,20}${TYPE_OF}${REST}[A-Za-z_][\w.]{0,60}){0,8}(?:[ \t]{0,20}([)\]]))?([ \t]{0,20})=(?![=>])`,
   "y",
 );
-/** `passwords["admin"]` o `secrets[0]`: el índice de lo que guarda. */
-const INDEX = /(?:\[[^[\]\n]{0,80}\]){1,3}/y;
+/** `passwords["admin"]`, `secrets[users[0]]` o `passwords!["a"]`: el índice de lo que guarda. */
+const INDEX = /!?(?:\[(?:[^[\]\n]|\[[^[\]\n]{0,40}\]){0,80}\]){1,3}/y;
 /** El ancla y la etiqueta de YAML que van delante de un valor, como `&p` y `!!str`. */
 const YAML_TAG =
   /(?:(?:&[\w.-]{1,60}|![\w!.:/-]{0,60})[ \t]{1,8}){1,3}(?=[^\s?:|&=<>+\-*/.,)\]}])/y;
@@ -206,13 +208,14 @@ function plainValue(
   line: string,
   operator: string,
   envLine: boolean,
+  isConfig: boolean,
   isSetting = false,
 ): string | null {
   const comment = line.search(/[ \t]#/);
   const value = (comment < 0 ? line : line.slice(0, comment)).trimEnd();
   const signs = envLine ? /[\s"'`]/ : /[\s(){}[\]<>,;"'`|]/;
   if (signs.test(value) || NOT_A_VALUE.test(value)) return null;
-  if (isReference(value) || isSignedReference(value)) return null;
+  if (isReference(value) || isSignedReference(value, envLine || isConfig)) return null;
   if (envLine && CALL.test(value)) return null;
   const spaced = operator !== "=" && operator.includes("=");
   if (spaced && SNAKE.test(value)) return null;
@@ -235,6 +238,22 @@ function signedValue(line: string): string | null {
   const value = (comment < 0 ? line : line.slice(0, comment)).trimEnd();
   if (!SIGNS.test(value) || /[\s"'`]/.test(value) || GOES_BELOW.test(value)) return null;
   return isCodeShaped(value) || isReference(value) ? null : value;
+}
+
+/** Un valor sin comillas con un único `;` o `,` detrás, que el primer grupo deja fuera. */
+const TRAILED = /^([^\s"'`]*[^\s"'`;,{(])[;,]$/;
+
+/**
+ * La clave de `password=x;` o `password: x,` en una línea `.env` o de configuración (fallo 51 de la
+ * 3.9). Tras `:` se pide además forma de clave: `password: userPassword,` es código.
+ */
+function trailedValue(line: string, isAssigned: boolean): string | null {
+  const comment = line.search(/[ \t]#/);
+  const value = TRAILED.exec((comment < 0 ? line : line.slice(0, comment)).trimEnd())?.[1];
+  if (value === undefined || NOT_A_VALUE.test(value)) return null;
+  if (isReference(value) || isSignedReference(value, true)) return null;
+  if (SIGNS.test(value) && isCodeShaped(value)) return null;
+  return isAssigned || looksLikeKey(value) ? value : null;
 }
 
 /**
@@ -332,7 +351,7 @@ export function assignments(
     else if (GOES_ON.test(text.slice(end, end + 2))) continue;
     const isPassword = namesPassword(name);
     let isIndexed = false;
-    if (text.charAt(end) === "[") {
+    if (text.charAt(end) === "[" || text.charAt(end) === "!") {
       INDEX.lastIndex = end;
       isIndexed = INDEX.test(text);
       if (isIndexed) end = INDEX.lastIndex;
@@ -494,11 +513,23 @@ export function assignments(
         ? ENV_PREFIX.test(prefix)
         : !operator.includes("=") && isSettingLine(index, line.trim()));
     const isSetting = isConfig && isPassword && !isNaming;
-    const before36 = plainValue(line, operator, envLine);
-    let value = before36 ?? (isSetting ? plainValue(line, operator, envLine, true) : null);
+    const before36 = plainValue(line, operator, envLine, isConfig);
+    let value =
+      before36 ?? (isSetting ? plainValue(line, operator, envLine, isConfig, true) : null);
     if (value === null && (isConfig || envLine)) {
       const signed = signedValue(line);
       if (signed !== null && (isPassword || looksLikeKey(signed))) value = signed;
+    }
+    const isTrailed =
+      value === null &&
+      isLoose &&
+      !isNaming &&
+      (operator === "="
+        ? ENV_PREFIX.test(prefix)
+        : !operator.includes("=") && isSettingLine(index, line.trim(), true));
+    const trailed = isTrailed ? trailedValue(line, operator === "=") : null;
+    if (trailed !== null && !isCount(trailed) && isSecret(trailed, isPassword)) {
+      found.push({ start: at, end: at + trailed.length, group: null, added: true });
     }
     // `password2 = password1`: otra variable de la misma familia.
     if (numbered && value !== null && /^[A-Za-z_]+\d{1,4}$/.test(value) && endsAsKey(value)) {
