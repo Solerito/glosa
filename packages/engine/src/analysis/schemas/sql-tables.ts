@@ -94,6 +94,8 @@ class Names<T extends { name: string; quoted?: boolean }> {
 
 export class SqlSchema {
   private readonly tables = new Names<Table>();
+  /** Las que hay de cada esquema, en minúsculas: `DROP SCHEMA` se las lleva sin mirarlas todas. */
+  private readonly schemas = new Map<string | null, Set<Table>>();
   private readonly created: Table[] = [];
   private readonly types = new Map<string, { name: string }>();
   /** Los índices únicos, por nombre en minúsculas: `DROP INDEX` no siempre dice la tabla. */
@@ -167,6 +169,7 @@ export class SqlSchema {
     this.live += 1;
     this.created.push(table);
     this.tables.set(table);
+    this.place(table);
     this.ignored.delete(ref.name.toLowerCase());
     return table;
   }
@@ -175,12 +178,27 @@ export class SqlSchema {
     table.dropped = true;
     this.live -= 1;
     this.tables.delete(table);
+    this.schemas.get(table.schema?.toLowerCase() ?? null)?.delete(table);
+  }
+
+  /** `null`, el de por defecto. */
+  dropSchema(schema: string | null): void {
+    for (const table of this.schemas.get(schema?.toLowerCase() ?? null) ?? []) this.drop(table);
   }
 
   rename(table: Table, ref: Ref): void {
     this.tables.delete(table);
+    this.schemas.get(table.schema?.toLowerCase() ?? null)?.delete(table);
     Object.assign(table, ref);
     this.tables.set(table);
+    this.place(table);
+  }
+
+  private place(table: Table): void {
+    const key = table.schema?.toLowerCase() ?? null;
+    const found = this.schemas.get(key);
+    if (found) found.add(table);
+    else this.schemas.set(key, new Set([table]));
   }
 
   type(name: string): { name: string } {

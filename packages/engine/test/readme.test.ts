@@ -1,6 +1,12 @@
 // `buildReadme` y `renderReadme`: R1 a R13 de la 2.2, una tabla de casos por sección.
 import { describe, expect, it } from "vitest";
-import { buildReadme, type ReadmeSectionId, type ReadmeTemplate, renderReadme } from "../src";
+import {
+  buildReadme,
+  type FileRecord,
+  type ReadmeSectionId,
+  type ReadmeTemplate,
+  renderReadme,
+} from "../src";
 import {
   at,
   conflict,
@@ -59,6 +65,18 @@ const ORDER: Record<ReadmeTemplate, ReadmeSectionId[]> = {
 };
 
 const TEMPLATES = Object.keys(ORDER) as ReadmeTemplate[];
+
+/** Los archivos del modelo, leídos. */
+const there = (...paths: string[]): FileRecord[] =>
+  paths.map((path) => ({
+    path,
+    size: 1,
+    hash: null,
+    role: "manifest",
+    language: null,
+    isTest: false,
+    status: { kind: "analyzed" },
+  }));
 
 describe("R1 a R3: secciones y plantillas", () => {
   it.each(TEMPLATES)("%s: las trece, una vez, y las que no usa al final", (template) => {
@@ -134,7 +152,8 @@ describe("intro", () => {
   });
 
   it("R4: sin nombre, el título es el de apertura, sin origen y con un pendiente", () => {
-    const section = sectionOf(modelOf({ description: found("Algo", "package.json") }), "intro");
+    const facts = { description: found("Algo", "package.json") };
+    const section = sectionOf(modelOf(facts, { files: there("package.json") }), "intro");
     expect(section.markdown.startsWith("# carpeta\n\nAlgo\n\n> **Pendiente:** ")).toBe(true);
     expect(texts(section)).toEqual(["Algo"]);
     expect(section.state).toBe("pending");
@@ -563,15 +582,12 @@ describe("uso", () => {
 
 describe("variables de entorno", () => {
   it("nombres y dónde está su ejemplo", () => {
-    const section = sectionOf(
-      modelOf({
-        environment: list(
-          [{ name: "PORT", hasExample: true }, ".env.example"],
-          [{ name: "DB_PASSWORD", hasExample: false }, "compose.yaml"],
-        ),
-      }),
-      "environment",
+    const environment = list(
+      [{ name: "PORT", hasExample: true }, ".env.example"],
+      [{ name: "DB_PASSWORD", hasExample: false }, "compose.yaml"],
     );
+    const files = there(".env.example", ".env.sample", ".env.template");
+    const section = sectionOf(modelOf({ environment }, { files }), "environment");
     expect(section.markdown).toContain("| `PORT` | `.env.example` |");
     expect(section.markdown).toContain("| `DB_PASSWORD` | Sin ejemplo (la pide `compose.yaml`) |");
     expect(texts(section)).toEqual(["PORT", ".env.example", "DB_PASSWORD"]);
@@ -858,7 +874,8 @@ describe("licencia", () => {
   });
 
   it("R5: sin licencia, dice dónde ha mirado", () => {
-    expect(sectionOf(modelOf(), "license").pending).toEqual([
+    const files = there("package.json", "LICENSE");
+    expect(sectionOf(modelOf({}, { files }), "license").pending).toEqual([
       "No se sabe la licencia. Se ha mirado en package.json y LICENSE*.",
     ]);
   });

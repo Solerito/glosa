@@ -45,11 +45,23 @@ export function classesDiagram(
 
   const found: { symbol: SymbolNode; path: string; members: SymbolNode[] }[] = [];
   const indexes = new KeyMap<number>();
+  /** Las partes de un mismo tipo (una interfaz, una `partial`) son una caja, como en la referencia. */
+  const declared = new KeyMap<number>();
   for (const symbol of model.symbols) {
     const path = BOXES.has(symbol.kind) ? paths.get(symbol.moduleId) : undefined;
     if (path === undefined) continue;
-    indexes.set(symbol.id, found.length);
-    found.push({ symbol, path, members: [] });
+    const { moduleId, qualifiedName, kind, modifiers, typeParameters } = symbol;
+    const key = JSON.stringify(
+      // `Result` y `Result<T>` son dos tipos.
+      [moduleId, qualifiedName, kind, modifiers.includes("static"), typeParameters.length],
+    );
+    let at = declared.get(key);
+    if (at === undefined) {
+      at = found.length;
+      declared.set(key, at);
+      found.push({ symbol, path, members: [] });
+    }
+    indexes.set(symbol.id, at);
   }
   for (const symbol of model.symbols) {
     if (symbol.parentId === null || NOT_MEMBERS.has(symbol.kind)) continue;

@@ -55,8 +55,10 @@ function check(path: string, source: string, result: FileExtraction) {
     checkSpan(source, lines, symbol.nameSpan);
     if (symbol.doc) checkSpan(source, lines, symbol.doc.span);
     const slice = source.slice(symbol.nameSpan.startOffset, symbol.nameSpan.endOffset);
-    // En C#, `@class` se llama `class` y `nameSpan` es lo escrito (3.3).
-    const written = symbol.language === "csharp" ? slice.replace(/(^|\.)@/g, "$1") : slice;
+    // En C#, `@class` se llama `class` y `nameSpan` es lo escrito (3.3). Un operador puede venir
+    // partido en líneas, y en el nombre los blancos van unidos.
+    const written =
+      symbol.language === "csharp" ? slice.replace(/(^|\.)@/g, "$1").replace(/\s+/g, " ") : slice;
     if (symbol.name === "default") expect(ANONYMOUS).toContain(written);
     else expect(written).toBe(symbol.name);
     expect(byId.has(symbol.id)).toBe(false);
@@ -127,20 +129,40 @@ describe.each(languageAdapters)("contrato del adaptador $id", (adapter) => {
     expect(await extract(source, path)).toEqual(result);
   });
 
+  const source = fc.constantFrom(...own);
+  const noise = fc.constantFrom("", "{", "}", "(", ")", "`", '"', "/*", "/**", "@", "<", "\r\n");
+  const mutated = fc.asyncProperty(
+    source,
+    fc.nat(),
+    fc.nat(),
+    noise,
+    async (file, from, to, extra) => {
+      const length = file.source.length + 1;
+      const [start, end] = [from % length, to % length];
+      // Quita un trozo si `start < end` y lo repite si no.
+      const text = file.source.slice(0, start) + extra + file.source.slice(end);
+      check(file.path, text, await extract(text, file.path));
+    },
+  );
+
   it("sigue cumpliendo con los archivos cortados, pegados y a medias", async () => {
-    const source = fc.constantFrom(...own);
-    const noise = fc.constantFrom("", "{", "}", "(", ")", "`", '"', "/*", "/**", "@", "<", "\r\n");
-    await fc.assert(
-      fc.asyncProperty(source, fc.nat(), fc.nat(), noise, async (file, from, to, extra) => {
-        const length = file.source.length + 1;
-        const [start, end] = [from % length, to % length];
-        // Quita un trozo si `start < end` y lo repite si no.
-        const text = file.source.slice(0, start) + extra + file.source.slice(end);
-        check(file.path, text, await extract(text, file.path));
-      }),
-      { numRuns: 300 },
-    );
+    await fc.assert(mutated, { numRuns: 300 });
   }, 60_000);
+
+  it.runIf(adapter.id === "csharp")("fallo 35: un operador partido en dos líneas", async () => {
+    for (const eol of ["\n", "\r\n"]) {
+      const text = `class A {${eol}  public static A operator${eol}    +(A a, A b) => a;${eol}}${eol}`;
+      check("A.cs", text, await extract(text, "A.cs"));
+    }
+  });
+
+  it.runIf(adapter.id === "csharp")(
+    "fallo 35: la semilla que fallaba a veces",
+    async () => {
+      await fc.assert(mutated, { seed: 1333095210, path: "111532:30:31", endOnFailure: true });
+    },
+    60_000,
+  );
 });
 
 const expectedOf = (project: string) =>

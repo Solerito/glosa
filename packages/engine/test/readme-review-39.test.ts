@@ -1,0 +1,191 @@
+// Fallos de la 3.9 en el README: dónde dice que ha mirado, qué no ha leído y cómo se une.
+import { describe, expect, it } from "vitest";
+import {
+  buildReadme,
+  type FileRecord,
+  mergeReadme,
+  type ReadmeSectionId,
+  type ReadmeTemplate,
+  renderMerge,
+  renderReadme,
+  type SkipReason,
+} from "../src";
+import { analyze } from "./analyze-helpers";
+import { pages } from "./export-helpers";
+import { found, list, missing, modelOf, sectionOf } from "./readme-helpers";
+
+const pendingOf = async (files: Record<string, string>, id: ReadmeSectionId) =>
+  sectionOf((await analyze(files)).model, id).pending.join("\n");
+
+/** Los archivos que cada pendiente dice haber mirado. */
+const lookedAt = (markdown: string): string[] =>
+  [...markdown.matchAll(/Se ha mirado en ([^\n]*?)\.(?= |\n|$)/g)].flatMap((found) =>
+    [...(found[1] ?? "").matchAll(/`([^`]+)`/g)].map((name) => name[1] as string),
+  );
+
+describe("fallo 30: no se dice que se ha mirado en un archivo que no está", () => {
+  it.each(["essential", "complete", "portfolio"] as ReadmeTemplate[])(
+    "fallo 30: con solo `main.py`, plantilla %s",
+    async (template) => {
+      const { model } = await analyze({ "main.py": "def f():\n    pass\n" });
+      const all = renderReadme(buildReadme(model, template).sections);
+      expect(lookedAt(all)).toEqual([]);
+      expect(all).toContain("Entre los archivos analizados no está");
+    },
+  );
+});
+
+const record = (path: string, rest: Partial<FileRecord> = {}): FileRecord => ({
+  path,
+  size: 1,
+  hash: null,
+  role: "manifest",
+  language: null,
+  isTest: false,
+  status: { kind: "analyzed" },
+  ...rest,
+});
+const skipped = (path: string, reason: SkipReason) =>
+  record(path, { status: { kind: "skipped", reason } });
+
+/** Un reloj que se pasa del límite al empezar a analizar el código. */
+function outOfTime() {
+  let time = 0;
+  return {
+    now: () => time,
+    onProgress: ({ phase }: { phase: string }) => {
+      if (phase === "parse") time = 200_000;
+    },
+  };
+}
+
+describe("fallo 72: lo cortado o excluido no sale como mirado", () => {
+  it.each([
+    [".env.example", "environment"],
+    ["package.json", "tests"],
+    ["docker-compose.yml", "docker"],
+  ] as const)("fallo 72: %s excluido a mano", (path, id) => {
+    const model = modelOf(
+      { environment: missing(path), tests: missing(path), docker: missing(path) },
+      { files: [skipped(path, "user-excluded")] },
+    );
+    const pending = sectionOf(model, id).pending.join(" ");
+    expect(pending).not.toContain("Se ha mirado");
+    expect(pending).toContain(`Entre los archivos analizados no está ${path}.`);
+  });
+
+  it("fallo 72: con el análisis cortado, el manifiesto no se ha leído", async () => {
+    const { model } = await analyze(
+      { "a.ts": "export const a = 1;\n", "package.json": '{"name":"x"}', LICENSE: "MIT" },
+      outOfTime(),
+    );
+    const all = renderReadme(buildReadme(model, "complete").sections);
+    expect(lookedAt(all)).not.toContain("package.json");
+    expect(all).toContain("No se ha leído `package.json`");
+  });
+
+  it("fallo 72: una licencia que no ha dado tiempo a leer", () => {
+    const files = [skipped("LICENSE", "limit")];
+    const section = sectionOf(modelOf({ license: missing("LICENSE*") }, { files }), "license");
+    expect(section.pending).toEqual(["No se sabe la licencia. No se ha leído LICENSE."]);
+  });
+
+  it("fallo 72: el README, el índice y la cobertura dicen que es parcial", async () => {
+    const project = await analyze(
+      { "a.ts": "export function f() {}\n", "b.ts": "export function g() {}\n" },
+      outOfTime(),
+    );
+    const zip = pages(project, {
+      readme: renderReadme(buildReadme(project.model, "essential").sections),
+    });
+    for (const page of ["README.md", "indice.md", "cobertura.md"]) {
+      expect(zip.get(page)).toContain("El análisis se cortó por tiempo");
+      expect(zip.get(page)).toContain("1 archivo de código no se ha podido leer");
+    }
+  });
+});
+
+describe("fallo 105: con código sin leer, el README lo dice en las tres plantillas", () => {
+  it.each(["essential", "complete", "portfolio"] as ReadmeTemplate[])(
+    "fallo 105: %s",
+    (template) => {
+      const source = (path: string, rest: Partial<FileRecord>) =>
+        record(path, { role: "source", ...rest });
+      const files = [
+        source("a.ts", {}),
+        source("b.ts", { status: { kind: "failed", reason: "crashed" } }),
+        source("c.ts", { status: { kind: "skipped", reason: "binary" } }),
+      ];
+      const without = buildReadme(modelOf({}, { files: files.slice(0, 1) }), template);
+      const model = modelOf({}, { files });
+      const document = buildReadme(model, template);
+      expect(renderReadme(document.sections.filter(({ included }) => included))).toContain(
+        "2 archivos de código no se han podido leer",
+      );
+      // Sin añadir secciones.
+      expect(document.sections.filter(({ included }) => included).map(({ id }) => id)).toEqual(
+        without.sections.filter(({ included }) => included).map(({ id }) => id),
+      );
+    },
+  );
+});
+
+describe("fallo 62: con pruebas a la vista no se dice que no las hay", () => {
+  const NONE = "No se han encontrado pruebas.";
+
+  it.each([
+    ["node --test", { "package.json": '{"scripts":{"test":"node --test"}}' }],
+    ["tsx --test", { "package.json": '{"scripts":{"test":"tsx --test"}}' }],
+    ["bun test", { "package.json": '{"scripts":{"test":"bun test"}}' }],
+    ["node test/x.mjs", { "test/x.mjs": "export const x = 1;\n" }],
+    ["unittest", { "test_a.py": "import unittest\n" }],
+    ["el tests.py de Django", { "app/tests.py": "from django.test import TestCase\n" }],
+    ["deno test", { "a_test.ts": 'Deno.test("x", () => {});\n' }],
+  ])("fallo 62: %s", async (_, files) => {
+    const pending = await pendingOf({ "a.ts": "export const a = 1;\n", ...files }, "tests");
+    expect(pending).not.toContain(NONE);
+    expect(pending).toContain("No se ha reconocido ningún framework de pruebas");
+  });
+
+  it.each([
+    ["sin nada", {}],
+    [
+      "con el script que pone npm",
+      { "package.json": '{"scripts":{"test":"echo \\"Error: no test specified\\" && exit 1"}}' },
+    ],
+    ["con un ejemplo que tiene pruebas", { "examples/a.test.ts": "export const x = 1;\n" }],
+  ])("fallo 62: %s, sí se dice", async (_, files) => {
+    const pending = await pendingOf({ "a.ts": "export const a = 1;\n", ...files }, "tests");
+    expect(pending).toContain(NONE);
+  });
+
+  it("fallo 62: la sección sigue sin datos inventados", () => {
+    const model = modelOf(
+      { scripts: list([{ name: "test", command: "node --test" }, "package.json"]) },
+      { files: [record("package.json")] },
+    );
+    expect(sectionOf(model, "tests")).toMatchObject({ state: "empty", data: [] });
+  });
+});
+
+describe("fallo 15: lo añadido no cae dentro de un comentario abierto en HTML", () => {
+  const sections = buildReadme(
+    modelOf({ license: found("MIT", "LICENSE") }),
+    "essential",
+  ).sections.map((section) => ({ ...section, markdown: `## ⟦${section.id}⟧` }));
+
+  it.each([
+    ["<div>", "<div>\n<!--\n\n-->\n---\n"],
+    ["<div> y el comentario en su línea", "<div><!--\n\n-->\n---\n"],
+    ["<p>", "<p>\n<!--\n\n-->\n---\n"],
+    ["subrayado con `=`", "<div>\n<!--\n\n-->\n===\n"],
+    ["el README que encontró la semilla", "<div>\n<!--\n\n-->\n---\ntitle: x\n---\n"],
+  ])("fallo 15: con %s, nada queda dentro del comentario", (_, existing) => {
+    const out = renderMerge(mergeReadme(existing, sections));
+    const added = [...out.matchAll(/## ⟦/g)].map(({ index }) => out.slice(0, index));
+    expect(added.length).toBeGreaterThan(0);
+    for (const before of added) {
+      expect(before.lastIndexOf("<!--")).toBeLessThanOrEqual(before.lastIndexOf("-->"));
+    }
+  });
+});

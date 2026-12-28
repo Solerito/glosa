@@ -5,6 +5,9 @@ const SHOWCASE_FOLDERS = new Set([
   ...["example", "examples", "sample", "samples", "template", "templates"],
 ]);
 
+/** `node:fs` es el módulo `fs`: el prefijo solo dice quién lo pone. */
+export const withoutNodePrefix = (name: string): string => name.replace(/^node:/, "");
+
 const foldersIn = (path: string): string[] => path.toLowerCase().split("/").slice(0, -1);
 const isHidden = (folder: string) => folder.startsWith(".");
 

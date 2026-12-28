@@ -37,6 +37,11 @@ export const README_TEXTS = {
   pending: "Pendiente",
   lookedIn: "Se ha mirado en",
   anywhere: "los archivos del proyecto",
+  notRead: "No se ha leído",
+  notThere: "Entre los archivos analizados no está",
+  noneThere: "Entre los archivos analizados no está ninguno de estos:",
+  cutByTime: "El análisis se cortó por tiempo y falta parte del proyecto.",
+  unreadHere: (count: number) => `${UNREAD(count)} Lo que tengan dentro puede faltar aquí.`,
   and: "y",
   /** Delante de un sonido «i». */
   andBeforeI: "e",
@@ -130,6 +135,9 @@ export const README_TEXTS = {
   unknown: "No se sabe",
   scriptNamed: "script",
   noTests: "No se han encontrado pruebas.",
+  unknownTests:
+    "No se ha reconocido ningún framework de pruebas, aunque parece que las hay: hay que decir " +
+    "cómo se lanzan.",
   testsWithoutCommand: ["No se sabe con qué comando se lanzan las pruebas de ", "."] as const,
 
   method: "Método",

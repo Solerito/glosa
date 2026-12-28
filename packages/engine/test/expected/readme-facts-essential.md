@@ -48,7 +48,7 @@ dotnet restore
 | `DB_PASSWORD` | Sin ejemplo (la pide `compose.yaml`) |
 | `LOG_LEVEL` | Sin ejemplo (la pide `compose.yaml`) |
 
-> **Pendiente:** Hay 2 variables que no están en ningún archivo de ejemplo. Se ha mirado en `.env.example`, `.env.sample` y `.env.template`.
+> **Pendiente:** Hay 2 variables que no están en ningún archivo de ejemplo. Se ha mirado en `.env.example`.
 
 ## Uso
 

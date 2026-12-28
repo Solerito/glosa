@@ -243,7 +243,7 @@ describe("R6 a R8: rutas", () => {
       {
         severity: "warning",
         code: "read-error",
-        params: { path: "a.ts" },
+        params: { path: "a.ts", copies: 2 },
         at: { path: "a.ts", span: null },
       },
     ]);

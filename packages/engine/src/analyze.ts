@@ -449,6 +449,11 @@ class Analysis {
       if (result.reason === "too-large") {
         this.diagnostics.push(fileDiagnostic("file-too-large", path));
       }
+      // Por el nombre no parecía binario: sin el aviso, ninguna pantalla diría que falta (1.2, R9).
+      if (result.reason === "binary") {
+        const found = fileDiagnostic("read-error", path);
+        this.diagnostics.push({ ...found, params: { ...found.params, binary: 1 } });
+      }
       return null;
     }
 

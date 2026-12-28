@@ -94,6 +94,9 @@ const isSourceFile = (text: string, extensions: ReadonlySet<string>): boolean =>
 /** El nombre de un producto que acaba como un archivo: solo se deja en un `texts.ts`. */
 const PRODUCT_NAMES: ReadonlySet<string> = new Set(["Node.js"]);
 
+/** Una regla de un entorno de ejecución (`node:fs`, `bun:test`), también como expresión regular. */
+const RUNTIME_PREFIX = /^\/?\^?(?:node|bun|deno):/;
+
 /** Las llamadas que leen su texto como una expresión regular. */
 const TAKES_REGEX = new Set(["RegExp", "match", "matchAll", "search"]);
 
@@ -106,7 +109,8 @@ const isRegexWith = (tokens: Token[], i: number, words: ReadonlySet<string>): bo
 /**
  * R12: un literal que es un lenguaje, una extensión o un archivo de código, una expresión regular
  * que los busca (también escrita como texto), o una clave o un miembro que se llama así. Una frase
- * que los nombra es un texto, no una condición.
+ * que los nombra es un texto, no una condición. También, un literal con el prefijo de un entorno de
+ * ejecución.
  *
  * Deja pasar solo tres cosas: en un `texts.ts`, la pareja `[identificador, nombre]` y «Node.js»; y en
  * `markdown.ts`, `INFO`, las etiquetas que admite la valla de un bloque de código.
@@ -136,6 +140,7 @@ export function conditionsByLanguage(
       const isKey = tokens[i + 1]?.value === ":" && (before === "{" || before === ",");
       isFound = isKey || before === "." || before === "?.";
     }
+    isFound ||= isLiteral(token) && RUNTIME_PREFIX.test(token.value);
     return isFound ? [{ name: token.value, line: token.line }] : [];
   });
 }

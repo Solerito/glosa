@@ -16,13 +16,15 @@ import {
   pathsOf,
   placeByFolder,
 } from "./folders";
+import { searched } from "./searched";
 import { README_TEXTS as TEXTS } from "./texts";
 
-export function environment({ facts }: ProjectModel): Draft {
+export function environment(model: ProjectModel): Draft {
+  const { facts } = model;
   const draft = new Draft();
   const items = itemsOf(facts.environment);
   if (items.length === 0) {
-    draft.ask(TEXTS.noVariables, ...lookedIn(lookedInOf(facts.environment)));
+    draft.ask(TEXTS.noVariables, ...searched(model, lookedInOf(facts.environment)));
     return draft;
   }
   const rows = draft.cap(items).map(({ value: { name, hasExample }, sources, conflict }) => {
@@ -41,7 +43,7 @@ export function environment({ facts }: ProjectModel): Draft {
   });
   draft.add(table([TEXTS.variable, TEXTS.example], rows));
   const without = items.filter(({ value }) => !value.hasExample).length;
-  if (without > 0) draft.ask(TEXTS.withoutExample(without), ...lookedIn(ENV_EXAMPLE_FILES));
+  if (without > 0) draft.ask(TEXTS.withoutExample(without), ...searched(model, ENV_EXAMPLE_FILES));
   return draft;
 }
 
@@ -114,10 +116,11 @@ function dockerfiles(draft: Draft, items: readonly Item<Docker>[]): void {
   draft.add(`**${TEXTS.dockerfiles}**`, lines.join("\n"));
 }
 
-export function docker({ facts }: ProjectModel): Draft {
+export function docker(model: ProjectModel): Draft {
+  const { facts } = model;
   const draft = new Draft();
   const items = itemsOf(facts.docker);
-  if (items.length === 0) draft.ask(TEXTS.noDocker, ...lookedIn(lookedInOf(facts.docker)));
+  if (items.length === 0) draft.ask(TEXTS.noDocker, ...searched(model, lookedInOf(facts.docker)));
   const placed = placeByFolder(items.filter(({ value }) => value.kind === "service"));
   const files = items.filter(({ value }) => value.kind === "dockerfile");
   // Cada lista con su tope (R12).
@@ -173,10 +176,12 @@ export function endpoints(model: ProjectModel): Draft {
   return draft;
 }
 
-export function structure({ facts }: ProjectModel): Draft {
+export function structure(model: ProjectModel): Draft {
+  const { facts } = model;
   const draft = new Draft();
   const items = itemsOf(facts.structure);
-  if (items.length === 0) draft.ask(TEXTS.noStructure, ...lookedIn(lookedInOf(facts.structure)));
+  if (items.length === 0)
+    draft.ask(TEXTS.noStructure, ...searched(model, lookedInOf(facts.structure)));
   const lines = draft.cap(items).map(({ value: { path, fileCount }, sources, conflict }) => {
     draft.datum(path, sources, conflict);
     draft.datum(String(fileCount), sources, conflict);

@@ -109,10 +109,10 @@ describe("R6: credenciales pasadas como opción", () => {
     },
   );
 
-  it("fast-check: una asignación no enseña su valor esté donde esté", () => {
+  it("fallo 36: fast-check, una asignación no enseña su valor esté donde esté", async () => {
     const before = fc.constantFrom("", "tsc && ", "a; ", "a | ", "cross-env ", "env ", "export ");
     const quote = fc.constantFrom(`"`, `'`, ``);
-    fc.assert(
+    await fc.assert(
       fc.property(before, quote, fc.boolean(), (start, q, hasSpace) => {
         const value = `${q}x${hasSpace && q !== "" ? " " : ""}${S}${q}`;
         expect(hideScriptValues(`${start}A_B=${value} node .`)).toBe(`${start}A_B=*** node .`);

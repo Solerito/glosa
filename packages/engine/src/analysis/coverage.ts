@@ -35,11 +35,15 @@ interface Entry {
   complexity: number;
 }
 
+/** El texto de `@remarks` es descripción: la ficha y la web lo enseñan con ella (1.5, R15). */
 const isDocumented = (doc: DocComment | null) =>
   doc !== null &&
   (doc.summary !== "" ||
     doc.description !== "" ||
-    doc.tags.some(({ name }) => name.toLowerCase() === "inheritdoc"));
+    doc.tags.some(({ name, text }) => {
+      const tag = name.toLowerCase();
+      return tag === "inheritdoc" || (tag === "remarks" && text.trim() !== "");
+    }));
 
 const isHidden = (doc: DocComment | null) =>
   doc?.tags.some(({ name }) => HIDDEN.has(name.toLowerCase())) ?? false;

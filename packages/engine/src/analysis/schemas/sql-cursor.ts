@@ -18,6 +18,14 @@ const TYPE_WORDS = new Set([
   ...["LOCAL", "ARRAY", "LARGE", "OBJECT", "NATIONAL", "CHARACTER", "CHAR", "VARCHAR", "YEAR"],
   ...["MONTH", "DAY", "HOUR", "MINUTE", "SECOND", "TO"],
 ]);
+/** Las que van delante del tipo al que cambian, como en `UNSIGNED BIG INT`. */
+const TYPE_PREFIXES = new Set(["UNSIGNED", "SIGNED", "BIG", "NATIVE", "LONG"]);
+/** A las que pueden preceder. */
+const BASE_TYPES = new Set([
+  ...["BIG", "INT", "INTEGER", "TINYINT", "SMALLINT", "MEDIUMINT", "BIGINT", "INT2", "INT8"],
+  ...["DECIMAL", "DEC", "NUMERIC", "FIXED", "FLOAT", "DOUBLE", "REAL", "CHAR", "CHARACTER"],
+  ...["VARCHAR", "VARBINARY", "BINARY"],
+]);
 const OPERATORS = new Set(["+", "-", "*", "/", "%", ".", "|", "<", ">", "=", "!", "&", "^", "~"]);
 
 export const isSign = (token: Token | undefined, sign: string): boolean =>
@@ -149,15 +157,20 @@ export class Cursor {
     if (!isNameToken(first) || (first.kind === "word" && NO_TYPE.has(first.upper))) return none;
     const name = this.tableName()?.name ?? "";
     let suffix = "";
+    let isPrefixed = first.kind === "word" && TYPE_PREFIXES.has(first.upper);
     while (!this.done) {
       const token = this.peek() as Token;
       if (this.sign("(")) suffix += args(this.group() ?? []);
       else if (this.sign("[")) {
         while (!this.done && !isSign(this.next(), "]"));
         suffix += "[]";
-      } else if (token.kind === "word" && this.continuesType(token)) {
+      } else if (
+        token.kind === "word" &&
+        (this.continuesType(token) || (isPrefixed && BASE_TYPES.has(token.upper)))
+      ) {
         suffix += ` ${token.text}`;
         this.at += 1;
+        isPrefixed &&= TYPE_PREFIXES.has(token.upper);
       } else break;
       // Un tipo así de largo no es un tipo.
       if (suffix.length > MAX_NAME) return { name, suffix: "" };

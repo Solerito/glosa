@@ -60,7 +60,7 @@ export class Cart
 
 Sin documentar
 
-**Lo llaman:** [`default`](index.ts.md#default)
+**Se llama desde:** [`default`](index.ts.md#default)
 
 #### `Cart.add`
 

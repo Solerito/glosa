@@ -3,7 +3,7 @@ import type { ProjectModel } from "../../model/project";
 import { codeSpan, flat, inline, table } from "../markdown";
 import type { Reference, ReferenceModule } from "../reference/build";
 import { CERTAINTY, REASONS, TEXTS } from "../texts";
-import { unreadSources } from "../unread";
+import { isCutByTime, unreadSources } from "../unread";
 import { href, linked, type Targets } from "./links";
 
 /** De la descripción de un módulo en el índice. */
@@ -24,12 +24,16 @@ function summaryOf({ doc }: ReferenceModule): string {
   return `: ${inline(`${text.slice(0, end)}…`)}`;
 }
 
+/** Lo primero que hay que saber: que no está todo. */
+const cutNotice = (model: ProjectModel): string[] => (isCutByTime(model) ? [TEXTS.cutByTime] : []);
+
 /** Los módulos, o por qué faltan: sin leer nada, no se sabe si los hay. */
 function moduleSections(model: ProjectModel, sections: string[]): string[] {
   const { count, isAll } = unreadSources(model);
-  if (isAll) return [TEXTS.nothingRead];
-  if (count > 0) return [TEXTS.someUnread(count), ...sections];
-  return sections.length > 0 ? sections : [TEXTS.noModules];
+  const cut = cutNotice(model);
+  if (isAll) return [...cut, TEXTS.nothingRead];
+  if (count > 0) return [...cut, TEXTS.someUnread(count), ...sections];
+  return [...cut, ...(sections.length > 0 ? sections : [TEXTS.noModules])];
 }
 
 export function indexPage(
@@ -104,7 +108,7 @@ export function coveragePage(model: ProjectModel, targets: Targets): string {
   const { documented, total, byModule, missing } = model.coverage;
   const paths = new Map(model.modules.map(({ id, path }) => [id, path]));
   const symbols = new Map(model.symbols.map((symbol) => [symbol.id, symbol]));
-  const parts = [`# ${TEXTS.coverage}`, link(TEXTS.index, from, "indice.md")];
+  const parts = [`# ${TEXTS.coverage}`, link(TEXTS.index, from, "indice.md"), ...cutNotice(model)];
   const { count, isAll } = unreadSources(model);
   if (isAll) return page([...parts, TEXTS.nothingRead]);
   const unread = count > 0 ? [TEXTS.someUnread(count)] : [];
