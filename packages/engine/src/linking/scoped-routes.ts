@@ -37,6 +37,17 @@ interface Composed {
 /** Un paso ya mirado: un prefijo, o el método al que se llama y si es seguro que sea ese. */
 type Step = { path: string; isSure: boolean } | { id: SymbolId; isSure: boolean };
 
+/** Un método a medio componer, con lo que pide el algoritmo de Tarjan. */
+interface Visit {
+  id: SymbolId;
+  steps: Step[];
+  /** El paso que toca mirar. */
+  at: number;
+  order: number;
+  low: number;
+  callsItself: boolean;
+}
+
 interface Resolved {
   text: string;
   isExact: boolean;
@@ -213,15 +224,80 @@ export class ScopedRoutes {
   }
 
   /**
-   * La tubería de un arranque es la aplicación, salvo que alguien en el proyecto llame o pase su
-   * método: entonces cuelga de donde lo diga eso.
+   * La tubería del `Configure` de una clase de arranque es la aplicación, salvo que alguien en el
+   * proyecto llame o pase el método: entonces cuelga de donde lo diga eso. La de otra clase se queda
+   * sin montar, y sus rutas salen probables.
    */
   private host(): void {
+    if (this.hosted.length === 0) return;
+    const startups = this.startups();
     for (const [table, { child, host }] of this.hosted) {
       if (child.kind !== "router" || !host || this.called.has(host)) continue;
+      const parent = this.tables.symbol(host)?.parentId;
+      const group = parent ? this.tables.groupOf(parent) : null;
+      if (!group || !startups.has(group)) continue;
       if (!this.steps.spend()) return;
       this.routes.attach(this.routes.local(table, child.name), null, "/", true);
     }
+  }
+
+  /**
+   * Las clases de arranque y aquellas de las que heredan, donde puede estar escrito su `Configure`.
+   * Cada clase se recorre una vez.
+   */
+  private startups(): Set<Group> {
+    const roots: Group[] = [];
+    /** Las que heredan del tipo de arranque del marco: las que heredan de ellas también lo son. */
+    const marked: Group[] = [];
+    for (const table of this.tables.modules) {
+      const found = table.extraction.scoped?.routes;
+      for (const { symbol, base } of found?.startups ?? []) {
+        const group = this.tables.groupOf(symbol);
+        if (!group || !this.steps.spend()) continue;
+        if (base === null) roots.push(group);
+        else if (this.scoped.typeOf(this.scoped.placeOf(table, symbol), base, 0) === null) {
+          marked.push(group);
+        }
+      }
+      for (const { type, from } of found?.started ?? []) {
+        const types = this.scoped.typeOf(this.scoped.placeOf(table, from), type.name, type.arity);
+        const [group] = types?.groups ?? [];
+        if (types?.groups.length === 1 && group) roots.push(group);
+      }
+    }
+    for (const group of this.closure(marked, this.derived(marked.length > 0))) roots.push(group);
+    return this.closure(roots, (group) => group.bases);
+  }
+
+  /** Las que heredan directamente de cada clase. */
+  private derived(isNeeded: boolean): (group: Group) => Iterable<Group> {
+    const found = new Map<Group, Group[]>();
+    const seen = new Set<Group>();
+    for (const table of isNeeded ? this.tables.modules : []) {
+      for (const { kind, from } of table.extraction.references) {
+        if (kind !== "extends" && kind !== "implements") continue;
+        const group = this.tables.groupOf(from as SymbolId);
+        if (!group || seen.has(group) || !this.steps.spend(1 + group.bases.size)) continue;
+        seen.add(group);
+        for (const base of group.bases) {
+          const same = found.get(base);
+          if (same) same.push(group);
+          else found.set(base, [group]);
+        }
+      }
+    }
+    return (group) => found.get(group) ?? [];
+  }
+
+  private closure(from: readonly Group[], next: (group: Group) => Iterable<Group>): Set<Group> {
+    const found = new Set<Group>();
+    const pending = [...from];
+    for (let group = pending.pop(); group; group = pending.pop()) {
+      if (found.has(group) || !this.steps.spend()) continue;
+      found.add(group);
+      for (const other of next(group)) pending.push(other);
+    }
+    return found;
   }
 
   /** Los enrutadores declarados con llamadas y a quién se entregan. */
@@ -304,26 +380,45 @@ export class ScopedRoutes {
 
   /**
    * El prefijo que pone un método que devuelve un sitio de rutas, con los de aquellos por los que
-   * pasa. Con una pila y cada método una vez: uno que se llama a sí mismo, o a otro que vuelve a
-   * él, no dice cuál es, y con más de `MAX_DEPTH` llamadas unas dentro de otras no se da por seguro.
+   * pasa. Los que se llaman en círculo no dicen cuál es: se quedan sin prefijo y sin darse por
+   * seguros, se empiece por el que se empiece. Con más de `MAX_DEPTH` llamadas unas dentro de otras
+   * tampoco es seguro. Sin recursión y cada método una vez.
    */
   private composedOf(start: SymbolId): Composed {
-    const open = new Map<SymbolId, Step[]>();
-    const stack = [start];
-    for (let id = stack.at(-1); id; id = stack.at(-1)) {
-      let steps = open.get(id);
-      if (this.composed.has(id)) stack.pop();
-      else if (!steps) {
-        steps = this.stepsOf(id);
-        open.set(id, steps);
-        for (const step of steps) {
-          if ("id" in step && !open.has(step.id) && !this.composed.has(step.id)) {
-            stack.push(step.id);
-          }
-        }
+    const visits = new Map<SymbolId, Visit>();
+    /** Los que aún no se sabe en qué círculo están, y los que se están recorriendo. */
+    const unsettled: Visit[] = [];
+    const stack: Visit[] = [];
+    const enter = (id: SymbolId) => {
+      const order = visits.size;
+      const steps = this.stepsOf(id);
+      const visit = { id, steps, at: 0, order, low: order, callsItself: false };
+      visits.set(id, visit);
+      unsettled.push(visit);
+      stack.push(visit);
+    };
+    if (!this.composed.has(start)) enter(start);
+    for (let visit = stack.at(-1); visit; visit = stack.at(-1)) {
+      const step = visit.steps[visit.at];
+      visit.at += 1;
+      if (step) {
+        if (!("id" in step) || this.composed.has(step.id)) continue;
+        const other = visits.get(step.id);
+        if (!other) enter(step.id);
+        else visit.low = Math.min(visit.low, other.order);
+        visit.callsItself ||= other === visit;
+        continue;
+      }
+      stack.pop();
+      const caller = stack.at(-1);
+      if (caller) caller.low = Math.min(caller.low, visit.low);
+      if (visit.low !== visit.order) continue;
+      // Desde él hasta el final están los que forman círculo con él.
+      const members = unsettled.splice(unsettled.lastIndexOf(visit));
+      if (members.length === 1 && !visit.callsItself) {
+        this.composed.set(visit.id, this.compose(visit.id, visit.steps));
       } else {
-        this.composed.set(id, this.compose(id, steps));
-        stack.pop();
+        for (const { id } of members) this.composed.set(id, { path: "", isSure: false, depth: 0 });
       }
     }
     return this.composed.get(start) as Composed;
@@ -361,10 +456,8 @@ export class ScopedRoutes {
     let isSure = this.returns.get(id)?.isDoubtful === false;
     let depth = 0;
     for (const step of steps) {
-      // Sin componer aún solo queda el que cierra un círculo.
-      const its = "id" in step ? this.composed.get(step.id) : { ...step, depth: -1 };
-      isSure &&= step.isSure && its?.isSure === true;
-      if (!its) continue;
+      const its = "id" in step ? (this.composed.get(step.id) as Composed) : { ...step, depth: -1 };
+      isSure &&= step.isSure && its.isSure;
       path = `${path}/${its.path}`.slice(0, MAX_PATH);
       depth = Math.max(depth, its.depth + 1);
     }

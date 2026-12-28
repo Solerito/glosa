@@ -12,6 +12,7 @@ import type {
   ScopedModule,
   ScopedOpen,
   ScopedReturn,
+  ScopedRoutes,
   TypeRef,
   TypeUse,
 } from "../types";
@@ -172,7 +173,11 @@ class Walk {
   private hasPipelines = false;
   /** Las que van a `Map` y `MapWhen`: lo suyo cuelga de una rama que no se entiende. */
   private readonly branchLambdas = new Set<number>();
+  /** Las que van a `UseWhen` sobre una tubería. */
+  private readonly conditionalLambdas = new Set<number>();
   private readonly returns = new Map<SymbolId, ScopedReturn>();
+  private readonly startups: NonNullable<ScopedRoutes["startups"]> = [];
+  private readonly started: NonNullable<ScopedRoutes["started"]> = [];
   private readonly bySpan = new Map<string, Draft>();
   private readonly byName = new Map<number, Draft>();
   private readonly imports: RawImport[] = [];
@@ -254,6 +259,8 @@ class Walk {
           routes: this.minimal.routes,
           mounts: this.minimal.mounts,
           returns: [...this.returns.values()],
+          ...(this.startups.length > 0 && { startups: this.startups }),
+          ...(this.started.length > 0 && { started: this.started }),
         },
       },
       complete: this.complete,
@@ -749,13 +756,49 @@ class Walk {
   /** Lo que se llama sobre lo que recibe una rama, o con ello, no lo llama la aplicación. */
   private calledInBranch(frame: Frame, called: SyntaxNode, target: SyntaxNode | undefined): void {
     if (this.branchLambdas.size === 0) return;
-    const isGiven = [target, ...argumentNodes(frame.node).slice(0, 16)].some((value) => {
-      const node = value && this.minimal.pipelineOf(value);
-      if (node?.type !== "identifier") return false;
-      return findLocal(frame.scope, textOf(this.source, node))?.isBranch === true;
-    });
+    const isGiven = [target, ...argumentNodes(frame.node).slice(0, 16)].some(
+      (value) => value !== undefined && this.isBranch(frame, value),
+    );
     const reference = isGiven ? this.referenceTo(frame, called, frame.node) : null;
     if (reference) this.minimal.branch(reference);
+  }
+
+  /** ¿Es lo que recibe una rama? */
+  private isBranch(frame: Frame, value: SyntaxNode): boolean {
+    if (this.branchLambdas.size === 0) return false;
+    return this.localOf(frame, value)?.isBranch === true;
+  }
+
+  private localOf(frame: Frame, value: SyntaxNode): Local | null {
+    const node = this.minimal.pipelineOf(value);
+    if (node?.type !== "identifier") return null;
+    return findLocal(frame.scope, textOf(this.source, node));
+  }
+
+  /** ¿Se sabe que es una tubería, o un sitio de rutas? */
+  private isPipeline(frame: Frame, value: SyntaxNode, router: Router): boolean {
+    return (
+      router !== undefined ||
+      this.pipelineRouter(frame, value) !== undefined ||
+      this.isBranch(frame, value) ||
+      this.localOf(frame, value)?.isConditional === true
+    );
+  }
+
+  /** `UseStartup<T>()` y `UseStartup(typeof(T))`: esa clase arranca la aplicación. */
+  private startupOf(frame: Frame, called: SyntaxNode, args: readonly SyntaxNode[]): void {
+    const name = called.childForFieldName("name");
+    const list = name?.type === "generic_name" ? childOf(name, "type_argument_list") : null;
+    const [value] = args;
+    const written = list
+      ? childrenOf(list)[0]
+      : value?.type === "typeof_expression"
+        ? value.childForFieldName("type")
+        : null;
+    const type = written ? typeRefOf(this.source, written) : null;
+    if (type && this.started.length < MAX_REFERENCES) {
+      this.started.push({ type, from: this.idOf(frame.owner) });
+    }
   }
 
   private setPipeline(local: Local, router: string | null): void {
@@ -805,7 +848,13 @@ class Walk {
     }
     const call = this.minimal.callOf(node);
     const router = call ? this.routerOf(frame, call.target) : undefined;
-    if (call && (call.name === "Map" || call.name === "MapWhen")) {
+    if (call?.name === "UseStartup") this.startupOf(frame, called, args);
+    if (call?.name === "UseWhen" && this.isPipeline(frame, call.target, router)) {
+      for (const value of args.slice(0, 16)) this.conditionalLambdas.add(value.id);
+    }
+    // `Map` se llaman muchas cosas: solo abre una rama sobre una tubería o un sitio de rutas.
+    const isMap = call && (call.name === "Map" || call.name === "MapWhen");
+    if (isMap && this.isPipeline(frame, call.target, router)) {
       for (const value of args.slice(0, 16)) {
         this.branchLambdas.add(value.id);
         // `app.Map("/x", other.Configure)`: a ese método no le llama la aplicación.
@@ -1044,6 +1093,9 @@ class Walk {
     if (this.branchLambdas.has(node.id)) {
       for (const local of scope.names.values()) local.isBranch = true;
     }
+    if (this.conditionalLambdas.has(node.id)) {
+      for (const local of scope.names.values()) local.isConditional = true;
+    }
     if (this.configureLambdas.has(node.id)) {
       for (const local of scope.names.values()) this.setPipeline(local, null);
     }
@@ -1188,6 +1240,7 @@ class Walk {
       const isLocal = this.hasModifier(node, "file");
       this.spaces.push({ symbol, space: frame.space, ...(isLocal && { isLocal }) });
     }
+    if (symbol && draft.name === "Startup") this.startups.push({ symbol, base: null });
     const inner: Frame = {
       ...frame,
       scope,
@@ -1302,6 +1355,11 @@ class Walk {
       const kind = !isInterface && (looksLikeInterface || isStruct) ? "implements" : "extends";
       const reference = { kind, name: ref.name, receiver: NONE, arity: ref.arity } as const;
       this.add(frame, reference, spanOf(base));
+      const symbol = frame.owner && this.ids.get(frame.owner);
+      const startup = STARTUP_BASE.exec(ref.name);
+      if (symbol && startup) {
+        this.startups.push({ symbol, base: startup[1] ? null : (startup[2] as string) });
+      }
     }
   }
 
@@ -1326,6 +1384,9 @@ class Walk {
     this.controllers.push({ symbol, name, hasFrameworkBase, ...found });
   }
 }
+
+/** De lo que hereda o lo que implementa una clase de arranque, con su espacio de nombres o sin él. */
+const STARTUP_BASE = /^(?:global::)?(Microsoft\.AspNetCore\.Hosting\.)?(IStartup|StartupBase)$/;
 
 /** Es la aplicación, sin prefijos. */
 const isApplication = (type: string): boolean => type === "WebApplication";

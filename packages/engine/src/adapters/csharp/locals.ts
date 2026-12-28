@@ -21,6 +21,8 @@ export interface Local {
   pipeline?: string | null;
   /** Lo que recibe una lambda de `Map` o `MapWhen`: la rama no se entiende. */
   isBranch?: boolean;
+  /** La tubería que recibe `UseWhen`: un `Map` sobre ella abre una rama. */
+  isConditional?: boolean;
   /** Declarado con un tipo de sitio de rutas o de tubería y aún sin valor: cuál. */
   pending?: string | undefined;
   /** `WebApplication.CreateBuilder(…)`. */

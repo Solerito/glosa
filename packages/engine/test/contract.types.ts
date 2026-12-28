@@ -222,11 +222,15 @@ type OnlyCsharp =
   | "through"
   // De la 3.9: la tubería del arranque y el método que se pasa a una rama de `app.Map`.
   | "host"
-  | "isBranch";
+  | "isBranch"
+  // De la 3.9: las clases de arranque y los tipos a los que se pide arrancar.
+  | "started"
+  | "startups";
 
 export type NoGaps = [
-  Expect<Gaps<StoredProject>>,
-  Expect<Gaps<EngineRequest>>,
+  // `onDemand` es de la 3.9: solo lo llevan los servicios de Compose que hay que pedir.
+  Expect<Gaps<StoredProject, "onDemand">>,
+  Expect<Gaps<EngineRequest, "onDemand">>,
   Expect<Gaps<EngineEvent>>,
   Expect<Gaps<Inventory>>,
   Expect<Gaps<FileExtraction, OnlyPython | OnlyCsharp>>,
@@ -235,7 +239,7 @@ export type NoGaps = [
   Expect<Gaps<DocInsertion>>,
   // `name` es de la 3.2: solo lo pone Python.
   Expect<Gaps<ImportResolution, "name">>,
-  Expect<Gaps<StoredProjectResult>>,
+  Expect<Gaps<StoredProjectResult, "onDemand">>,
 ];
 
 // R12: la comparación nota cualquier diferencia, y `Gaps` también.

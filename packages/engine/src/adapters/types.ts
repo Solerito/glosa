@@ -200,8 +200,8 @@ export interface ScopedMount {
   /** El método `child` se pasa a una rama que no se entiende, o se llama desde ella. */
   isBranch?: boolean;
   /**
-   * `child` es la tubería del arranque de ese método: es la aplicación, salvo que alguien en el
-   * proyecto llame al método o lo pase a otro sitio.
+   * `child` es la tubería del `Configure` de ese método. Es la aplicación solo si su clase es de
+   * arranque y nadie en el proyecto llama al método ni lo pasa a otro sitio.
    */
   host?: SymbolId;
 }
@@ -239,6 +239,13 @@ export interface ScopedRoutes {
   routes: ScopedRoute[];
   mounts: ScopedMount[];
   returns: ScopedReturn[];
+  /**
+   * Las clases que dicen ser de arranque. `base`: lo dicen por heredar de ese tipo, que no vale si el
+   * proyecto tiene uno con ese nombre; `null`: no hay esa duda.
+   */
+  startups?: { symbol: SymbolId; base: string | null }[];
+  /** Los tipos a los que se les pide que arranquen la aplicación. */
+  started?: { type: TypeRef; from: ModuleId | SymbolId }[];
 }
 
 export interface FileExtraction {
@@ -293,8 +300,16 @@ export interface LinkHints {
   aliases?: RawAlias[];
   /** Lo que es lo que da una llamada, como `const a = crear()`: su enrutador es el que devuelva. */
   made?: RawMade[];
-  /** Los enrutadores que su función devuelve a la vista: solo así es seguro lo que da llamarla. */
+  /**
+   * Las funciones de las que se ve qué enrutador devuelven, o que devuelven lo que reciben: eso es
+   * lo que da llamarlas.
+   */
   returned?: string[];
+  /**
+   * Nombres cuyo valor no es seguro: funciones que además pueden devolver otra cosa, y otros nombres
+   * a los que se les dan dos. Lo que llegue por ellos es probable.
+   */
+  unsure?: string[];
   /**
    * El único enrutador de una función que recibe algo y no se ve que lo devuelva: no lleva su nombre,
    * y lo que dé llamarla puede ser él.
@@ -314,6 +329,8 @@ export interface RawMade {
   maker: string;
   /** Sale del módulo sin ser un símbolo, como `exports.x = crear()`. */
   isExport?: boolean;
+  /** Lo que lo guarda recibe más de un valor: ninguna de sus rutas es segura. */
+  isUnsure?: boolean;
 }
 
 /**

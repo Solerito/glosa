@@ -493,6 +493,138 @@ describe("122: un `Configure` pasado como rama no sale sin su prefijo y seguro",
   });
 });
 
+const across = async (...sources: string[]) =>
+  (await found(Object.fromEntries(sources.map((source, at) => [`f${at}.cs`, source])))).lines;
+
+describe("122: solo el `Configure` de una clase de arranque es la aplicación", () => {
+  const configure = `public void Configure(IApplicationBuilder app) { app.UseEndpoints(e => e.MapGet("/x", () => 1)); }`;
+  const boot = `public class Boot { ${configure} }`;
+
+  it.each([
+    ["una clase cualquiera", [boot]],
+    [
+      "la de un `IStartup` del propio proyecto",
+      [`public interface IStartup { }\npublic class Boot : IStartup { ${configure} }`],
+    ],
+    [
+      "la que no es la de `UseStartup`",
+      [`${HOST}builder.WebHost.UseStartup<Web>();`, boot, "public class Web {}"],
+    ],
+    [
+      "un método entregado al host",
+      [`${HOST}builder.WebHost.Configure(new Boot().Configure);`, boot],
+    ],
+  ])("%s: probable y sin prefijo", async (_, sources) => {
+    expect(await across(...sources)).toEqual(["GET /x inferred -"]);
+  });
+
+  it.each([
+    ["se llama `Startup`", [`public class Startup { ${configure} }`]],
+    ["implementa `IStartup`", [`public class Boot : IStartup { ${configure} }`]],
+    [
+      "con su nombre entero",
+      [`public class Boot : Microsoft.AspNetCore.Hosting.IStartup { ${configure} }`],
+    ],
+    ["hereda de `StartupBase`", [`public class Boot : StartupBase { ${configure} }`]],
+    [
+      "una base suya hereda de `StartupBase`",
+      [`public class Boot : Core { ${configure} }`, "public class Core : StartupBase {}"],
+    ],
+    [
+      "declarado en la base de una `Startup`",
+      [`public class Core { ${configure} }`, "public class Startup : Core {}"],
+    ],
+    [
+      "con `IStartup` en otra parte de la clase",
+      [`public partial class Boot { ${configure} }`, "public partial class Boot : IStartup {}"],
+    ],
+    ["nombrada en `UseStartup<T>`", [`${HOST}builder.WebHost.UseStartup<Boot>();`, boot]],
+    ["en `UseStartup(typeof(T))`", [`${HOST}builder.WebHost.UseStartup(typeof(Boot));`, boot]],
+    [
+      "desde una lambda y con su espacio de nombres",
+      [
+        "using A;\nHost.CreateDefaultBuilder(args).ConfigureWebHostDefaults(web => web.UseStartup<Boot>());",
+        `namespace A;\n${boot}`,
+      ],
+    ],
+    [
+      "la base de la nombrada",
+      [
+        `${HOST}builder.WebHost.UseStartup<Web>();`,
+        "public class Web : Boot {}",
+        `public class Boot { ${configure} }`,
+      ],
+    ],
+  ])("%s: seguro", async (_, sources) => {
+    expect(await across(...sources)).toEqual(["GET /x exact -"]);
+  });
+});
+
+describe("122: ramas dentro de ramas, y solo las de una tubería", () => {
+  const startup = `public class Startup { public void Configure(IApplicationBuilder b) { b.UseEndpoints(e => e.MapGet("/x", () => 1)); } }`;
+  const other = `${APP}var other = new Startup();\n`;
+
+  it.each([
+    ["un `Map` dentro de otro", `${other}app.Map("/a", b => b.Map("/c", other.Configure));`],
+    [
+      "una llamada dos ramas más adentro",
+      `${other}app.Map("/a", b => b.Map("/c", inner => other.Configure(inner)));`,
+    ],
+    [
+      "con el parámetro tipado",
+      `${other}app.Map("/a", (IApplicationBuilder b) => b.MapWhen(c => true, other.Configure));`,
+    ],
+    ["detrás de un `UseX`", `${other}app.UseRouting().Map("/a", other.Configure);`],
+    [
+      "sobre la tubería de `UseWhen`",
+      `${other}app.UseWhen(c => true, inner => inner.Map("/a", other.Configure));`,
+    ],
+    [
+      "sobre la de un `UseWhen` dentro de una rama",
+      `${other}app.Map("/a", b => b.UseWhen(c => true, inner => inner.Map("/c", other.Configure)));`,
+    ],
+    [
+      "en una extensión propia",
+      `${APP}app.MapArea();
+public static class Areas {
+  public static void MapArea(this IApplicationBuilder a) => a.Map("/a", new Startup().Configure);
+}`,
+    ],
+  ])("%s", async (_, source) => {
+    expect(await across(source, startup)).toEqual(["GET /x inferred -"]);
+  });
+
+  it("el `Map` de otra cosa no toca el arranque", async () => {
+    const source = "class S { void F() { _mapper.Map<Dto>(new Startup().Configure); } }";
+    expect(await across(source, startup)).toEqual(["GET /x exact -"]);
+  });
+});
+
+describe("83: un círculo de extensiones no depende del orden de los archivos", () => {
+  const step = (name: string, next: string) =>
+    `public static class C${name} { public static RouteGroupBuilder ${name}(this RouteGroupBuilder g) => g.MapGroup("/${name}").${next}(); }`;
+  const calls = (name: string) => `app.MapGroup("/r${name}").${name}().MapGet("/z", () => 1);`;
+
+  it("con cada método y cada llamada en su archivo", async () => {
+    const files: [string, string][] = [
+      ["a.cs", step("A", "B")],
+      ["b.cs", step("B", "C")],
+      ["c.cs", step("C", "A")],
+      ["d.cs", APP + calls("C")],
+      ["e.cs", APP + calls("A")],
+    ];
+    const paths = async (order: [string, string][]) =>
+      (await found(Object.fromEntries(order))).lines.sort();
+    const first = await paths(files);
+    expect(await paths([...files].reverse())).toEqual(first);
+    const renamed = files.map(([name, source]): [string, string] => [
+      name === "a.cs" ? "z.cs" : name,
+      source,
+    ]);
+    expect(await paths(renamed)).toEqual(first);
+  });
+});
+
 describe("39: un `UseX` propio que devuelve otro sitio", () => {
   const source = `${APP}app.UseApiGroup().MapGet("/a", () => 1);
 public static class Api {

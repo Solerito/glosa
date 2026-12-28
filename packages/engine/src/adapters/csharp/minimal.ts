@@ -354,7 +354,7 @@ export class Minimal {
     );
   }
 
-  /** La tubería de un arranque: la aplicación, si nadie en el proyecto llama a su método. */
+  /** La tubería de un `Configure`: el enlazador dirá si es la de la aplicación. */
   host(name: string, symbol: SymbolId): void {
     const child = { kind: "router", name } as const;
     this.add(this.mounts, { router: null, child, template: null, from: symbol, host: symbol });
