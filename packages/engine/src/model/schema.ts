@@ -282,7 +282,13 @@ const facts = z.strictObject({
   install: factList(text),
   scripts: factList(z.strictObject({ name: text, command: text })),
   environment: factList(z.strictObject({ name: text, hasExample: flag })),
-  docker: factList(z.strictObject({ kind: z.enum(["service", "dockerfile"]), name: text })),
+  docker: factList(
+    z.strictObject({
+      kind: z.enum(["service", "dockerfile"]),
+      name: text,
+      onDemand: z.literal(true).optional(),
+    }),
+  ),
   tests: factList(z.strictObject({ framework: text, script: text.nullable() })),
   structure: factList(z.strictObject({ path: filePath, fileCount: count })),
 });

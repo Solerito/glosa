@@ -272,7 +272,8 @@ export interface ProjectFacts {
   scripts: FactList<{ name: string; command: string }>;
   /** Nombres, nunca valores. */
   environment: FactList<{ name: string; hasExample: boolean }>;
-  docker: FactList<{ kind: "service" | "dockerfile"; name: string }>;
+  /** `onDemand`: un servicio que `docker compose up` no arranca si no se pide. */
+  docker: FactList<{ kind: "service" | "dockerfile"; name: string; onDemand?: true }>;
   tests: FactList<{ framework: string; script: string | null }>;
   structure: FactList<{ path: FilePath; fileCount: number }>;
 }

@@ -54,8 +54,10 @@ export function placeByFolder<T>(items: readonly Item<T>[]): Placed<T>[] {
   return [...folders.values()].flat();
 }
 
-export function groupByFolder<T>(placed: readonly Placed<T>[]): Map<string, Placed<T>[]> {
-  const groups = new Map<string, Placed<T>[]>();
+export function groupByFolder<P extends { folder: string }>(
+  placed: readonly P[],
+): Map<string, P[]> {
+  const groups = new Map<string, P[]>();
   for (const one of placed) {
     const group = groups.get(one.folder);
     if (group) group.push(one);

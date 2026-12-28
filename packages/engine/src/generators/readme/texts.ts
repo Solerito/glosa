@@ -124,6 +124,7 @@ export const README_TEXTS = {
   file: "Archivo",
   dockerfiles: "Dockerfiles",
   notLifted: "Servicios que `docker compose up` no levanta",
+  onDemand: "Servicios que solo arrancan si se piden",
   noDocker: "No se han encontrado servicios de Docker ni Dockerfiles.",
   noCompose: [
     "No se sabe cómo levantar los servicios de ",

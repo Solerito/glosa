@@ -30,13 +30,18 @@ function fits(base: string, pattern: string): boolean {
 }
 
 /** A qué nombres buscados responde un archivo: por su ruta o, salvo en ejemplos y pruebas, por él. */
-function matcher(wanted: readonly string[]): (file: FileRecord) => string[] {
+function matcher(
+  files: readonly FileRecord[],
+  wanted: readonly string[],
+): (file: FileRecord) => string[] {
   const exact = new Set(wanted);
+  // La ruta de un archivo es ella misma aunque lleve `*`: como patrón, con miles sería cuadrático.
+  const paths = new Set(files.map(({ path }) => path));
   const names = new Set<string>();
   const patterns: string[] = [];
   for (const one of wanted) {
     const name = baseOf(one);
-    if (name.includes("*")) patterns.push(name);
+    if (name.includes("*") && !paths.has(one)) patterns.push(name);
     else names.add(name);
   }
   return ({ path, isTest }) => {
@@ -52,7 +57,7 @@ function matcher(wanted: readonly string[]): (file: FileRecord) => string[] {
 /** « Se ha mirado en …», sin nombrar lo que no se ha leído ni lo que no está. */
 export function searched({ files }: ProjectModel, wanted: readonly string[]): Part[] {
   if (wanted.length === 0) return lookedIn(wanted);
-  const matches = matcher(wanted);
+  const matches = matcher(files, wanted);
   const read = new Set<string>();
   const unread: string[] = [];
   for (const file of files) {
@@ -76,7 +81,7 @@ export function searched({ files }: ProjectModel, wanted: readonly string[]): Pa
 
 /** Si alguno de esos está en el proyecto, se haya podido leer o no. */
 export function isThere({ files }: ProjectModel, wanted: readonly string[]): boolean {
-  const matches = matcher(wanted);
+  const matches = matcher(files, wanted);
   return files.some(
     (file) =>
       !(file.status.kind === "skipped" && LEFT_OUT.has(file.status.reason)) &&

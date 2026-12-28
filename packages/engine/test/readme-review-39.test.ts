@@ -105,6 +105,26 @@ describe("fallo 72: lo cortado o excluido no sale como mirado", () => {
   });
 });
 
+describe("fallo 72: una ruta con `*` es esa ruta y no un patrón", () => {
+  const pendingWith = (paths: string[], files: FileRecord[]) =>
+    sectionOf(modelOf({ tests: missing(...paths) }, { files }), "tests").pending;
+
+  it("fallo 72: no arrastra a otros archivos que encajarían", () => {
+    const files = [record("a*.csproj"), skipped("ab.csproj", "limit")];
+    expect(pendingWith(["a*.csproj"], files)).toEqual([
+      "No se han encontrado pruebas. Se ha mirado en a*.csproj.",
+    ]);
+  });
+
+  it("fallo 72: con 20.000 rutas así no se vuelve cuadrático", () => {
+    const paths = Array.from({ length: 20_000 }, (_, at) => `a${at}*.csproj`);
+    const files = paths.map((path) => record(path));
+    const start = performance.now();
+    pendingWith(paths, files);
+    expect(performance.now() - start).toBeLessThan(3_000);
+  }, 60_000);
+});
+
 describe("fallo 105: con código sin leer, el README lo dice en las tres plantillas", () => {
   it.each(["essential", "complete", "portfolio"] as ReadmeTemplate[])(
     "fallo 105: %s",
@@ -187,5 +207,75 @@ describe("fallo 15: lo añadido no cae dentro de un comentario abierto en HTML",
     for (const before of added) {
       expect(before.lastIndexOf("<!--")).toBeLessThanOrEqual(before.lastIndexOf("-->"));
     }
+  });
+});
+
+describe("fallo 14: lo que solo arranca si se pide no sale como si lo levantara `up`", () => {
+  const COMMAND = "```sh\ndocker compose up\n```";
+  const ON_DEMAND = "**Servicios que solo arrancan si se piden**";
+  const dockerOf = async (files: Record<string, string>) =>
+    sectionOf((await analyze({ "a.ts": "export const a = 1;\n", ...files })).model, "docker")
+      .markdown;
+  /** Las filas de la tabla de servicios, antes y después de `ON_DEMAND`. */
+  const tables = (markdown: string) => {
+    const rows = (text: string) =>
+      [...text.matchAll(/^\| `([^`]+)` \|/gm)].map((found) => found[1]);
+    const [before = "", after = ""] = markdown.split(ON_DEMAND);
+    return { up: rows(before), asked: rows(after) };
+  };
+  const base = "services:\n  web: {image: i}\n  tool: {image: i}\n";
+
+  it("fallo 14: con y sin perfil mezclados", async () => {
+    const markdown = await dockerOf({
+      "compose.yaml": "services:\n  web: {image: i}\n  tool: {image: i, profiles: [p]}\n",
+    });
+    expect(markdown).toContain(COMMAND);
+    expect(tables(markdown)).toEqual({ up: ["web"], asked: ["tool"] });
+  });
+
+  it("fallo 14: todos a demanda, sin la orden", async () => {
+    const markdown = await dockerOf({
+      "compose.yaml": "services:\n  web: {image: i, scale: 0}\n  tool: {profiles: [p]}\n",
+    });
+    expect(markdown).not.toContain("```sh");
+    expect(tables(markdown)).toEqual({ up: [], asked: ["web", "tool"] });
+  });
+
+  it("fallo 14: el perfil lo pone el `override`", async () => {
+    const markdown = await dockerOf({
+      "compose.yaml": base,
+      "compose.override.yaml": "services:\n  tool: {profiles: [p]}\n",
+    });
+    expect(tables(markdown)).toEqual({ up: ["web"], asked: ["tool"] });
+    expect(markdown).toContain("| `tool` | `compose.override.yaml` y `compose.yaml` |");
+  });
+
+  it("fallo 14: el perfil está en la base y el `override` añade otra cosa", async () => {
+    const markdown = await dockerOf({
+      "compose.yaml": "services:\n  web: {image: i}\n  tool: {profiles: [p]}\n",
+      "compose.override.yaml": "services:\n  tool: {image: j}\n",
+    });
+    expect(tables(markdown)).toEqual({ up: ["web"], asked: ["tool"] });
+  });
+
+  it("fallo 14: con más servicios de los que caben, ninguno pierde que es a demanda", async () => {
+    // Del `override` se lee antes: la declaración con perfil, la última de la base, no cabría.
+    const many = Array.from({ length: 54 }, (_, at) => `  s${at + 10}: {image: i}\n`).join("");
+    const markdown = await dockerOf({
+      "compose.yaml": `services:\n${many}  s64: {profiles: [p]}\n`,
+      "compose.override.yaml": "services:\n  s64: {image: j}\n",
+    });
+    expect(tables(markdown).asked).toEqual(["s64"]);
+    expect(tables(markdown).up).not.toContain("s64");
+    expect(markdown).toContain("Y 5 elementos más que no caben aquí.");
+  });
+
+  it("fallo 14: un perfil en un archivo que `up` no lee no cambia nada", async () => {
+    const markdown = await dockerOf({
+      "compose.yaml": base,
+      "compose.dev.yaml": "services:\n  tool: {profiles: [p]}\n",
+    });
+    expect(markdown).not.toContain(ON_DEMAND);
+    expect(tables(markdown).up).toEqual(["tool", "web"]);
   });
 });

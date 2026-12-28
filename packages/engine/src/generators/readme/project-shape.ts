@@ -59,27 +59,65 @@ const OVERRIDE_FILES = [
 
 const nameOf = ({ path }: SourceRef) => path.slice(path.lastIndexOf("/") + 1);
 
-type Docker = { kind: "service" | "dockerfile"; name: string };
+type Docker = { kind: "service" | "dockerfile"; name: string; onDemand?: true };
 
-/** Los de una carpeta, separados según `up` los levante o no. */
-function split(placed: readonly Placed<Docker>[]) {
+/** `asked`: dónde se dice que solo arranca si se pide. */
+type Service = Placed<Docker> & { asked: readonly SourceRef[] };
+
+/**
+ * Un servicio dicho de dos maneras, con perfil y sin él, es una fila. Se junta antes del tope: si
+ * no, podría caber solo la declaración sin perfil.
+ */
+function byService(placed: readonly Placed<Docker>[]): Service[] {
+  type Found = { folder: string; value: Docker; conflict: boolean } & {
+    [list in "sources" | "all" | "asked"]: SourceRef[];
+  };
+  const found = new Map<string, Found>();
+  for (const { folder, sources, item } of placed) {
+    const key = JSON.stringify([folder, item.value.name]);
+    let same = found.get(key);
+    if (!same) {
+      same = { folder, value: item.value, conflict: false, sources: [], all: [], asked: [] };
+      found.set(key, same);
+    }
+    same.conflict ||= item.conflict;
+    for (const source of sources) same.sources.push(source);
+    for (const source of item.sources) same.all.push(source);
+    if (item.value.onDemand) for (const source of sources) same.asked.push(source);
+  }
+  return [...found.values()].map(({ folder, sources, value, all, conflict, asked }) => ({
+    folder,
+    sources,
+    item: { value, sources: all, conflict },
+    asked,
+  }));
+}
+
+/**
+ * Los de una carpeta, separados según `up` los levante, los levante solo si se piden o no los vea.
+ * Un perfil o unas copias a cero solo cuentan si están en un archivo que lee.
+ */
+function split(placed: readonly Service[]) {
   const names = new Set(placed.flatMap(({ sources }) => sources.map(nameOf)));
   const main = COMPOSE_FILES.find((name) => names.has(name));
   const read = new Set(main === undefined ? [] : [main, ...OVERRIDE_FILES]);
-  const lifted: Placed<Docker>[] = [];
-  const rest: Placed<Docker>[] = [];
+  const isRead = (source: SourceRef) => read.has(nameOf(source));
+  const lifted: Service[] = [];
+  const onDemand: Service[] = [];
+  const rest: Service[] = [];
   for (const one of placed) {
-    if (one.sources.some((source) => read.has(nameOf(source)))) lifted.push(one);
-    else rest.push(one);
+    if (!one.sources.some(isRead)) rest.push(one);
+    else if (one.asked.some(isRead)) onDemand.push(one);
+    else lifted.push(one);
   }
-  return { lifted, rest };
+  return { lifted, onDemand, rest };
 }
 
-function services(draft: Draft, placed: readonly Placed<Docker>[]): void {
+function services(draft: Draft, placed: readonly Service[]): void {
   const groups = groupByFolder(placed);
   const lost: string[] = [];
   const lostFiles: string[] = [];
-  const write = (own: readonly Placed<Docker>[]) => {
+  const write = (own: readonly Service[]) => {
     const rows = own.map(({ item, sources }) => {
       draft.datum(item.value.name, item.sources, item.conflict);
       return [codeSpan(item.value.name, true), cell(pathsOf(sources))];
@@ -88,15 +126,22 @@ function services(draft: Draft, placed: readonly Placed<Docker>[]): void {
   };
   for (const [folder, own] of groups) {
     folderHeading(draft, folder, groups);
-    const { lifted, rest } = split(own);
-    if (lifted.length === 0) {
+    const { lifted, onDemand, rest } = split(own);
+    if (lifted.length === 0 && onDemand.length === 0) {
       lost.push(folder);
       for (const { sources } of own) lostFiles.push(...pathsOf(sources));
       write(rest);
       continue;
     }
-    draft.add("```sh\ndocker compose up\n```");
-    write(lifted);
+    // Sin ninguno que arranque solo, la orden no levantaría nada.
+    if (lifted.length > 0) {
+      draft.add("```sh\ndocker compose up\n```");
+      write(lifted);
+    }
+    if (onDemand.length > 0) {
+      draft.add(`**${TEXTS.onDemand}**`);
+      write(onDemand);
+    }
     if (rest.length === 0) continue;
     draft.add(`**${TEXTS.notLifted}**`);
     write(rest);
@@ -121,7 +166,8 @@ export function docker(model: ProjectModel): Draft {
   const draft = new Draft();
   const items = itemsOf(facts.docker);
   if (items.length === 0) draft.ask(TEXTS.noDocker, ...searched(model, lookedInOf(facts.docker)));
-  const placed = placeByFolder(items.filter(({ value }) => value.kind === "service"));
+  const declared = placeByFolder(items.filter(({ value }) => value.kind === "service"));
+  const placed = byService(declared);
   const files = items.filter(({ value }) => value.kind === "dockerfile");
   // Cada lista con su tope (R12).
   const shown = draft.cap(placed);

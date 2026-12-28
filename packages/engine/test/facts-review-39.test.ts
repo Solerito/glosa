@@ -1,6 +1,6 @@
 // Fallos de la 3.9 en los hechos del proyecto, la cobertura, la entrada y lo que dice el zip.
 import { describe, expect, it } from "vitest";
-import { openInput } from "../src";
+import { openInput, readStoredProject } from "../src";
 import { languageAdapters } from "../src/adapters/registry";
 import { analyze } from "./analyze-helpers";
 import { classes } from "./diagram-helpers";
@@ -212,5 +212,72 @@ describe("fallo 142: un tipo declarado en partes es una sola caja", () => {
       "a.cs": "public class Result {}\npublic class Result<T> {}\n",
     });
     expect(graph.nodes).toHaveLength(2);
+  });
+});
+
+describe("fallo 14: qué servicios no arranca `docker compose up` por sí solo", () => {
+  const onDemand = async (compose: string) => {
+    const { facts } = await factsOf({ "compose.yaml": compose });
+    return Object.fromEntries(
+      values(facts.docker).map((value) => [value.name, "onDemand" in value]),
+    );
+  };
+
+  it.each([
+    ["con perfil", "profiles: [debug]", true],
+    ["con la lista de perfiles vacía", "profiles: []", false],
+    ["con `scale: 0`", "scale: 0", true],
+    ["con `scale: 1`", "scale: 1", false],
+    ["con `deploy.replicas: 0`", "deploy: {replicas: 0}", true],
+    ["con `scale`, que manda sobre las réplicas", "scale: 1\n    deploy: {replicas: 0}", false],
+    ["con un número que sale de una variable", "scale: $N", false],
+  ])("fallo 14: %s", async (_, setting, expected) => {
+    expect(await onDemand(`services:\n  web:\n    ${setting}\n`)).toEqual({ web: expected });
+  });
+
+  it.each([
+    ["heredado con `<<`", "x-a: &a {profiles: [p]}\nservices:\n  web:\n    <<: *a\n", true],
+    [
+      "heredado de una lista de anclas",
+      "x-a: &a {image: i}\nx-b: &b {scale: 0}\nservices:\n  web:\n    <<: [*a, *b]\n",
+      true,
+    ],
+    [
+      "lo propio manda sobre lo heredado",
+      "x-a: &a {profiles: [p]}\nservices:\n  web:\n    <<: *a\n    profiles: []\n",
+      false,
+    ],
+    [
+      "heredado en cadena",
+      "x-a: &a {profiles: [p]}\nx-b: &b {<<: *a}\nservices:\n  web:\n    <<: *b\n",
+      true,
+    ],
+    ["el servicio entero es un alias", "x-a: &a {scale: 0}\nservices:\n  web: *a\n", true],
+    ["la lista de perfiles es un alias", "x-p: &p [p]\nservices:\n  web: {profiles: *p}\n", true],
+    [
+      "las réplicas en un `deploy` heredado",
+      "x-d: &d {replicas: 0}\nservices:\n  web: {deploy: *d}\n",
+      true,
+    ],
+  ])("fallo 14: %s", async (_, compose, expected) => {
+    expect(await onDemand(compose)).toEqual({ web: expected });
+  });
+
+  it("fallo 14: un proyecto guardado sin el campo sigue valiendo, y con él también", async () => {
+    const project = await analyze({
+      "a.ts": "export const a = 1;\n",
+      "compose.yaml": "services:\n  web: {image: i}\n  tool: {image: i, profiles: [p]}\n",
+    });
+    const fieldsOf = (stored: typeof project) =>
+      stored.model.facts.docker.status === "found"
+        ? stored.model.facts.docker.items.map(({ value }) => value)
+        : [];
+    expect(fieldsOf(project)).toContainEqual({ kind: "service", name: "tool", onDemand: true });
+    expect(readStoredProject(structuredClone(project)).ok).toBe(true);
+
+    const old = structuredClone(project);
+    for (const value of fieldsOf(old)) delete value.onDemand;
+    expect(old.model.modelVersion).toBe(1);
+    expect(readStoredProject(old).ok).toBe(true);
   });
 });
