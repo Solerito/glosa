@@ -212,3 +212,78 @@ describe("Fallo 20: al releer un texto enorme", () => {
     expect(hideSecrets(filler + tail)).not.toContain(V);
   });
 });
+
+describe("Segunda ronda", () => {
+  it.each([
+    // Tras una lectura del entorno no se excluye nada.
+    'const p = env.DB_PASSWORD || "«#password»";',
+    'password = os.getenv("DB_PASSWORD") or "«.my-secret»"',
+    'const p = import.meta.env.VITE_PASSWORD ?? "«#secret»";',
+    'const p = process.env["DB_PASSWORD"] || "«#secret»";',
+  ])("Fallo 171: %s", (line) => {
+    hidden(line);
+  });
+
+  it.each([
+    'const s = selectors.password || "«#SuperSecret»";',
+    'const s = selectors.password || "«#password2»";',
+  ])("Fallo 171: un selector no lleva mayúsculas ni cifras: %s", (line) => {
+    hidden(line);
+  });
+
+  it.each([
+    'var password = config.GetValue<string>(section, "«SmtpPassword»");',
+    'const password = config.get<string>(Keys.DB, "«smtp_password»");',
+    'password = settings.setdefault(KEY_PASSWORD, "«dev_secret»")',
+  ])("Fallo 48: el segundo texto es el respaldo: %s", (line) => {
+    hidden(line);
+  });
+
+  it.each([
+    'connect(dsn=(\n    os.environ.get("DB_PASSWORD")  # de la base\n    or "«dev-secret»"\n))',
+    'connect(dsn=(\n    os.environ.get("DB_PASSWORD")\n    # por defecto\n    or "«dev-secret»"\n))',
+  ])("Fallo 171: un comentario antes de `or`: %s", (line) => {
+    hidden(line);
+  });
+
+  it.each([
+    "password = «hunter22»;",
+    "password = «hunter22»,",
+    "password: «abc123»;",
+    "password: «abc123»,",
+    "password: «hunter2»;",
+    "  password: «abc123»,",
+  ])("Fallo 51: una palabra corta con cifras: %s", (marked) => {
+    inText(marked);
+  });
+
+  it.each([
+    "token: oauth2Token;",
+    "password: Base64String;",
+    "password: oauth2Token,",
+    "password = password1;",
+    "password = userPassword;",
+    "const password = hash256;",
+    "user.password = result2;",
+    "password: abc1,",
+  ])("Fallo 51: %s no cambia", (line) => {
+    kept(line);
+  });
+
+  // La clave está debajo de una línea que sí cambia, y solo cae al releer las dos juntas.
+  it.each([
+    ["17.000 líneas sin cambios delante", 17_000, () => "x = 1\n"],
+    ["6.000 líneas cambiadas delante", 6_000, (at: number) => `password = "Abc12345x" # ${at}\n`],
+  ] as const)("Fallo 20: una clave solo de letras bajo lo tapado, con %s", (_, count, line) => {
+    const V = ["super", "secreta"].join("");
+    const lines = [
+      '(secrets = "dev_secret" + "dev_secret"  ',
+      "[// api_key=`9f8c2a71b3e64d05a1c7f2839e0b6d4c()`:",
+      `\`mysql -p${V} auth?`,
+    ];
+    const part = [...lines, ...lines].join("\n");
+    const filler = Array.from({ length: count }, (__, at) => line(at)).join("");
+    expect(hideSecrets(part)).not.toContain(V);
+    expect(hideSecrets(filler + part)).not.toContain(V);
+  });
+});

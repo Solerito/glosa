@@ -634,7 +634,7 @@ export class ValueReader {
    * Añade a `receiver` lo que aporta la llamada, sin copiarlo: en `a().b().c()…` copiar en cada
    * paso es cuadrático. Devuelve si al final hay que unir los trozos.
    */
-  private call(name: string, receiver: Key[], depth: number): boolean {
+  private call(name: string, receiver: Key[], depth: number, isTyped = false): boolean {
     const items = this.elements(")", depth);
     const last = name.slice(name.lastIndexOf(".") + 1);
     const owner = name.slice(0, Math.max(0, name.lastIndexOf(".")));
@@ -658,8 +658,9 @@ export class ValueReader {
       append(arguments_, positional[0]?.keys ?? []);
       append(arguments_, defaults);
     } else if (CONTAINERS.test(last)) append(arguments_, inMode(keysOf(items), "item", "direct"));
-    else if (READERS.test(last)) append(arguments_, this.fallbacks(name, items, defaults));
-    else if (last === "default") append(arguments_, keysOf(items));
+    else if (READERS.test(last)) {
+      append(arguments_, this.fallbacks(name, items, defaults, isTyped));
+    } else if (last === "default") append(arguments_, keysOf(items));
     else {
       for (const item of items) {
         if (item.label !== null && SILENT_LABEL.test(item.label)) continue;
@@ -672,10 +673,16 @@ export class ValueReader {
   }
 
   /** De una lectura por nombre, todo menos el nombre. */
-  private fallbacks(called: string, items: readonly Item[], defaults: readonly Key[]): Key[] {
+  private fallbacks(
+    called: string,
+    items: readonly Item[],
+    defaults: readonly Key[],
+    isTyped = false,
+  ): Key[] {
     const reader = called.slice(called.lastIndexOf(".") + 1);
-    // Tras el nombre, una variable de entorno solo tiene su valor.
-    const isOption = reader !== "getattr" && !ENV_READER.test(called);
+    // Solo en `get(sección, "nombre")` puede no ser el respaldo lo que sigue al nombre: con un tipo,
+    // en `GetValue` o `setdefault` lo es siempre, y en una variable de entorno también.
+    const isOption = reader === "get" && !isTyped && !ENV_READER.test(called);
     const keys: Key[] = [];
     let names = reader === "getattr" ? 2 : NAMED_FIRST.test(reader) ? 1 : 0;
     let named = names > 0;
@@ -711,6 +718,7 @@ export class ValueReader {
   private postfix(keys: Key[], written: string, depth: number, inside: boolean): Key[] {
     let name = written;
     let joins = false;
+    let isTyped = false;
     const done = () => (joins ? joined(keys) : keys);
     while (!this.isOver) {
       const back = this.at;
@@ -730,9 +738,11 @@ export class ValueReader {
         const member = this.take(WORD);
         // Solo importa el final: entero, en una cadena de llamadas crece sin parar.
         if (member !== null) name = `${name}.${member}`.slice(-MAX_LABEL);
-      } else if (char === "<" && isAttached && this.take(GENERIC) !== null) continue;
-      else if (char === "(" && isAttached) {
-        joins = this.call(name, keys, depth) || joins;
+      } else if (char === "<" && isAttached && this.take(GENERIC) !== null) {
+        isTyped = true;
+      } else if (char === "(" && isAttached) {
+        joins = this.call(name, keys, depth, isTyped) || joins;
+        isTyped = false;
         name = `${name}()`.slice(-MAX_LABEL);
         this.lastQuote = "";
       } else if (char === "[" && isAttached) this.subscript(name, keys, depth);

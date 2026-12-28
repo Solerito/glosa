@@ -264,7 +264,9 @@ describe("lo static desde self y varias bases", () => {
     expect(calls(link(file)).at(-1)).toBe("m#C.run calls m#A.f");
   });
 
-  it("dos ramas que lo tienen son ambiguas, aunque una lo tenga más arriba", () => {
+  // 3.9, fallo 104: en un módulo abierto las bases mandan de izquierda a derecha (3.2). Antes se
+  // daba por ambiguo.
+  it("de dos ramas que lo tienen manda la izquierda, aunque lo tenga más arriba", () => {
     const file = source("m", {
       open: OPEN,
       symbols: [
@@ -281,7 +283,7 @@ describe("lo static desde self y varias bases", () => {
         self("f"),
       ],
     });
-    expect(calls(link(file)).at(-1)).toBe("m#C.run calls m#A.f|m#Up.f ambiguous");
+    expect(calls(link(file)).at(-1)).toBe("m#C.run calls m#Up.f");
   });
 });
 

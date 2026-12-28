@@ -1,4 +1,5 @@
 // Fallos del repaso (3.9) en el adaptador de TypeScript y JavaScript. El número es el de la fila.
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { extract, find, names } from "./adapter-helpers";
 import { relations } from "./linking-helpers";
@@ -202,5 +203,131 @@ describe("fallo 158: `declare module`", () => {
   it("un `namespace` sin exportar tampoco", async () => {
     const result = await extract("declare namespace N { function f(): void }", "a.d.ts");
     expect(find(result, "N.f")).toMatchObject({ exported: false });
+  });
+});
+
+describe("fallo 11, ronda 1: código válido con líneas que parecen marcas se lee entero", () => {
+  const label = fc
+    .array(
+      fc.constantFrom(
+        "HEAD",
+        " ",
+        "`",
+        "'",
+        '"',
+        ["$", "{x}"].join(""),
+        "{",
+        "}",
+        "<p>",
+        "/*",
+        "*/",
+        "\\",
+        "(a)",
+      ),
+      {
+        maxLength: 5,
+      },
+    )
+    .map((parts) => parts.join(""));
+  const mark = fc.constantFrom("<<<<<<<", "=======", "|||||||", ">>>>>>>");
+  const line = fc.tuple(mark, label).map(([sign, text]) => `${sign} ${text}`);
+  /** Cada bloque es código válido con marcas dentro: la última puede cerrar lo que las guarda. */
+  const inside = (without: RegExp) =>
+    fc.array(
+      line.filter((text) => !without.test(text)),
+      { maxLength: 4 },
+    );
+  const block = fc.oneof(
+    fc
+      .tuple(
+        inside(/`|\$\{|\\$/),
+        line.filter((text) => !/`|\$\{|\\$/.test(text)),
+      )
+      .map(([lines, last]) => `export const t = \`\n<<<<<<< HEAD\n${lines.join("\n")}\n${last}\`;`),
+    fc
+      .tuple(
+        inside(/\*\//),
+        line.filter((text) => !/\*\//.test(text)),
+      )
+      .map(([lines, last]) => `/*\n<<<<<<< HEAD\n${lines.join("\n")}\n${last} */`),
+    line.map((text) => {
+      const safe = text.replace(/["\\]/g, "");
+      return `export const s = "a\\\n<<<<<<< HEAD\\\n${safe}";`;
+    }),
+  );
+
+  it("propiedad: ni faltan funciones ni hay errores", async () => {
+    await fc.assert(
+      fc.asyncProperty(fc.array(block, { minLength: 1, maxLength: 3 }), async (blocks) => {
+        const source = blocks
+          .map(
+            (text, i) =>
+              `${text.replace(/const [ts] =/, `const v${i} =`)}\nexport function f${i}() {}\n`,
+          )
+          .join("");
+        const result = await extract(source);
+        expect(result.diagnostics).toEqual([]);
+        expect(names(result).filter((name) => name.startsWith("f"))).toEqual(
+          blocks.map((_, i) => `f${i}`),
+        );
+      }),
+      { numRuns: 200 },
+    );
+  });
+});
+
+describe("fallo 66, ronda 1: lo asignado en la clase local también es suyo", () => {
+  const BASE = "class Base { f() {} }\n";
+
+  it.each([
+    ["una asignación a `this`", "constructor() { super(); this.f = () => 1; } g() { this.f(); }"],
+    [
+      "una propiedad del constructor",
+      "constructor(private f: () => void) { super(); } g() { this.f(); }",
+    ],
+    ["asignada en otro método", "init() { this.f = other; } g() { this.f(); }"],
+  ])("%s no es lo de la base", async (_, members) => {
+    const source = `${BASE}export function make() { class L extends Base { ${members} } }`;
+    const found = await relations({ "a.ts": source });
+    expect(found.filter((line) => line.includes("Base.f"))).toEqual([]);
+  });
+});
+
+describe("fallo 134, ronda 1: quitar un comentario no junta lo de sus lados", () => {
+  it.each([
+    ["1 -/*x*/-1", "1 - -1"],
+    ["1 - /*x*/-1", "1 - -1"],
+    ["a /*x*/-1", "a-1"],
+    ["+/*x*/+b", "+ +b"],
+    ["g(a /*x*/)", "g(a)"],
+    ["g/*x*/(a)", "g(a)"],
+    ["[/*x*/ a]", "[ a]"],
+  ])("`%s` da `%s`", async (written, expected) => {
+    const result = await extract(`export function h(p = ${written}) {}`);
+    expect(find(result, "h").callable?.parameters[0]?.defaultValue).toBe(expected);
+  });
+});
+
+describe("fallo 111, ronda 1: los alias que no son enrutadores no llenan el tope", () => {
+  it("1.001 alias de algo importado no avisan", async () => {
+    const many = Array.from({ length: 1001 }, (_, i) => `export const a${i} = base;`).join("\n");
+    const result = await extract(`import { base } from "./b";\n${many}`);
+    expect(result.diagnostics).toEqual([]);
+  });
+});
+
+describe("fallo 81, ronda 1: un `>` delante de una plantilla que no es una etiqueta", () => {
+  const HEAD = "function f(n: number) { return n; }\nfunction tag() {}\n";
+
+  it.each([
+    "if (f(n) > `a`) {}",
+    "const x = n < 1 && f(n) > `a`;",
+    "const x = (n) => `a`;",
+    "const s = `<tag>`;",
+    "// tag<T>`a`\n",
+    "const s = 'tag<T>`a`';",
+  ])("`%s`", async (line) => {
+    const found = await relations({ "a.ts": `${HEAD}export function g(n: number) { ${line} }` });
+    expect(found.filter((relation) => relation.includes("calls a.ts#tag"))).toEqual([]);
   });
 });

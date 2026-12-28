@@ -10,14 +10,17 @@ import {
 } from "./callable";
 import type { Context, Draft } from "./context";
 import { contaminated, headerBroken } from "./errors";
-import { namedChildren, nameSpanOf, rangeOf, type SyntaxNode, spanOf, unwrap } from "./source";
+import {
+  FUNCTION_VALUES,
+  namedChildren,
+  nameSpanOf,
+  rangeOf,
+  type SyntaxNode,
+  spanOf,
+  unwrap,
+} from "./source";
 
 const NONE: ReadonlySet<number> = new Set();
-const FUNCTION_VALUES: ReadonlySet<string> = new Set([
-  "arrow_function",
-  "function_expression",
-  "generator_function",
-]);
 const flagsOf = (context: Context, body: SyntaxNode) =>
   body.hasError ? contaminated(context.source, body.children) : NONE;
 

@@ -63,19 +63,29 @@ const AROUND = new Set([
 /** Más capas no las escribe nadie. */
 const MAX_AROUND = 32;
 
+/** Las expresiones que son una función. */
+export const FUNCTION_VALUES: ReadonlySet<string> = new Set([
+  "arrow_function",
+  "function_expression",
+  "generator_function",
+  "function",
+]);
+
 /**
  * A quién se llama, visto desde el nodo `function` de una llamada. Con tipos, la gramática agrupa
- * mal: en `await f<T>()` lo llamado es `await f`, y sin paréntesis no puede serlo.
+ * mal: en `n + await f<T>()` lo llamado es `n + await f`, y sin paréntesis no puede serlo.
  */
 export function calledNode(written: SyntaxNode): SyntaxNode {
   let node = written;
   for (let level = 0; level < MAX_AROUND; level += 1) {
     // Entre paréntesis está escrito así: `(await f)()` no llama a `f`.
     if (node.type === "parenthesized_expression") break;
-    if (!AROUND.has(node.type) && !WRAPPERS.has(node.type)) break;
+    const isAround = AROUND.has(node.type) || WRAPPERS.has(node.type);
+    if (!isAround && node.type !== "binary_expression") break;
     const children = namedChildren(node);
     let inner: SyntaxNode | null | undefined = children[0];
-    if (node.type === "assignment_expression") inner = node.childForFieldName("right");
+    const onRight = node.type === "assignment_expression" || node.type === "binary_expression";
+    if (onRight) inner = node.childForFieldName("right");
     else if (node.type === "type_assertion") inner = children.at(-1);
     if (!inner) break;
     node = inner;
@@ -85,6 +95,13 @@ export function calledNode(written: SyntaxNode): SyntaxNode {
 
 const WORD_END = /[\p{L}\p{N}_$]$/u;
 const WORD_START = /^[\p{L}\p{N}_$]/u;
+const SIGN_END = /[+\-*/%<>=!&|^?.~]$/;
+const SIGN_START = /^[+\-*/%<>=!&|^?.~]/;
+
+/** ¿Pegados se leerían como otra cosa? `a b`, y `- -1`, que daría `--1`. */
+const fuses = (before: string, after: string) =>
+  (WORD_END.test(before) && WORD_START.test(after)) ||
+  (SIGN_END.test(before) && SIGN_START.test(after));
 
 const isBlank = (char: string) => char === " " || char === "\t" || char === "\r";
 
@@ -123,9 +140,7 @@ export function uncommented(source: string, node: SyntaxNode, comments: readonly
     const before = parts.at(-1) ?? "";
     // Solo en su línea: se va la línea entera.
     if (before.endsWith("\n") && source.charAt(after) === "\n") at = after + 1;
-    else if (WORD_END.test(before.slice(-2)) && WORD_START.test(source.slice(at, at + 2))) {
-      space = " ";
-    }
+    else if (fuses(before.slice(-2), source.slice(at, at + 2))) space = " ";
   }
   keep(endIndex);
   return trimmedEnd(parts.join(""));

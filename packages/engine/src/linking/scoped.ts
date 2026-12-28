@@ -20,8 +20,19 @@ const MAX_DEPTH = 32;
 const MAX_PARTS = 64;
 /** Con más destinos, una llamada no dice cuál. */
 const MAX_CANDIDATES = 10;
+/**
+ * De un grupo se guardan los primeros que valen, por orden: con uno más del tope ya se sabe que son
+ * demasiados, y copiar miles en cada llamada sería cuadrático.
+ */
+const KEPT = MAX_CANDIDATES + 2;
 /** Partes de un tipo a las que se enlaza quien lo nombra. */
 const MAX_PART_FILES = 16;
+/**
+ * Tipos con el mismo nombre completo que no se funden en uno. Más de uno en el mismo proyecto no
+ * compila; con miles, recorrerlos en cada archivo sería cuadrático. Se miran los primeros por orden,
+ * que son más que `MAX_CANDIDATES`: la relación sigue saliendo, hacia el primero y como probable.
+ */
+const MAX_SAME_NAME = 32;
 /** Cualquier número de argumentos genéricos. */
 const ANY_ARITY = -1;
 
@@ -88,6 +99,13 @@ interface Methods {
 interface Extension {
   symbol: ExtractedSymbol;
   space: string;
+  only: ModuleId | null;
+}
+
+/** Los tipos de un nombre en un espacio: los que ven todos, y los de un solo archivo. */
+interface Named {
+  shared: SpacedType[];
+  local: Map<ModuleId, SpacedType[]>;
 }
 
 const parentOf = (space: string): string => space.slice(0, Math.max(space.lastIndexOf("."), 0));
@@ -109,7 +127,7 @@ const newOpened = (): Opened => ({
   innerAliases: new Map(),
 });
 
-const isTypeGroup = (group: Group): boolean => group.symbols.some(isType);
+const isTypeGroup = (group: Group): boolean => group.isType;
 
 /** Lo que sigue al prefijo de un nombre completo; `null` si no lo lleva. */
 const fromRoot = ({ extraction }: ModuleTable, written: string): string | null => {
@@ -133,6 +151,18 @@ function fits({ callable }: ExtractedSymbol, args: number | undefined): boolean 
   return args >= required && (isOpen || args <= callable.parameters.length);
 }
 
+function firstOf(
+  symbols: readonly ExtractedSymbol[],
+  accepts: (symbol: ExtractedSymbol) => boolean,
+): ExtractedSymbol[] {
+  const found: ExtractedSymbol[] = [];
+  for (const symbol of symbols) {
+    if (accepts(symbol)) found.push(symbol);
+    if (found.length >= KEPT) break;
+  }
+  return found;
+}
+
 const signatureOf = ({ callable }: ExtractedSymbol): string =>
   callable?.parameters.map(({ type }) => type?.text ?? "").join(",") ?? "";
 
@@ -143,14 +173,19 @@ export class Scoped {
   private readonly steps: Steps;
   private readonly opened = new Map<ModuleTable, Opened>();
   private readonly shared = new Map<string, Opened>();
-  private readonly relative = new Map<ModuleTable, Set<string>>();
+  private readonly ownNames = new Map<ModuleTable, Set<string>>();
   /** Los tipos de un nombre, por espacio. */
-  private readonly bySpace = new Map<string, Map<string, SpacedType[]>>();
+  private readonly bySpace = new Map<string, Map<string, Named>>();
   private readonly resolved = new Map<string, Types | null>();
   private readonly fitting = new Map<Group, Map<string, ExtractedSymbol[]>>();
+  private readonly built = new Map<Group, Map<number | undefined, ExtractedSymbol[]>>();
+  private readonly functions = new Map<Group, ExtractedSymbol[]>();
+  private readonly sameName = new Map<Named, Map<string, SpacedType[]>>();
+  private readonly grouped = new WeakMap<readonly SpacedType[], Group[]>();
   private readonly unknownBases = new Map<Group, boolean>();
   private readonly memberTypes = new Map<SymbolId, TypeRef>();
-  private readonly extensions = new Map<string, Extension[]>();
+  /** Por nombre y por espacio. */
+  private readonly extensions = new Map<string, Map<string, Extension[]>>();
   private readonly extended = new Map<string, ExtractedSymbol[]>();
   private readonly statics = new Map<string, Group[]>();
   private readonly groupIds = new Map<Group, number>();
@@ -184,9 +219,15 @@ export class Scoped {
         const symbol = tables.symbol(id);
         if (!symbol) continue;
         const space = this.spaceOf(table, id);
-        const same = this.extensions.get(symbol.name);
-        if (same) same.push({ symbol, space });
-        else this.extensions.set(symbol.name, [{ symbol, space }]);
+        const only = tables.groupOf(id)?.only ?? null;
+        let bySpace = this.extensions.get(symbol.name);
+        if (!bySpace) {
+          bySpace = new Map();
+          this.extensions.set(symbol.name, bySpace);
+        }
+        const same = bySpace.get(space);
+        if (same) same.push({ symbol, space, only });
+        else bySpace.set(space, [{ symbol, space, only }]);
       }
     }
   }
@@ -265,21 +306,26 @@ export class Scoped {
     for (const [unit, open] of written) this.open(this.shared.get(unit) as Opened, open, "");
   }
 
-  /** `using Models;` dentro de `namespace App`: es del proyecto aunque así escrito no exista. */
-  isRelative(table: ModuleTable, specifier: string): boolean {
-    let found = this.relative.get(table);
+  /**
+   * ¿Es del proyecto lo que abre? Un espacio de nombres declarado, también relativo a aquel en el que
+   * se está; en un `using static` o un alias, también un tipo de uno. Que exista el que lo contiene
+   * no basta: `Ardalis.Foo` no hace propio `Ardalis.ApiEndpoints`.
+   */
+  isOwnName(table: ModuleTable, specifier: string): boolean {
+    let found = this.ownNames.get(table);
     if (!found) {
       found = new Set();
-      for (const { name, within } of table.extraction.scoped?.opens ?? []) {
-        for (const space of within === "" ? [] : chainOf(within)) {
+      for (const { name, within, alias, isStatic } of table.extraction.scoped?.opens ?? []) {
+        const isType = alias !== null || isStatic;
+        for (const space of chainOf(within)) {
           const full = join(space, name);
-          if (this.tables.spaces.has(full) || this.tables.spaces.has(parentOf(full))) {
+          if (this.tables.spaces.has(full) || (isType && this.tables.spaces.has(parentOf(full)))) {
             found.add(name);
             break;
           }
         }
       }
-      this.relative.set(table, found);
+      this.ownNames.set(table, found);
     }
     return found.has(specifier);
   }
@@ -295,30 +341,72 @@ export class Scoped {
     return own.spaces.has(space) || shared.spaces.has(space);
   }
 
-  private typesBySpace(name: string): Map<string, SpacedType[]> {
+  private typesBySpace(name: string): Map<string, Named> {
     let found = this.bySpace.get(name);
     if (!found) {
       found = new Map();
       for (const type of this.tables.types.get(name) ?? []) {
-        const same = found.get(type.space);
-        if (same) same.push(type);
-        else found.set(type.space, [type]);
+        let same = found.get(type.space);
+        if (!same) {
+          same = { shared: [], local: new Map() };
+          found.set(type.space, same);
+        }
+        if (type.only === null) same.shared.push(type);
+        else {
+          const file = same.local.get(type.only);
+          if (file) file.push(type);
+          else same.local.set(type.only, [type]);
+        }
       }
       this.bySpace.set(name, found);
     }
     return found;
   }
 
-  /** De los de un espacio, los del propio proyecto si hay alguno. */
-  private own(list: readonly SpacedType[], unit: string, arity: number): SpacedType[] {
-    this.steps.spend(list.length);
-    const fitted = arity === ANY_ARITY ? [...list] : list.filter((type) => type.arity === arity);
-    const mine = fitted.filter((type) => type.unit === unit);
-    return mine.length > 0 ? mine : fitted;
+  /**
+   * De los de un espacio, lo que solo se ve en el archivo gana; si no hay, los del propio proyecto
+   * si hay alguno.
+   */
+  private own(named: Named | undefined, { id, unit }: ModuleTable, arity: number): SpacedType[] {
+    if (!named) return [];
+    const fits = (type: SpacedType) => arity === ANY_ARITY || type.arity === arity;
+    // Sin nada de este archivo, es lo mismo desde todo el proyecto: un tipo repetido en miles de
+    // archivos no se vuelve a filtrar en cada uno.
+    const local = named.local.get(id);
+    let known = this.sameName.get(named);
+    if (!known) {
+      known = new Map();
+      this.sameName.set(named, known);
+    }
+    const key = `${arity} ${unit} ${local ? id : ""}`;
+    let found = known.get(key);
+    if (!found) {
+      if (local) {
+        this.steps.spend(local.length);
+        found = local.filter(fits);
+      }
+      if (!found || found.length === 0) {
+        this.steps.spend(named.shared.length);
+        const fitted = named.shared.filter(fits);
+        const mine = fitted.filter((type) => type.unit === unit);
+        found = mine.length > 0 ? mine : fitted;
+      }
+      known.set(key, found);
+    }
+    return found;
   }
 
   private typed(found: readonly SpacedType[], arity: number): Entity {
-    const groups = [...new Set(found.map(({ group }) => group))];
+    let groups = this.grouped.get(found);
+    if (!groups) {
+      const first = new Set<Group>();
+      for (const { group } of found) {
+        first.add(group);
+        if (first.size >= MAX_SAME_NAME) break;
+      }
+      groups = [...first];
+      this.grouped.set(found, groups);
+    }
     return { kind: "type", groups, arity, doubtful: false };
   }
 
@@ -346,11 +434,11 @@ export class Scoped {
       if (member) return { kind: "type", groups: [member], arity, doubtful: false };
     }
     const types = this.typesBySpace(name);
-    const { unit } = place.table;
+    const { table } = place;
     const [own, shared] = this.openedBy(place.table);
     for (const space of chainOf(place.space)) {
       this.steps.spend();
-      const found = this.own(types.get(space) ?? [], unit, arity);
+      const found = this.own(types.get(space), table, arity);
       if (found.length > 0) return this.typed(found, arity);
       const inner = join(space, name);
       if (this.tables.spaces.has(inner)) return { kind: "space", name: inner };
@@ -359,7 +447,7 @@ export class Scoped {
       const opened: SpacedType[] = [];
       for (const other of own.inner.get(space) ?? []) {
         if (!this.steps.spend()) return null;
-        for (const type of this.own(types.get(other) ?? [], unit, arity)) opened.push(type);
+        for (const type of this.own(types.get(other), table, arity)) opened.push(type);
       }
       if (opened.length > 0) return this.typed(opened, arity);
     }
@@ -372,15 +460,15 @@ export class Scoped {
     for (const space of new Set(spaces)) {
       if (!this.steps.spend()) return null;
       if (!own.spaces.has(space) && !shared.spaces.has(space)) continue;
-      for (const type of this.own(types.get(space) ?? [], unit, arity)) found.push(type);
+      for (const type of this.own(types.get(space), table, arity)) found.push(type);
     }
     return found.length > 0 ? this.typed(found, arity) : null;
   }
 
-  private step(from: Entity, name: string, arity: number, unit: string): Entity | null {
+  private step(from: Entity, name: string, arity: number, table: ModuleTable): Entity | null {
     if (!this.steps.spend()) return null;
     if (from.kind === "space") {
-      const found = this.own(this.typesBySpace(name).get(from.name) ?? [], unit, arity);
+      const found = this.own(this.typesBySpace(name).get(from.name), table, arity);
       if (found.length > 0) return this.typed(found, arity);
       const inner = join(from.name, name);
       return this.tables.spaces.has(inner) ? { kind: "space", name: inner } : null;
@@ -395,7 +483,7 @@ export class Scoped {
     const parts = dotted.split(".", MAX_PARTS);
     for (const [at, part] of parts.entries()) {
       const wanted = at === parts.length - 1 ? arity : ANY_ARITY;
-      found = found && this.step(found, part, wanted, place.table.unit);
+      found = found && this.step(found, part, wanted, place.table);
     }
     return found;
   }
@@ -424,7 +512,7 @@ export class Scoped {
       found = this.first(place, parts[0] as string, last === 0 ? arity : ANY_ARITY);
       for (let at = 1; at <= last && found; at += 1) {
         const wanted = at === last ? arity : ANY_ARITY;
-        found = this.step(found, parts[at] as string, wanted, place.table.unit);
+        found = this.step(found, parts[at] as string, wanted, place.table);
       }
     }
     const types = found?.kind === "type" ? found : null;
@@ -554,7 +642,7 @@ export class Scoped {
   }
 
   private memberValue(member: Group, name: string): Value {
-    const holder = member.symbols.find(({ kind }) => HOLDERS.has(kind));
+    const holder = member.isHolder ? member.symbols.find(({ kind }) => HOLDERS.has(kind)) : null;
     if (holder) {
       const type = this.memberTypes.get(holder.id);
       const place = type && this.placeAt(holder);
@@ -639,7 +727,7 @@ export class Scoped {
           this.first(place, root, ANY_ARITY));
     let used = 1;
     for (; found?.kind === "space" && used < parts.length; used += 1) {
-      found = this.step(found, parts[used] as string, ANY_ARITY, place.table.unit);
+      found = this.step(found, parts[used] as string, ANY_ARITY, place.table);
     }
     if (found?.kind !== "type") return null;
     const value: Value = { kind: "value", types: found.groups, side: "static", doubtful };
@@ -656,7 +744,8 @@ export class Scoped {
     let found = known.get(key);
     if (!found) {
       this.steps.spend(group.symbols.length);
-      found = group.symbols.filter(
+      found = firstOf(
+        group.symbols,
         (symbol) =>
           symbol.kind === "method" &&
           (side === "all" || symbol.modifiers.includes("static") === (side === "static")) &&
@@ -697,7 +786,7 @@ export class Scoped {
           holder = group;
           continue;
         }
-        if (member.symbols.some(({ kind }) => kind !== "method" && kind !== "constructor")) {
+        if (member.hasOther) {
           hidden = true;
           continue;
         }
@@ -726,7 +815,10 @@ export class Scoped {
       if (!this.steps.spend(1 + group.bases.size)) return true;
       const member = group.members.get(method.name);
       const others = member ? this.fit(member, args, "all") : [];
-      if (others.some((other) => signatureOf(other) !== signature)) return true;
+      // Con más de los que se guardan, no se sabe si los demás tienen la misma firma.
+      if (others.length >= KEPT || others.some((other) => signatureOf(other) !== signature)) {
+        return true;
+      }
       for (const base of group.bases) pending.push(base);
     }
     return false;
@@ -744,22 +836,37 @@ export class Scoped {
     { name, args, builtinName }: RawReference,
     receiver: readonly Group[],
   ): Outcome | null {
-    const all = this.extensions.get(name);
+    const bySpace = this.extensions.get(name);
     // `Select` sobre algo de fuera es el de LINQ.
-    if (!all || (builtinName && receiver.length === 0)) return null;
+    if (!bySpace || (builtinName && receiver.length === 0)) return null;
     const key = `${this.placeKey(place)} ${args} ${name}`;
     let found = this.extended.get(key);
     if (!found) {
-      const chain = new Set(chainOf(place.space));
-      this.steps.spend(all.length);
-      found = all
-        .filter(({ space }) => chain.has(space) || this.isOpen(place, space))
-        .map(({ symbol }) => symbol)
-        .filter((symbol) => fits(symbol, args === undefined ? undefined : args + 1));
+      found = this.extensionsSeen(place, bySpace, args === undefined ? undefined : args + 1);
       this.extended.set(key, found);
     }
-    const outcome = this.outcome(found, true);
-    return found.length > MAX_CANDIDATES ? null : outcome;
+    return found.length > MAX_CANDIDATES ? null : this.outcome(found, true);
+  }
+
+  private extensionsSeen(
+    place: Place,
+    bySpace: ReadonlyMap<string, readonly Extension[]>,
+    args: number | undefined,
+  ): ExtractedSymbol[] {
+    const chain = new Set(chainOf(place.space));
+    const found: ExtractedSymbol[] = [];
+    for (const [space, list] of bySpace) {
+      if (!this.steps.spend()) break;
+      if (!chain.has(space) && !this.isOpen(place, space)) continue;
+      for (const { symbol, only } of list) {
+        if (!this.steps.spend()) return found;
+        if (only !== null && only !== place.table.id) continue;
+        if (!fits(symbol, args)) continue;
+        found.push(symbol);
+        if (found.length > MAX_CANDIDATES) return found;
+      }
+    }
+    return found;
   }
 
   private invoke(place: Place, reference: RawReference, value: Value): Outcome | null {
@@ -796,6 +903,16 @@ export class Scoped {
     return null;
   }
 
+  private functionsIn(group: Group): ExtractedSymbol[] {
+    let found = this.functions.get(group);
+    if (!found) {
+      this.steps.spend(group.symbols.length);
+      found = firstOf(group.symbols, ({ kind }) => kind === "function");
+      this.functions.set(group, found);
+    }
+    return found;
+  }
+
   /** `F()`: la clase, lo heredado, las que la contienen y lo que abre `using static` (R9). */
   private bare(place: Place, reference: RawReference): Outcome | null {
     const { name, args } = reference;
@@ -812,7 +929,7 @@ export class Scoped {
     }
     // Las funciones de las sentencias de primer nivel.
     const local = place.table.names.get(name);
-    const functions = local?.symbols.filter(({ kind }) => kind === "function") ?? [];
+    const functions = local ? this.functionsIn(local) : [];
     if (functions.length > 0) return this.outcome(functions, doubtful);
     const symbols: ExtractedSymbol[] = [];
     for (const type of this.staticTypes(place, name)) {
@@ -855,15 +972,25 @@ export class Scoped {
     return groups.flatMap((group) => {
       const [type] = group.symbols;
       const members = type && group.members.get(type.name);
-      this.steps.spend(members?.symbols.length ?? 1);
-      return (
-        members?.symbols.filter(
+      if (!members) return [];
+      let known = this.built.get(members);
+      if (!known) {
+        known = new Map();
+        this.built.set(members, known);
+      }
+      let found = known.get(args);
+      if (!found) {
+        this.steps.spend(members.symbols.length);
+        found = firstOf(
+          members.symbols,
           (symbol) =>
             symbol.kind === "constructor" &&
             !symbol.modifiers.includes("static") &&
             fits(symbol, args),
-        ) ?? []
-      );
+        );
+        known.set(args, found);
+      }
+      return found;
     });
   }
 
@@ -991,7 +1118,7 @@ export class Scoped {
     let found =
       rooted !== null ? this.absolute(rooted, wanted, place) : this.first(place, root, wanted);
     for (let at = 1; found?.kind === "space" && at < parts.length; at += 1) {
-      found = this.step(found, parts[at] as string, ANY_ARITY, place.table.unit);
+      found = this.step(found, parts[at] as string, ANY_ARITY, place.table);
     }
     return found?.kind === "type" ? found : null;
   }

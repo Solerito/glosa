@@ -5,8 +5,11 @@
 import type {
   ExtractedSymbol,
   PathPiece,
+  RawReference,
   RouteTemplate,
   ScopedAction,
+  ScopedMount,
+  ScopedReturn,
   ScopedRoute,
 } from "../adapters/types";
 import type { Endpoint, SymbolId } from "../model/project";
@@ -52,6 +55,8 @@ interface Action {
   verbs: Written<ScopedAction["verbs"][number]>[];
   routes: Written<RouteTemplate>[];
   name: string;
+  /** El nombre escrito con una constante que no se conoce. */
+  isNameDoubtful: boolean;
   isRenamed: boolean;
   isExcluded: boolean;
   /** No se sabe seguro a qué método sustituye, o si lo sustituyen. */
@@ -78,11 +83,15 @@ export class ScopedRoutes {
   private readonly values = new Map<SymbolId, Resolved | null>();
   private readonly infos = new Map<Group, Info>();
   private readonly actions = new Map<Group, Action[]>();
+  /** Lo que devuelve cada método que recibe un sitio de rutas. */
+  private readonly returns = new Map<SymbolId, ScopedReturn>();
   private readonly seen = new Set<string>();
   /** Los que heredan de una clase de atributo. */
   private readonly attributes = new Set<SymbolId>();
-  /** Falta alguna ruta: rutas convencionales o un tope. */
+  /** Falta alguna ruta por un tope. */
   missing = false;
+  /** Falta alguna que no se puede leer: las rutas convencionales. */
+  unread = false;
 
   constructor(tables: Tables, names: Names, scoped: Scoped, routes: Routes, steps: Steps) {
     this.tables = tables;
@@ -93,6 +102,9 @@ export class ScopedRoutes {
     for (const table of tables.modules) {
       for (const { symbol, pieces } of table.extraction.scoped?.routes.constants ?? []) {
         this.constants.set(symbol, pieces);
+      }
+      for (const returned of table.extraction.scoped?.routes.returns ?? []) {
+        this.returns.set(returned.symbol, returned);
       }
     }
     for (const table of tables.modules) {
@@ -165,12 +177,15 @@ export class ScopedRoutes {
         (isUsed || written.isQualified) &&
         !written.guards.some((name) => this.isOwn(place, name, attributeSuffix));
       const from = symbol.id;
+      const renamed =
+        isFramework && written.nameTemplate ? this.resolve(place, written.nameTemplate) : null;
       const action: Action = {
         written,
         symbol,
         verbs: isFramework ? written.verbs.map((verb) => ({ ...verb, from })) : [],
         routes: isFramework ? written.routes.map((route) => ({ ...route, from })) : [],
-        name: written.name,
+        name: renamed?.text ?? written.name,
+        isNameDoubtful: renamed?.isExact === false,
         isRenamed: written.isRenamed === true,
         isExcluded: written.isExcluded,
         isDoubtful: false,
@@ -185,6 +200,10 @@ export class ScopedRoutes {
   private mount(table: ModuleTable): void {
     for (const written of table.extraction.scoped?.routes.mounts ?? []) {
       if (!this.steps.spend()) return;
+      if (written.result) {
+        this.mountResult(table, written, written.result);
+        continue;
+      }
       let child = written.child.kind === "router" ? written.child.name : null;
       let owner = table;
       let isSure = !written.isDoubtful;
@@ -214,6 +233,41 @@ export class ScopedRoutes {
         prefix.isExact && isSure,
       );
     }
+  }
+
+  /**
+   * El enrutador que devuelve una llamada: el que recibió, con los prefijos que le haya puesto. Si no
+   * se sabe qué método es o qué devuelve, cuelga del mismo sin darlo por seguro.
+   */
+  private mountResult(table: ModuleTable, written: ScopedMount, reference: RawReference): void {
+    if (written.child.kind !== "router") return;
+    const found = this.scoped.call(table, reference);
+    const [target] = found?.targets ?? [];
+    let path = "";
+    let isSure = false;
+    if (found?.targets.length === 1 && target?.kind === "symbol") {
+      const returned = this.returns.get(target.id);
+      const symbol = returned && this.tables.symbol(target.id);
+      const place = symbol && this.scoped.placeAt(symbol);
+      if (returned && place) {
+        // Solo por el nombre del método no se sabe que sea ese.
+        isSure =
+          !returned.isDoubtful &&
+          (found.confidence === "exact" ||
+            this.scoped.isExtensionCall(table, reference, target.id));
+        for (const template of returned.templates) {
+          const prefix = this.resolve(place, template);
+          path = `${path}/${prefix.text}`.slice(0, MAX_PATH);
+          isSure &&= prefix.isExact;
+        }
+      }
+    }
+    this.routes.attach(
+      this.routes.local(table, written.child.name),
+      written.router === null ? null : this.routes.local(table, written.router),
+      pathOf(path),
+      isSure,
+    );
   }
 
   private constant(place: Place, ref: string, depth: number): Resolved | null {
@@ -377,6 +431,10 @@ export class ScopedRoutes {
         verbs: this.capped([...merged.verbs, ...pick.action.verbs], verbKey),
         routes: this.capped([...merged.routes, ...pick.action.routes], routeKey),
         name: merged.isRenamed || !pick.action.isRenamed ? merged.name : pick.action.name,
+        isNameDoubtful:
+          merged.isRenamed || !pick.action.isRenamed
+            ? merged.isNameDoubtful
+            : pick.action.isNameDoubtful,
         isRenamed: merged.isRenamed || pick.action.isRenamed,
         isExcluded: merged.isExcluded || pick.action.isExcluded,
         isDoubtful: merged.isDoubtful || best === 1,
@@ -443,7 +501,7 @@ export class ScopedRoutes {
   }
 
   private emit(
-    { written, symbol, verbs, routes, name, isDoubtful }: Action,
+    { written, symbol, verbs, routes, name, isNameDoubtful, isDoubtful }: Action,
     controller: { name: string; area: string | null; routes: readonly Template[] },
     add: (endpoint: Endpoint) => boolean,
   ): boolean {
@@ -459,7 +517,7 @@ export class ScopedRoutes {
     // Sin nada escrito, solo se llega a él si la ruta de la clase lleva su nombre.
     if (verbs.length === 0 && routes.length === 0) {
       // Sin `[Route]` en ningún sitio, se llega por una ruta convencional, que no se adivina.
-      this.missing ||= controller.routes.length === 0;
+      this.unread ||= controller.routes.length === 0;
       if (!controller.routes.some(({ raw }) => /\[action\]/i.test(raw))) return true;
       entries.push({ method: "ANY", template: null, isUnknown: false, from: symbol.id });
     }
@@ -480,7 +538,7 @@ export class ScopedRoutes {
       if (bases.length === 0) {
         // Rutas convencionales: no se adivinan.
         if (!own) {
-          this.missing = true;
+          this.unread = true;
           continue;
         }
         bases = [null];
@@ -493,7 +551,10 @@ export class ScopedRoutes {
           text.replace(/\[[^[\]]{1,40}\]/g, (token) => {
             const key = token.toLowerCase();
             if (key === slots.controller) return controller.name;
-            if (key === slots.action) return name;
+            if (key === slots.action) {
+              if (isNameDoubtful) isExact = false;
+              return name;
+            }
             if (key !== slots.area) return token;
             if (controller.area === null) isExact = false;
             return controller.area ?? token;

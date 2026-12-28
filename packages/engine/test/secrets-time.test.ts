@@ -195,6 +195,25 @@ const HOSTILE_39: [string, string][] = [
   ["comentarios de línea con un valor", fill('/// <a> password="abcd1"\n')],
   ["comentarios con un valor antiguo", fill('# old password: "abcd1x"\n')],
   ["comentarios con una lectura", fill('// <a> env("password") or "abcd1"\n')],
+  // Y dentro de unos corchetes con otro comentario más abajo, la lectura de fuera borraba la memoria.
+  ["comentarios en corchetes", `password = [\n${fill('# old password: "abcd1x"\n')}"x",\n# e\n]`],
+  ["comentarios en una llamada", `password = f(\n${fill('# old password: "abcd1x"\n')}"x",\n# e\n)`],
+  [
+    "comentarios en un objeto",
+    `const password = {\n${fill('// old password: "abcd1x"\n')}a: "x",\n// e\n};`,
+  ],
+  [
+    "dos tramos de comentarios",
+    `password = [\n${fill('# old password: "abcd1x"\n').slice(0, MB / 2)}\n"x",\n${fill(
+      '# old password: "abcd1x"\n',
+    ).slice(0, MB / 2)}\n"y",\n# e\n]`,
+  ],
+  [
+    "tramos alternos de comentarios",
+    fill(
+      `password = [\n${'# old password: "abcd1x"\n'.repeat(200)}"x",\n# e\n${'# old password: "abcd1x"\n'.repeat(200)}]\n`,
+    ),
+  ],
 ];
 
 describe("3.9: 1 MB de las formas del repaso en menos de 1 s", () => {

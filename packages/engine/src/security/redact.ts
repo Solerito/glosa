@@ -244,15 +244,22 @@ const indentOf = (line: string): number => line.length - line.trimStart().length
 /** Cuatro seguidos con letras y cifras: lo que puede ser una clave que ha quedado a la vista. */
 const CANDIDATE = /(?<![A-Za-z0-9])(?=[A-Za-z]{0,40}\d)(?=\d{0,40}[A-Za-z])[A-Za-z0-9]{4}/;
 const masksIn = (line: string): number => line.split(MASK).length - 1;
+/** Cuánto más se relee por las líneas de debajo, sin quitar sitio a las cambiadas. */
+const MAX_BESIDE = 30_000;
 
 /** Una línea cambiada, con la que la encabeza, y dónde está ella y las que son iguales. */
 interface Changed {
   header: number;
   first: number;
   same: number[];
+  /** La de debajo, si no cambió: lo tapado encima puede dejar a la vista algo suyo. */
+  next: string | null;
 }
 
-/** Las líneas cambiadas de `old` a `lines`. Con la misma cabecera y el mismo texto, una sola vez. */
+/**
+ * Las líneas cambiadas de `old` a `lines`. Con la misma cabecera, el mismo texto y la misma clave
+ * posible debajo, una sola vez.
+ */
 function changedLines(old: readonly string[], lines: readonly string[]): Changed[] {
   const seen = new Map<string, Changed>();
   let header = -1;
@@ -260,31 +267,48 @@ function changedLines(old: readonly string[], lines: readonly string[]): Changed
     if (line !== old[at]) {
       const isUnder = header >= 0 && indentOf(lines[header] as string) <= indentOf(line);
       const above = isUnder ? header : -1;
-      const key = `${above < 0 ? "" : lines[above]}\n${line}`;
+      const below = lines[at + 1];
+      const next = below !== undefined && below === old[at + 1] && below.trim() ? below : null;
+      const beside = next !== null && CANDIDATE.test(next) ? next : "";
+      const key = `${above < 0 ? "" : lines[above]}\n${line}\n${beside}`;
       const known = seen.get(key);
       if (known) known.same.push(at);
-      else seen.set(key, { header: above, first: at, same: [] });
+      else seen.set(key, { header: above, first: at, same: [], next });
     }
     if (HEADER_LINE.test(line)) header = at;
   }
   return [...seen.values()];
 }
 
-/** Las que caben, en orden. Si no caben todas, antes las que aún pueden enseñar una clave. */
+/**
+ * Las que caben, en orden. Si no caben todas, antes las que aún pueden enseñar una clave: las que
+ * tienen letras y cifras, en ellas o debajo, y luego las que tienen debajo una línea sin cambiar,
+ * que puede guardar una de solo letras. Las que no caben con la de debajo, van sin ella.
+ */
 function fitting(changed: readonly Changed[], lines: readonly string[]): Changed[] {
   const taken: Changed[] = [];
   const headers = new Set<number>();
   let room = MAX_REREAD;
-  for (const isLikely of [true, false]) {
-    for (const each of changed) {
+  let beside = MAX_BESIDE;
+  const ranks = changed.map(({ first, next }) => {
+    if (CANDIDATE.test(lines[first] as string)) return 0;
+    if (next === null) return 2;
+    return CANDIDATE.test(next) ? 0 : 1;
+  });
+  for (const rank of [0, 1, 2]) {
+    for (const [index, each] of changed.entries()) {
+      if (ranks[index] !== rank) continue;
       const line = lines[each.first] as string;
-      if (CANDIDATE.test(line) !== isLikely) continue;
       const isNew = each.header >= 0 && !headers.has(each.header);
       const size = line.length + 1 + (isNew ? (lines[each.header] as string).length + 1 : 0);
       if (size > room) continue;
       room -= size;
       headers.add(each.header);
-      taken.push(each);
+      const below = each.next === null ? 0 : each.next.length + 1;
+      if (below > 0 && below <= beside) {
+        beside -= below;
+        taken.push(each);
+      } else taken.push({ ...each, next: null });
     }
   }
   return taken.sort((a, b) => a.first - b.first);
@@ -292,9 +316,9 @@ function fitting(changed: readonly Changed[], lines: readonly string[]): Changed
 
 /**
  * Lo que quedaba a la vista junto a lo tapado, en un texto demasiado grande para releerlo entero:
- * las líneas cambiadas de `before` a `after`, cada una con la que la encabeza, se leen con `read`.
- * `uncounted` corrige la cuenta de esa lectura: lo tapado en líneas repetidas, menos lo hallado en
- * las cabeceras, que solo acompañan.
+ * las líneas cambiadas de `before` a `after`, cada una con la que la encabeza y la de debajo, se
+ * leen con `read`. `uncounted` corrige la cuenta de esa lectura: lo tapado en las líneas repetidas,
+ * menos lo hallado donde no se aplica, como en las cabeceras.
  */
 function reread(before: string, after: string, read: (digest: string) => string) {
   const unchanged = { text: after, uncounted: 0 };
@@ -303,25 +327,31 @@ function reread(before: string, after: string, read: (digest: string) => string)
   if (old.length !== lines.length) return unchanged;
   const taken = fitting(changedLines(old, lines), lines);
   if (taken.length === 0) return unchanged;
-  const digest: number[] = [];
-  let last = -1;
-  for (const { header, first } of taken) {
-    if (header > last) digest.push(header);
-    digest.push(first);
-    last = first;
+  const picked = new Set<number>();
+  for (const { header, first, next } of taken) {
+    if (header >= 0) picked.add(header);
+    picked.add(first);
+    if (next !== null) picked.add(first + 1);
   }
+  const digest = [...picked].sort((a, b) => a - b);
   const found = read(digest.map((at) => lines[at]).join("\n")).split("\n");
   if (found.length !== digest.length) return unchanged;
   const result = new Map(digest.map((at, index) => [at, found[index] as string]));
-  const added = (at: number) =>
-    Math.max(0, masksIn(result.get(at) as string) - masksIn(lines[at] as string));
-  const firsts = new Set(taken.map(({ first }) => first));
-  let uncounted = 0;
-  for (const at of digest) if (!firsts.has(at)) uncounted -= added(at);
-  for (const { first, same } of taken) {
-    uncounted += added(first) * same.length;
-    for (const at of [first, ...same]) lines[at] = result.get(first) as string;
+  const applied = new Map<number, string>();
+  for (const { first, same, next } of taken) {
+    for (const at of [first, ...same]) {
+      applied.set(at, result.get(first) as string);
+      if (next !== null && lines[at + 1] === next) {
+        applied.set(at + 1, result.get(first + 1) as string);
+      }
+    }
   }
+  const gain = (at: number, now: string) =>
+    Math.max(0, masksIn(now) - masksIn(lines[at] as string));
+  let uncounted = 0;
+  for (const [at, now] of applied) uncounted += gain(at, now);
+  for (const [at, now] of result) uncounted -= gain(at, now);
+  for (const [at, now] of applied) lines[at] = now;
   return { text: lines.join("\n"), uncounted };
 }
 
@@ -425,8 +455,9 @@ export function redactSecrets(
  * Como `redactSecrets`, para un texto que se sabe que es código, como una firma o un valor por
  * defecto: sus líneas no se leen como las de un archivo de configuración, así que en él
  * `password: supersecret` es un tipo o un nombre y se queda. Las demás reglas que tapan un valor sin
- * comillas sí valen: las de asignación de la 3.6, las de órdenes, sus opciones y direcciones, las de
- * cadenas de conexión, los textos con pinta de clave y los formatos conocidos.
+ * comillas sí valen: las de asignación de la 3.6, las líneas `NOMBRE=valor`, las listas de YAML, los
+ * elementos de XML, las órdenes, sus opciones y direcciones, las cadenas de conexión, los textos con
+ * pinta de clave y los formatos conocidos.
  */
 export function redactCode(
   text: string,

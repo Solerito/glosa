@@ -90,6 +90,18 @@ const EXPRESSION: Receiver = { kind: "expression" };
 const named = (name: string): Receiver => ({ kind: "name", name });
 const typed = (name: string): Receiver => ({ kind: "type", name });
 
+/**
+ * La clase en cuyo cuerpo se declara, antes de usarlo, otra con ese nombre: es la base que se ve
+ * desde las que van después.
+ */
+function holderOf({ scope, start }: Use, name: string): string | null {
+  const meaning = meaningOf(scope, name);
+  if (meaning.kind !== "local" || meaning.scope !== scope || scope.kind !== "class") return null;
+  const { isDefinition, isAssigned, imports, changedAt } = meaning.bound;
+  const isOnlyDefined = isDefinition && !isAssigned && imports.length === 0 && changedAt < start;
+  return isOnlyDefined ? (scope.cls?.draft.qualifiedName ?? null) : null;
+}
+
 /** `f()` y las bases sueltas. `null`: es local, o no se sabe de quién es. */
 function bare({ kind, name, scope }: Use): Receiver | null {
   const meaning = meaningOf(scope, name);
@@ -147,10 +159,14 @@ function isAssignedOnSelf({ base, name, scope }: Use): boolean {
 function receiverOf(use: Use): Receiver | null {
   const { base, scope } = use;
   switch (base.kind) {
-    case "none":
-      return bare(use);
-    case "chain":
-      return dotted(use, base.parts);
+    case "none": {
+      const holder = use.kind === "extends" ? holderOf(use, use.name) : null;
+      return holder === null ? bare(use) : named(holder);
+    }
+    case "chain": {
+      const holder = use.kind === "extends" ? holderOf(use, base.parts[0] as string) : null;
+      return holder === null ? dotted(use, base.parts) : named(`${holder}.${base.parts.join(".")}`);
+    }
     case "built":
       return isShadowed(base.type, scope) ? EXPRESSION : typed(base.type);
     case "super":

@@ -210,7 +210,12 @@ export function extractFile(input: ExtractInput & ProjectFiles): FileExtraction 
     }),
     diagnostics: warnings(),
     // Sin un `__all__` que se entienda, `import *` se lleva también lo que él se ha llevado.
-    open: { passesStars: declarations.all === null, seesStatic: true, mayConstruct: true },
+    open: {
+      passesStars: declarations.all === null,
+      seesStatic: true,
+      mayConstruct: true,
+      bindsSubmodules: true,
+    },
   };
   const entries = exports.map(({ name, draft, from }) => ({
     name,

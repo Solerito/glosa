@@ -169,6 +169,7 @@ class Linker {
     }
     if (relations.full) diagnostics.push(limitReached({ limit: "relations" }));
     if (routes.truncated) diagnostics.push(limitReached({ limit: "endpoints" }));
+    if (routes.unread) diagnostics.push(limitReached({ limit: "unread-routes" }));
     if (steps.exhausted || tables.cutShort) diagnostics.push(limitReached({ limit: "link-steps" }));
     return { modules, relations: relations.items, endpoints, diagnostics };
   }
@@ -191,7 +192,7 @@ class Linker {
 
   private linkImport(table: ModuleTable, specifier: string, span: Span): void {
     const { path, id: from } = table;
-    if (table.extraction.scoped && this.scoped.isRelative(table, specifier)) return;
+    if (table.extraction.scoped && this.scoped.isOwnName(table, specifier)) return;
     const resolution = this.tables.resolve(table, specifier);
     let targets: RelationTarget[] = [];
     if (resolution?.kind === "unresolved") {

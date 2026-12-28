@@ -7,8 +7,14 @@ import type { WrittenType } from "./collect";
 
 /** Entre el comentario y los parámetros solo cabe la cabecera de la función. */
 const MAX_HEADER = 300;
-/** Si la hay, el comentario es de otra cosa. */
-const OTHER_STATEMENT = /[;{}]/;
+const COMMENTS = /\/\/[^\n]*|\/\*[^*]*\*+(?:[^/*][^*]*\*+)*\//g;
+/**
+ * `export const a = fp(async function b`, y nada más: una llamada ya cerrada, un `=>` o un nombre
+ * suelto en la línea de antes dicen que el comentario es de otra cosa. Cada repetición exige su
+ * signo, así que no retrocede.
+ */
+const HEADER =
+  /^\s*(?:export\s+)?(?:default\s+)?(?:(?:const|let|var)\s+)?(?:[\w$.]+\s*[=:]\s*)*(?:[\w$.]+\s*\(\s*)*(?:static\s+)?(?:async\b\s*)?(?:function\b\s*(?:\*\s*)?)?(?:[\w$]+\s*)?$/;
 
 /** `import("paquete").Nombre`, sin nada detrás que lo cambie. */
 const IMPORTED = String.raw`import\(\s*["']([^"'\\\n]{1,200})["']\s*\)\.([A-Za-z_$][\w$]{0,100})(?![\w$.[])`;
@@ -32,7 +38,8 @@ export class DocumentedTypes {
     this.docs ??= this.context.comments.filter((comment) => comment.doc);
     const comment = this.docs[firstIndex(this.docs, ({ end }) => end > start) - 1];
     if (!comment || start - comment.end > MAX_HEADER) return null;
-    if (OTHER_STATEMENT.test(this.context.source.slice(comment.end, start))) return null;
+    const header = this.context.source.slice(comment.end, start).replace(COMMENTS, " ");
+    if (!HEADER.test(header) || !this.context.belongs(comment, start)) return null;
     let found = this.read.get(comment);
     if (!found) {
       found = new Map();

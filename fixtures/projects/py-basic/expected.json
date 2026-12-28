@@ -512,7 +512,7 @@
     "routers": [],
     "constants": [],
     "diagnostics": [],
-    "open": { "passesStars": true, "seesStatic": true, "mayConstruct": true }
+    "open": { "passesStars": true, "seesStatic": true, "mayConstruct": true, "bindsSubmodules": true }
   },
   "shop/__init__.py": {
     "module": {
@@ -657,7 +657,7 @@
     "routers": [],
     "constants": [],
     "diagnostics": [],
-    "open": { "passesStars": true, "seesStatic": true, "mayConstruct": true }
+    "open": { "passesStars": true, "seesStatic": true, "mayConstruct": true, "bindsSubmodules": true }
   },
   "shop/_cache.py": {
     "module": {
@@ -1099,7 +1099,7 @@
     "routers": [],
     "constants": [],
     "diagnostics": [],
-    "open": { "passesStars": true, "seesStatic": true, "mayConstruct": true }
+    "open": { "passesStars": true, "seesStatic": true, "mayConstruct": true, "bindsSubmodules": true }
   },
   "shop/catalog.py": {
     "module": {
@@ -3140,7 +3140,7 @@
     "routers": [],
     "constants": [],
     "diagnostics": [],
-    "open": { "passesStars": true, "seesStatic": true, "mayConstruct": true }
+    "open": { "passesStars": true, "seesStatic": true, "mayConstruct": true, "bindsSubmodules": true }
   },
   "shop/reports.py": {
     "module": {
@@ -4148,7 +4148,7 @@
     "routers": [],
     "constants": [],
     "diagnostics": [],
-    "open": { "passesStars": false, "seesStatic": true, "mayConstruct": true }
+    "open": { "passesStars": false, "seesStatic": true, "mayConstruct": true, "bindsSubmodules": true }
   },
   "shop/stubs.pyi": {
     "module": {
@@ -4455,7 +4455,7 @@
     "routers": [],
     "constants": [],
     "diagnostics": [],
-    "open": { "passesStars": true, "seesStatic": true, "mayConstruct": true }
+    "open": { "passesStars": true, "seesStatic": true, "mayConstruct": true, "bindsSubmodules": true }
   },
   "shop/signing.py": {
     "module": {
@@ -4700,7 +4700,8 @@
     "open": {
       "passesStars": true,
       "seesStatic": true,
-      "mayConstruct": true
+      "mayConstruct": true,
+      "bindsSubmodules": true
     }
   }
 }

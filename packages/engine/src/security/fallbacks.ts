@@ -19,6 +19,13 @@ const CLOSERS =
 /** Con lo que sigue un respaldo o una rama. */
 const OPERATOR =
   /[ \t]{0,20}(?:\r?\n[ \t]{0,40})?(\|\||\?\?|or(?![\w$])|if(?![\w$])|\?(?![?.:=]))(?!=)/y;
+/** Una variable de entorno leída, hasta su nombre: `process.env.X`, `env["X` o `getenv("X`. */
+const ENV_ACCESS =
+  /(?:(?<![\w$])(?:process\.env|import\.meta\.env|os\.environ|env)(?:\?\.|\.|\[[ \t\r\n]{0,8}["'`])|(?:getenv|GetEnvironmentVariable|(?<![\w$])env(?:iron)?(?:\.(?:str|get|pop|setdefault))?)\([ \t\r\n]{0,40}["'`]?)[\w.$-]{0,80}$/i;
+/** `get(sección, "nombre")`: lo único en que el segundo texto puede no ser el respaldo. */
+const PLAIN_GET = /\.get\([ \t\r\n]{0,40}[\w.]{0,80}$/;
+/** Un `or` detrás de un comentario solo cuenta si le sigue un texto: suelto, es una palabra. */
+const OR_VALUE = /^or[ \t]{1,4}["']/;
 /** Lo que, negado, dice que la primera rama es la de cuando falta: `!env.X ? "…" : …`. */
 const NEGATED_READ =
   /!(?:process\.env|import\.meta\.env|os\.environ|env|config|settings)[.[]["']?[\w$]{0,60}$/;
@@ -35,7 +42,7 @@ const BEFORE_OR =
 const CHAIN = /[\w$.[\]"'()?!-]/;
 /** El nombre de la clave como argumento de una lectura, sin comillas: `get(Keys.Db, …)`. */
 const READ_CONSTANT =
-  /(?:(?:getenv|\.get|\.pop|setdefault|\benv|env\.str|\bconfig|GetValue|GetEnvironmentVariable)(?:<[\w.?]{1,40}>)?\([ \t\r\n]{0,40}|\bgetattr\([\w.]{0,60},[ \t]{0,4})[\w.]{0,80}$/;
+  /(?:(?:[Gg]et[Ee]nv|\.get|\.pop|setdefault|\benv|env\.str|\bconfig|GetValue|GetEnvironmentVariable)(?:<[\w.?]{1,40}>)?\([ \t\r\n]{0,40}|\bgetattr\([\w.]{0,60},[ \t]{0,4})[\w.]{0,80}$/;
 const SECOND =
   /[ \t]{0,4},[ \t\r\n]{0,40}(?:(?:default|fallback|defaultValue)[ \t]{0,4}[=:][ \t]{0,4})?/y;
 /** Cuánto se mira alrededor. */
@@ -60,8 +67,8 @@ function isCodeBeforeOr(text: string, index: number): boolean {
 
 /**
  * El operador que sigue a la lectura acabada en `from`, desde dónde se lee y dónde sigue. Entre
- * medias puede haber líneas de comentario, pero no antes de un `or` o un `if`, que en un texto son
- * palabras sueltas.
+ * medias puede haber líneas de comentario, pero no antes de un `if`, ni de un `or` sin un texto
+ * detrás: en un texto son palabras sueltas.
  */
 function operatorAfter(text: string, from: number) {
   let start = from;
@@ -79,7 +86,8 @@ function operatorAfter(text: string, from: number) {
     start = at;
     OPERATOR.lastIndex = at;
     operator = OPERATOR.exec(text)?.[1];
-    if (operator === undefined || operator === "or" || operator === "if") return null;
+    if (operator === undefined || operator === "if") return null;
+    if (operator === "or" && !OR_VALUE.test(text.slice(at, at + 8))) return null;
   }
   return { operator, start, after: OPERATOR.lastIndex };
 }
@@ -96,12 +104,16 @@ export function fallbackKeys(text: string, found: Finding[], extended: boolean):
     const [name] = match;
     const end = match.index + name.length;
     if (GOES_ON.test(text.slice(end, end + 2))) continue;
-    // Tras `||` o `??`, un identificador es el valor de lo leído: solo un selector no lo es.
     const read = afterRead(source, zone, match.index, end, extended);
-    if (read) take(found, name, read, isSelectorName);
-    else {
+    if (read) {
+      // Tras `||` o `??`, el texto es el valor de lo leído: del entorno, sea cual sea; de lo demás,
+      // solo un selector no lo es.
+      const isEnv = ENV_ACCESS.test(behindOf(text, match.index, end));
+      take(found, name, read, isEnv ? () => false : isSelectorName);
+    } else {
       const constant = afterConstant(source, match.index, end, extended);
-      if (constant) take(found, name, constant.keys, constant.isEnv ? () => false : isLookupName);
+      const isLookup = constant?.isOption ? isLookupName : () => false;
+      if (constant) take(found, name, constant.keys, isLookup);
     }
   }
 }
@@ -145,8 +157,8 @@ function afterRead(
 }
 
 /**
- * El segundo argumento de `get(Keys.DbPassword, …)`, y si lo leído es una variable de entorno;
- * `null` si no es esa forma.
+ * El segundo argumento de `get(Keys.DbPassword, …)`, y si puede ser el nombre de una opción; `null`
+ * si no es esa forma.
  */
 function afterConstant(source: Source, index: number, end: number, extended: boolean) {
   SECOND.lastIndex = end;
@@ -154,9 +166,9 @@ function afterConstant(source: Source, index: number, end: number, extended: boo
   const read = READ_CONSTANT.exec(behindOf(source.text, index, end));
   if (!read || (!extended && CSHARP_READ.test(read[0]))) return null;
   const behind = behindOf(source.text, index, end);
-  const reader = behind.slice(0, Math.max(0, behind.lastIndexOf("("))).replace(/<[^<>]*>$/, "");
+  const reader = behind.slice(0, Math.max(0, behind.lastIndexOf("(")));
   const keys = new ValueReader(source, SECOND.lastIndex, null).argument();
-  return { keys, isEnv: ENV_READER.test(reader) };
+  return { keys, isOption: PLAIN_GET.test(behind) && !ENV_READER.test(reader) };
 }
 
 /** `isLookup` dice qué textos nombran lo que se pide y no son su respaldo. */

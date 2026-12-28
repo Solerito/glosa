@@ -166,16 +166,16 @@ const isWithin = (name: string, root: string): boolean =>
   name === root || (name.startsWith(root) && name.charAt(root.length) === ".");
 
 /**
- * Lo que un `using` trae de fuera. Un espacio de nombres del proyecto, o un tipo de uno, no lleva a
- * ningún archivo por sí solo: las relaciones salen de los tipos que se nombran (R3).
+ * Lo que un `using` trae de fuera. Un espacio de nombres del proyecto no lleva a ningún archivo por
+ * sí solo: las relaciones salen de los tipos que se nombran (R3). Si lo abierto es un tipo de uno
+ * (`using static`, un alias), lo sabe el enlazador, que conoce los tipos.
  */
 export function resolveImport(
   specifier: string,
   from: FilePath,
   index: ProjectIndex,
 ): ImportResolution {
-  const parent = specifier.slice(0, Math.max(specifier.lastIndexOf("."), 0));
-  if (index.modulesIn(specifier).length > 0 || (parent && index.modulesIn(parent).length > 0)) {
+  if (index.modulesIn(specifier).length > 0) {
     return { kind: "modules", ids: [] };
   }
   if (isWithin(specifier, "System")) return { kind: "external", packageName: null };

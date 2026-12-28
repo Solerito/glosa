@@ -17,6 +17,9 @@ import {
 import { nextEndpoints } from "./next";
 import { type Chunk, type PathValue, pathOf, Texts } from "./paths";
 
+/** `isGuess`: solo cuenta si nada dice qué prefijo se pone. */
+type GuessedMount = RawMount & { isGuess?: boolean };
+
 /** Por archivo, de cada cosa (R25). */
 export const MAX_ROUTES = 1_000;
 /** Combinaciones que se prueban: listas repetidas dan millones de veces las mismas. */
@@ -246,9 +249,14 @@ class Builder {
     if (binding.kind === "function") return named(binding.key);
     if (binding.kind === "param") return null;
     if (binding.kind === "import") {
-      if (binding.module) return named(dottedName(ref));
-      // Un `require` de dentro de una función: el nombre es local, pero el archivo se sabe.
-      return ref.rest.length > 0 ? null : inModule(binding.specifier, null);
+      // Por el nombre que declara el `import`, no por el del alias que se monta.
+      if (binding.module && !binding.synthetic) {
+        return named(dottedName({ ...ref, root: binding.name }));
+      }
+      // Un miembro de lo importado, o un `require` de dentro de una función: se sabe el archivo y
+      // qué se coge de él.
+      const { specifier, imported } = binding;
+      return ref.rest.length > 0 ? null : inModule(specifier, imported === "*" ? null : imported);
     }
     const creator = ref.rest.length === 0 && binding.call ? this.names.creator(binding.call) : null;
     if (creator !== null) return named(creator);
@@ -325,6 +333,23 @@ class Builder {
     const from = only && others.length === 0 ? this.outside(only) : null;
     for (const child of children) {
       if (!this.mount(router, child, prefix, false, span, from)) return;
+    }
+  }
+
+  /** La aplicación va a una función que no se ve: no se sabe si le pone un prefijo. */
+  lost(): void {
+    for (const span of this.names.lost) {
+      const mount: GuessedMount = {
+        router: null,
+        child: { kind: "framework", framework: "nestjs" },
+        prefix: "/",
+        prefixFrom: null,
+        isExact: false,
+        passes: false,
+        span: this.span(span),
+        isGuess: true,
+      };
+      if (!this.addMount(mount)) return;
     }
   }
 
@@ -435,17 +460,20 @@ export function readRoutes(
   for (const router of builder.names.routers()) builder.addRouter(router, seen);
   const calls = [...collector.calls].sort((a, b) => a.start - b.start);
   for (const call of calls) builder.call(call);
+  builder.lost();
   builder.nest(collector, seen);
   builder.next(exported);
   builder.constants();
   const { routes } = builder;
-  for (const alias of builder.names.aliases()) {
-    if (alias.name.length > MAX_NAME || alias.of.length > MAX_NAME) continue;
-    if (routes.aliases.length >= MAX_ROUTES) {
-      routes.complete = false;
-      break;
-    }
-    routes.aliases.push(alias);
+  // Se avisa si no caben los de un enrutador. De lo importado no se sabe si lo es: esos se cortan
+  // sin avisar, que un archivo sin rutas no tiene «demasiadas».
+  const room = { true: MAX_ROUTES, false: MAX_ROUTES };
+  for (const { name, of, isRouter } of builder.names.aliases()) {
+    if (name.length > MAX_NAME || of.length > MAX_NAME) continue;
+    if (room[`${isRouter}`] > 0) {
+      room[`${isRouter}`] -= 1;
+      routes.aliases.push({ name, of });
+    } else if (isRouter) routes.complete = false;
   }
   routes.endpoints.sort((a, b) => a.endpoint.at.span.startOffset - b.endpoint.at.span.startOffset);
   routes.complete &&= !collector.cut;

@@ -43,24 +43,18 @@ export const isLineComment = (text: string, at: number): boolean =>
  * Desde cualquiera se llega a los siguientes, así que se salta de una vez al último: ante un bloque
  * de comentarios, lo que hay tras cada valor de dentro lo volvería a recorrer entero.
  */
-export interface Walk {
-  seen: Set<number>;
-  last: number;
-}
+/** De cada salto de línea recorrido, hasta qué otro salto se llegó desde él. */
+export type Walk = Map<number, number>;
 
-export const newWalk = (): Walk => ({ seen: new Set(), last: -1 });
+export const newWalk = (): Walk => new Map();
 
-/** Apunta un recorrido. Uno nuevo que llega menos lejos que el guardado no lo sustituye. */
-function remember(walk: Walk, walked: readonly number[], isKnown: boolean): void {
-  const first = walked[0];
-  const last = walked.at(-1);
-  if (first === undefined || last === undefined) return;
-  if (!isKnown && !walk.seen.has(first)) {
-    if (last < walk.last) return;
-    walk.seen.clear();
-  }
-  for (const line of walked) walk.seen.add(line);
-  walk.last = Math.max(walk.last, last);
+/**
+ * Apunta un recorrido, sin acortar lo que ya se sabía de cada salto. No se descarta ninguno: la
+ * lectura de fuera de unos corchetes borraba lo aprendido dentro y se volvía a recorrer (fallo 176).
+ */
+function remember(walk: Walk, walked: readonly number[]): void {
+  const last = walked.at(-1) as number;
+  for (const line of walked) if ((walk.get(line) ?? -1) < last) walk.set(line, last);
 }
 
 export interface Blank {
@@ -82,7 +76,6 @@ export interface Blank {
 export function skipBlank(text: string, from: number, blank: Blank): number {
   const { lines, stop, commentEnd, lineEnd, leader, walk } = blank;
   let walked: number[] | null = null;
-  let isKnown = false;
   let at = from;
   while (at < stop) {
     const char = text.charAt(at);
@@ -92,12 +85,13 @@ export function skipBlank(text: string, from: number, blank: Blank): number {
       at += text.startsWith("\r\n", at + 1) ? 3 : 2;
     } else if (char === "\n" && lines) {
       if (walk) {
-        if (walk.last > at && walk.last < stop && walk.seen.has(at)) {
-          at = walk.last;
-          isKnown = true;
-        } else {
-          walked ??= [];
-          walked.push(at);
+        walked ??= [];
+        walked.push(at);
+        const known = walk.get(at) ?? at;
+        // Desde un salto se llega igual, así que se va directo al último que se conoce.
+        if (known > at && known < stop) {
+          at = known;
+          continue;
         }
       }
       at += 1;
@@ -114,7 +108,7 @@ export function skipBlank(text: string, from: number, blank: Blank): number {
       at = end < 0 || end > stop ? stop : end;
     } else break;
   }
-  if (walk && walked) remember(walk, walked, isKnown);
+  if (walk && walked) remember(walk, walked);
   return at;
 }
 

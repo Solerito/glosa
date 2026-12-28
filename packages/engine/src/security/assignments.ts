@@ -52,7 +52,8 @@ const TYPED = new RegExp(
 const VALUE_START =
   /(?:\r?\n[ \t]{0,40}(?=(?:[rRbBuUfF]{1,2}|[@$]{1,4})?["'`(]))?(?:(?:[rRbBuUfF]{1,2}|[@$]{1,4})?["'`]|[[({]|(?:lambda|new)(?![\w$])|[A-Za-z_$][\w$]{0,60}(?:[.([]|[ \t]{0,10}(?:\|\||\?\?|\?[ \t]|(?:or|if)(?![\w$]))))/y;
 /** `usuario, clave = …`: delante del nombre solo hay otros nombres. */
-const TARGETS = /^[ \t]{0,80}(?:(?:\*|\.\.\.)?[A-Za-z_][\w.]{0,60}[ \t]{0,4},[ \t]{0,4}){1,8}$/;
+const TARGETS =
+  /^[ \t]{0,80}(?:(?:\*|\.\.\.)?[A-Za-z_][\w.]{0,60}[ \t]{0,4},[ \t]{0,4}){1,8}(?:\*|\.\.\.)?$/;
 /** Lo que separa un valor del siguiente en una asignación múltiple. */
 const NEXT_VALUE = /[ \t]{0,20},[ \t]{0,40}/y;
 const MAX_TARGETS = 8;
@@ -243,17 +244,26 @@ function signedValue(line: string): string | null {
 /** Un valor sin comillas con un único `;` o `,` detrás, que el primer grupo deja fuera. */
 const TRAILED = /^([^\s"'`]*[^\s"'`;,{(])[;,]$/;
 
+/** Un número en medio y una palabra detrás: un tipo o una variable, como `oauth2Token`. */
+const NUMBERED_WORD = /^[A-Za-z]{1,40}\d{1,4}(?:[A-Z][a-z]{1,30}){1,6}$/;
+/** Con letras y cifras, aunque sea corta como `abc123`: en una línea de configuración es una clave. */
+const isShortKey = (value: string): boolean =>
+  value.length >= 6 && /[A-Za-z]/.test(value) && /\d/.test(value) && !NUMBERED_WORD.test(value);
+
 /**
  * La clave de `password=x;` o `password: x,` en una línea `.env` o de configuración (fallo 51 de la
- * 3.9). Tras `:` se pide además forma de clave: `password: userPassword,` es código.
+ * 3.9). Sin ser `NOMBRE=x`, se pide además forma de clave: `password: userPassword,` es código.
  */
-function trailedValue(line: string, isAssigned: boolean): string | null {
+function trailedValue(line: string, operator: string, isAssigned: boolean): string | null {
   const comment = line.search(/[ \t]#/);
   const value = TRAILED.exec((comment < 0 ? line : line.slice(0, comment)).trimEnd())?.[1];
   if (value === undefined || NOT_A_VALUE.test(value)) return null;
   if (isReference(value) || isSignedReference(value, true)) return null;
   if (SIGNS.test(value) && isCodeShaped(value)) return null;
-  return isAssigned || looksLikeKey(value) ? value : null;
+  if (isAssigned) return value;
+  // `password = password1;`: otra variable de la misma familia.
+  if (operator === "=" && endsAsKey(value)) return null;
+  return isShortKey(value) ? value : null;
 }
 
 /**
@@ -520,14 +530,18 @@ export function assignments(
       const signed = signedValue(line);
       if (signed !== null && (isPassword || looksLikeKey(signed))) value = signed;
     }
+    // `NOMBRE=x`, sin espacios; con ellos o tras `:`, tiene que ser además una línea de ajustes.
+    const isAssigned = operator === "=" && ENV_PREFIX.test(prefix);
+    const sign = operator.trim();
+    // Con espacios, `user.password = result2;` es el campo de un objeto y no un ajuste.
+    const isOfSetting =
+      sign === "=" ? ENV_PREFIX.test(prefix) && !word.includes(".") : !operator.includes("=");
     const isTrailed =
       value === null &&
       isLoose &&
       !isNaming &&
-      (operator === "="
-        ? ENV_PREFIX.test(prefix)
-        : !operator.includes("=") && isSettingLine(index, line.trim(), true));
-    const trailed = isTrailed ? trailedValue(line, operator === "=") : null;
+      (isAssigned || (isOfSetting && isSettingLine(index, line.trim(), true)));
+    const trailed = isTrailed ? trailedValue(line, sign, isAssigned) : null;
     if (trailed !== null && !isCount(trailed) && isSecret(trailed, isPassword)) {
       found.push({ start: at, end: at + trailed.length, group: null, added: true });
     }

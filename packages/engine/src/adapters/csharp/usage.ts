@@ -11,6 +11,7 @@ import type {
   ScopedController,
   ScopedModule,
   ScopedOpen,
+  ScopedReturn,
   TypeRef,
   TypeUse,
 } from "../types";
@@ -28,7 +29,14 @@ import {
   type Local,
   type Scope,
 } from "./locals";
-import { argumentNodes, BUILDER_TYPES, Minimal, type Router } from "./minimal";
+import {
+  APP_BUILDER,
+  argumentNodes,
+  BUILDER_TYPES,
+  Minimal,
+  type Router,
+  typeName,
+} from "./minimal";
 import {
   argumentsOf,
   childrenOf,
@@ -66,6 +74,8 @@ interface Frame {
   condition: SyntaxNode | null;
   /** En las sentencias de primer nivel, fuera de toda función. */
   isTop: boolean;
+  /** En un método que recibe un sitio de rutas: cuál, para saber qué devuelve. */
+  returning?: { symbol: SymbolId; received: string | null } | undefined;
 }
 
 interface Receiver {
@@ -155,6 +165,9 @@ class Walk {
   private readonly minimal: Minimal;
   private readonly stack: Frame[] = [];
   private readonly endpointLambdas = new Set<number>();
+  /** Las que van a `Map` y `MapWhen`: lo suyo cuelga de una rama que no se entiende. */
+  private readonly branchLambdas = new Set<number>();
+  private readonly returns = new Map<SymbolId, ScopedReturn>();
   private readonly bySpan = new Map<string, Draft>();
   private readonly byName = new Map<number, Draft>();
   private readonly imports: RawImport[] = [];
@@ -235,6 +248,7 @@ class Walk {
           actions: this.actions,
           routes: this.minimal.routes,
           mounts: this.minimal.mounts,
+          returns: [...this.returns.values()],
         },
       },
       complete: this.complete,
@@ -412,6 +426,11 @@ class Walk {
       case "type_parameter_constraint":
         this.useType(frame, node.childForFieldName("type"));
         break;
+      case "return_statement": {
+        const [value] = childrenOf(node);
+        if (value) this.returned(frame, value);
+        break;
+      }
       case "global_statement":
         this.push(frame, childrenOf(node));
         return;
@@ -713,6 +732,34 @@ class Walk {
     this.addType({ ...frame, node }, ref, { isChain: true });
   }
 
+  /** Dónde se declara lo que se le pide a una expresión, visto desde aquí. */
+  private routerOf(frame: Frame, expression: SyntaxNode | null): Router {
+    return this.minimal.routerOf(expression, frame.scope, (node) => {
+      const called = node.childForFieldName("function");
+      const found = called && this.referenceTo(frame, called, node);
+      return found && { ...found, args: argumentNodes(node).length };
+    });
+  }
+
+  /** Lo que devuelve un método que recibe un sitio de rutas: quien lo encadena sigue ahí. */
+  private returned(frame: Frame, value: SyntaxNode): void {
+    const { returning } = frame;
+    if (!returning) return;
+    const router = this.routerOf(frame, value);
+    const found = router === undefined ? null : this.minimal.returned(router, returning.received);
+    const { symbol } = returning;
+    const next = {
+      symbol,
+      templates: found?.templates ?? [],
+      isDoubtful: found?.isDoubtful ?? true,
+    };
+    const known = this.returns.get(symbol);
+    if (!known) this.returns.set(symbol, next);
+    // Dos `return` distintos: no se sabe cuál.
+    else if (prefixesOf(known) !== prefixesOf(next)) known.isDoubtful = true;
+    else known.isDoubtful ||= next.isDoubtful;
+  }
+
   private invocation(frame: Frame): void {
     const { node, scope } = frame;
     const called = node.childForFieldName("function");
@@ -723,12 +770,21 @@ class Walk {
       this.mayBeType(frame, args[0]);
     }
     const call = this.minimal.callOf(node);
-    const router = call ? this.minimal.routerOf(call.target, scope) : undefined;
+    const router = call ? this.routerOf(frame, call.target) : undefined;
+    if (call && (call.name === "Map" || call.name === "MapWhen")) {
+      for (const value of args.slice(0, 16)) this.branchLambdas.add(value.id);
+    }
+    // `builder.WebHost.Configure(app => …)`: lo que recibe monta la tubería.
+    const isGeneric = called.childForFieldName("name")?.type === "generic_name";
+    if (call?.name === "Configure" && !isGeneric) {
+      for (const value of args.slice(0, 16)) this.endpointLambdas.add(value.id);
+    }
     if (call && router !== undefined) {
       const handler = (value: SyntaxNode) => this.referenceTo(frame, value, value);
       if (this.minimal.route(call, router, scope, handler, spanOf(node))) return;
       // Lo que recibe la lambda de `UseEndpoints` es la propia aplicación.
-      if (router === null && call.name === "UseEndpoints") {
+      const isEndpoints = call.name === "UseEndpoints";
+      if (isEndpoints && this.routerOf(frame, this.minimal.pipelineOf(call.target)) === null) {
         for (const value of args.slice(0, 16)) this.endpointLambdas.add(value.id);
       }
     }
@@ -754,7 +810,7 @@ class Walk {
     let passed: Router = router;
     for (const value of args.slice(0, 16)) {
       if (passed !== undefined) break;
-      passed = this.minimal.routerOf(value, scope);
+      passed = this.routerOf(frame, value);
     }
     const written = passed === undefined ? null : this.referenceTo(frame, called, node);
     if (written && passed !== undefined) {
@@ -774,8 +830,13 @@ class Walk {
         : null;
     if (!ref || ref.name !== local.type?.name) local.isReassigned = true;
     if (local.router !== undefined) {
-      const router = this.minimal.routerOf(right, frame.scope);
+      const router = this.routerOf(frame, right);
       local.router = this.minimal.doubt(router === undefined ? local.router : router, frame.node);
+    } else if (local.pending !== undefined) {
+      // La primera vez que se le da un valor: `RouteGroupBuilder g; g = app.MapGroup("/g");`.
+      const router = this.routerOf(frame, right);
+      local.router = router === undefined && isApplication(local.pending) ? null : router;
+      local.pending = undefined;
     }
   }
 
@@ -808,10 +869,14 @@ class Walk {
         const root = type?.name.split(".", 1)[0] as string;
         const known = type && !isTypeParameter(frame.scope, root) ? type : null;
         const local = createLocal(known, isInferred);
-        local.router =
-          declared && BUILDER_TYPES.has(declared.name)
-            ? (this.minimal.routerOf(value, frame.scope) ?? undefined)
-            : this.minimal.routerOf(value, frame.scope);
+        const router = this.routerOf(frame, value);
+        const written = declared ? typeName(declared.name) : "";
+        if (router !== undefined) local.router = router;
+        else if (BUILDER_TYPES.has(written) || written === APP_BUILDER) {
+          if (isEmpty(unwrap(value))) local.pending = written;
+          // Sin saber de dónde sale, el tipo dice que es la aplicación.
+          else if (isApplication(written)) local.router = null;
+        }
         local.isHostBuilder =
           known?.name === "WebApplicationBuilder" || this.minimal.isHost(unwrap(value));
         declareLocal(frame.scope, nameOf(this.source, name), local);
@@ -904,14 +969,17 @@ class Walk {
         const name = parameter.childForFieldName("name");
         if (!name) continue;
         const ref = this.useType(frame, parameter.childForFieldName("type"));
-        declareLocal(scope, nameOf(this.source, name), createLocal(ref));
+        const local = createLocal(ref);
+        const isBuilder = ref && typeName(ref.name) === APP_BUILDER;
+        if (isBuilder && !this.branchLambdas.has(node.id)) local.router = null;
+        declareLocal(scope, nameOf(this.source, name), local);
       }
     }
     if (this.endpointLambdas.has(node.id)) {
       for (const local of scope.names.values()) local.router = null;
     }
     const rest = childrenOf(node).filter((child) => child.id !== parameters?.id);
-    this.push(frame, rest, { scope });
+    this.push(frame, rest, { scope, returning: undefined });
   }
 
   private typeParametersInto(scope: Scope, node: SyntaxNode): void {
@@ -934,25 +1002,33 @@ class Walk {
     const list = node.childForFieldName("parameters") ?? childOf(node, "parameter_list");
     const parameters = list ? childrenOf(list).filter((one) => one.type === "parameter") : [];
     let builders = 0;
-    for (const parameter of parameters) {
+    let received: string | null | undefined;
+    for (const [at, parameter] of parameters.entries()) {
       const name = parameter.childForFieldName("name");
       if (!name) continue;
       const ref = this.useType(inner, parameter.childForFieldName("type"));
       const local = createLocal(ref);
       local.isHostBuilder = ref?.name === "WebApplicationBuilder";
       const id = draft && this.ids.get(draft);
-      if (ref && BUILDER_TYPES.has(ref.name)) {
-        if (ref.name === "WebApplication") local.router = null;
-        else if (id) {
-          // La `/` de delante: es de este archivo y no se busca por su nombre.
-          local.router = builders === 0 ? `/f${id}` : `/f${id}/${builders}`;
-          builders += 1;
-        }
+      const written = ref ? typeName(ref.name) : "";
+      if (isApplication(written)) local.router = null;
+      else if (BUILDER_TYPES.has(written) && id) {
+        // La `/` de delante: es de este archivo y no se busca por su nombre.
+        local.router = builders === 0 ? `/f${id}` : `/f${id}/${builders}`;
+        builders += 1;
       }
+      if (at === 0) received = local.router;
       declareLocal(scope, nameOf(this.source, name), local);
     }
+    const symbol = draft && this.ids.get(draft);
+    inner.returning = symbol && received !== undefined ? { symbol, received } : undefined;
     if (node.type === "method_declaration" && draft) this.method(inner, draft, parameters);
     const body = node.childForFieldName("body");
+    if (body?.type === "arrow_expression_clause") {
+      const [value] = childrenOf(body);
+      this.minimal.from = this.idOf(owner);
+      if (value) this.returned(inner, value);
+    }
     const rest = childrenOf(node).filter((child) => child.id !== returns?.id);
     for (let at = rest.length - 1; at >= 0; at -= 1) {
       const child = rest[at] as SyntaxNode;
@@ -1017,7 +1093,10 @@ class Walk {
     const symbol = draft && this.ids.get(draft);
     const scope = createScope(frame.scope);
     this.typeParametersInto(scope, node);
-    if (draft && symbol && !draft.parent) this.spaces.push({ symbol, space: frame.space });
+    if (draft && symbol && !draft.parent) {
+      const isLocal = this.hasModifier(node, "file");
+      this.spaces.push({ symbol, space: frame.space, ...(isLocal && { isLocal }) });
+    }
     const inner: Frame = {
       ...frame,
       scope,
@@ -1075,7 +1154,7 @@ class Walk {
     }
     const isRecord = frame.node.type === "record_declaration";
     // Una vez: con miles de parámetros y de modificadores, mirarlo en cada uno los multiplica.
-    const isPartial = this.isPartial(frame.node);
+    const isPartial = this.hasModifier(frame.node, "partial");
     for (const parameter of childrenOf(list)) {
       if (parameter.type !== "parameter") continue;
       const name = parameter.childForFieldName("name");
@@ -1100,24 +1179,31 @@ class Walk {
     }
   }
 
-  private isPartial(node: SyntaxNode): boolean {
-    return node.children.some((child) => child.type === "modifier" && child.text === "partial");
+  private hasModifier(node: SyntaxNode, word: string): boolean {
+    return node.children.some((child) => child.type === "modifier" && child.text === word);
   }
 
   private heritage(frame: Frame, list: SyntaxNode, caller: Draft): void {
     const isInterface = frame.node.type === "interface_declaration";
     const isStruct = frame.node.type === "struct_declaration";
     for (const base of childrenOf(list)) {
-      if (base.type === "argument_list") {
-        const args = argumentsOf(base).length;
-        const receiver = { kind: "super" } as const;
-        const reference = { kind: "calls", name: ".ctor", receiver, args } as const;
-        this.add({ ...frame, owner: caller }, reference, spanOf(base));
-        this.push({ ...frame, owner: caller }, childrenOf(base));
-        continue;
-      }
+      // En un `record`, los argumentos van junto al tipo, y no sueltos en la lista.
       const written =
         base.type === "primary_constructor_base_type" ? base.childForFieldName("type") : base;
+      const list =
+        base.type === "argument_list"
+          ? base
+          : base.type === "primary_constructor_base_type"
+            ? childOf(base, "argument_list")
+            : null;
+      if (list) {
+        const args = argumentsOf(list).length;
+        const receiver = { kind: "super" } as const;
+        const reference = { kind: "calls", name: ".ctor", receiver, args } as const;
+        this.add({ ...frame, owner: caller }, reference, spanOf(list));
+        this.push({ ...frame, owner: caller }, childrenOf(list));
+      }
+      if (base.type === "argument_list") continue;
       const ref = this.useType(frame, written);
       if (!ref) continue;
       const last = ref.name.slice(ref.name.lastIndexOf(".") + 1);
@@ -1149,6 +1235,16 @@ class Walk {
     this.controllers.push({ symbol, name, hasFrameworkBase, ...found });
   }
 }
+
+/** `WebApplication` o quien monta su tubería: es la aplicación, sin prefijos. */
+const isApplication = (type: string): boolean => type === "WebApplication" || type === APP_BUILDER;
+
+/** Sin valor, o uno de relleno: el de verdad se le da después. */
+const isEmpty = (value: SyntaxNode | null): boolean =>
+  value === null || value.type === "null_literal" || value.type.startsWith("default");
+
+const prefixesOf = ({ templates }: ScopedReturn): string =>
+  JSON.stringify(templates.map(({ raw }) => raw));
 
 export function readUsage(
   context: Context,

@@ -231,11 +231,13 @@ describe("Segunda pasada: una ayuda que lee el entorno, con el nombre en una con
 });
 
 describe("Segunda pasada: nombres de opción en PascalCase o con guiones", () => {
-  it.each([
-    'var password = config.GetValue<string>(section, "SmtpPassword");',
-    'password = config.get(SECTION, "smtp-password")',
-  ])("Fallo 48: %s no cambia", (line) => {
+  it.each(['password = config.get(SECTION, "smtp-password")'])("Fallo 48: %s no cambia", (line) => {
     kept(line, true);
+  });
+
+  // Con tipo, el segundo texto es siempre el respaldo: solo `get(sección, "nombre")` es ambiguo.
+  it('Fallo 48: config.GetValue<string>(section, "SmtpPassword") se tapa', () => {
+    hidden('var password = config.GetValue<string>(section, "«SmtpPassword»");');
   });
 });
 

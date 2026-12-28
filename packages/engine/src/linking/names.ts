@@ -317,7 +317,7 @@ export class Names {
         }
       } else if (entity.group.isHolder) unknown = true;
       else if (isOrdered && inherited && canInherit(entity.group)) {
-        const member = this.classMember(entity.group, name, side, false);
+        const member = this.classMember(entity.group, name, side, false, true);
         doubtful ||= member.doubtful;
         for (const item of member.found) found.add(item);
       } else {
@@ -345,7 +345,7 @@ export class Names {
       if (seen.has(group)) continue;
       seen.add(group);
       if (!this.steps.spend(LEVEL_COST + group.bases.size)) return true;
-      if (group.members.get(name)?.symbols.some(({ kind }) => kind === "method")) return true;
+      if (group.members.get(name)?.hasMethod) return true;
       for (const base of group.bases) pending.push(base);
     }
     return false;
@@ -377,12 +377,14 @@ export class Names {
 
   /**
    * El miembro más cercano de una clase: el suyo, y si no, el de cada rama de lo que hereda, de
-   * izquierda a derecha. Con varias ramas que lo tienen no se sabe cuál manda. `doubtful`: antes de
-   * la primera hay una base que no se sabe cuál es, y podría tenerlo. Con `skipOwn`, desde la de
-   * encima.
+   * izquierda a derecha. Con varias ramas que lo tienen no se sabe cuál manda, salvo con
+   * `isOrdered`: la de la izquierda, o la que sustituye a las demás. `doubtful`: antes de la que
+   * manda hay una base que no se sabe cuál es, y podría tenerlo. Con `skipOwn`, desde la de encima.
    */
-  classMember(start: Group, name: string, side: Members, skipOwn: boolean) {
+  classMember(start: Group, name: string, side: Members, skipOwn: boolean, isOrdered = false) {
     const found = new Found();
+    /** De cada clase que lo tiene: cuál, lo suyo y si antes había una base desconocida. */
+    const holders: { group: Group; items: Entity[]; doubtful: boolean }[] = [];
     let doubtful = false;
     /** Se ha pasado ya por una base que no se sabe cuál es. */
     let unknown = false;
@@ -400,6 +402,7 @@ export class Names {
       if (own.length > 0) {
         if (found.items.length === 0) doubtful = unknown;
         for (const item of own) found.add(item);
+        holders.push({ group, items: own, doubtful: unknown });
         continue;
       }
       // Al revés, que es como salen de la pila.
@@ -410,7 +413,22 @@ export class Names {
         if (at === group.unknownBaseAt) pending.push(null);
       }
     }
+    const first = isOrdered && holders.length > 1 ? this.unshadowed(holders) : null;
+    if (first) return { found: first.items, doubtful: first.doubtful };
     return { found: found.items, doubtful };
+  }
+
+  /** La primera de las que lo tienen que no quede tapada por otra que hereda de ella. */
+  private unshadowed<T extends { group: Group }>(holders: readonly T[]): T | null {
+    const above = new Set<Group>();
+    const pending = holders.flatMap(({ group }) => [...group.bases]);
+    for (let group = pending.pop(); group; group = pending.pop()) {
+      if (above.has(group)) continue;
+      if (!this.steps.spend(LEVEL_COST + group.bases.size)) return null;
+      above.add(group);
+      for (const base of group.bases) pending.push(base);
+    }
+    return holders.find(({ group }) => !above.has(group)) ?? null;
   }
 
   /** Los símbolos que valen de cada cosa. Llamar a un módulo es llamar a su `default`. */

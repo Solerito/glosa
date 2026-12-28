@@ -1,5 +1,5 @@
 // Con el recorrido hecho: qué es cada nombre apuntado y cuáles son enrutadores (R1 y R12 de la 1.5).
-import type { Binding, Call, Collector, Receiver, Ref } from "./collect";
+import type { Binding, Call, Collector, Receiver, Ref, Source } from "./collect";
 
 export type Framework = "express" | "fastify";
 
@@ -17,8 +17,8 @@ const MAX_ALIASES = 16;
 
 type Value = Extract<Binding, { kind: "value" }>;
 
-/** ¿Es solo otro nombre de algo? */
-const isAlias = (binding: Binding): binding is Value & { alias: Ref } =>
+/** ¿Está escrito como otro nombre de algo? */
+const writtenAsAlias = (binding: Binding): binding is Value & { alias: Ref } =>
   binding.kind === "value" && binding.alias !== undefined && !binding.call && !binding.type;
 
 const NEST_APPS = new Set(["INestApplication", "NestExpressApplication", "NestFastifyApplication"]);
@@ -67,10 +67,20 @@ export class Names {
   private readonly receivers = new Set<string>();
   /** A qué lleva cada alias, mirado una sola vez. */
   private readonly followed = new Map<Binding, Binding | null>();
+  /** A los que luego se les da otra cosa. */
+  private readonly reassigned = new Set<Binding>();
+  /** Los `.then(f)` de una aplicación de NestJS cuya `f` no se puede mirar. */
+  readonly lost: { start: number; end: number }[] = [];
 
   constructor(collector: Collector) {
     this.collector = collector;
+    for (const key of collector.reassigned) {
+      const { scope, asked } = collector.questions[key] ?? {};
+      const binding = scope && asked ? collector.bindings.get(scope)?.get(asked) : undefined;
+      if (binding) this.reassigned.add(binding);
+    }
     this.assign();
+    this.deliver();
     for (const { fn, ref } of collector.returns) {
       const binding = this.lookup(ref);
       if (binding && binding.fn === fn) this.returned.add(binding);
@@ -105,6 +115,42 @@ export class Names {
     this.followed.clear();
   }
 
+  /** ¿Es solo otro nombre de algo, y lo sigue siendo? */
+  private isAlias(binding: Binding): binding is Value & { alias: Ref } {
+    return writtenAsAlias(binding) && !this.reassigned.has(binding);
+  }
+
+  private isNest(from: Source): boolean {
+    if (from.kind !== "held") return this.kindOfCall(from) === "nest";
+    const binding = from.ref.rest.length === 0 ? this.lookup(from.ref) : null;
+    if (binding?.kind !== "value" || !binding.call) return false;
+    return this.kindOfCall(binding.call) === "nest";
+  }
+
+  /** `p.then(setup)`: el primer parámetro de `setup` es la aplicación (R9). */
+  private deliver(): void {
+    const { deliveries } = this.collector;
+    if (deliveries.length === 0) return;
+    const firsts = new Map<string, Binding>();
+    for (const binding of this.all()) {
+      if (binding.kind === "param" && binding.first) firsts.set(binding.fn, binding);
+    }
+    for (const { from, handler, start, end } of deliveries) {
+      if (!this.isNest(from)) continue;
+      const found = handler && this.lookup(handler);
+      const isOutside =
+        !handler ||
+        found?.kind === "import" ||
+        found?.kind === "param" ||
+        Boolean(found && handler.rest.length > 0);
+      if (isOutside) this.lost.push({ start, end });
+      else if (handler.rest.length === 0) {
+        const first = firsts.get(handler.root);
+        if (first?.kind === "param" && !first.type) this.kinds.set(first, "nest");
+      }
+    }
+  }
+
   private *all(): Iterable<Binding> {
     for (const names of this.collector.bindings.values()) yield* names.values();
     yield* this.collector.fields.values();
@@ -129,7 +175,7 @@ export class Names {
   /** Lo que es un nombre, siguiendo los que solo son otro nombre de algo. */
   lookup(ref: Ref): Binding | null {
     const binding = this.declared(ref);
-    if (!binding || !isAlias(binding)) return binding;
+    if (!binding || !this.isAlias(binding)) return binding;
     let found = this.followed.get(binding);
     if (found === undefined) {
       found = this.follow(binding);
@@ -144,7 +190,7 @@ export class Names {
     for (let step = 0; step < MAX_ALIASES && rest.length <= MAX_ALIASES; step += 1) {
       const next = this.declared(ref);
       if (!next) return null;
-      if (isAlias(next)) {
+      if (this.isAlias(next)) {
         ref = next.alias;
         rest = [...ref.rest, ...rest];
         continue;
@@ -158,7 +204,8 @@ export class Names {
       const { name, fn, offset, module, field } = alias;
       const imported = rest[0] as string;
       const { specifier } = next;
-      return { kind: "import", specifier, imported, name, fn, offset, module, field };
+      const taken = { specifier, imported, synthetic: true };
+      return { kind: "import", ...taken, name, fn, offset, module, field };
     }
     return null;
   }
@@ -205,20 +252,26 @@ export class Names {
     if (type) return this.kindOfType(type);
     if (written) return typed(written.specifier, written.name);
     // De un `.then()` solo interesa la aplicación de NestJS, que se crea así (R9).
-    return from && this.kindOfCall(from) === "nest" ? "nest" : null;
+    return from && this.isNest(from) ? "nest" : null;
   }
 
-  /** Los nombres del módulo que son otro enrutador: así los encuentra quien los importa. */
-  *aliases(): Iterable<{ name: string; of: string }> {
+  /**
+   * Los nombres del módulo que son otro enrutador: así los encuentra quien los importa. De lo
+   * importado no se sabe si lo es (`isRouter: false`).
+   */
+  *aliases(): Iterable<{ name: string; of: string; isRouter: boolean }> {
     for (const names of this.collector.bindings.values()) {
       for (const binding of names.values()) {
-        if (!binding.module || !isAlias(binding)) continue;
+        if (!binding.module || !this.isAlias(binding)) continue;
         const { alias, name } = binding;
         const target = this.follow(binding);
         if (!target) continue;
-        if (isRouter(this.kindOf(target))) yield { name, of: this.routerName(target) };
-        else if (target.kind === "import" && alias.rest.length === 0) {
-          yield { name, of: target.name };
+        if (isRouter(this.kindOf(target))) {
+          yield { name, of: this.routerName(target), isRouter: true };
+        } else if (target.kind === "import" && alias.rest.length === 0) {
+          // Lo que sale de Express o de Fastify no es un enrutador hasta que se llama.
+          const fromFramework = ["express", "fastify"].includes(target.specifier);
+          if (!fromFramework) yield { name, of: target.name, isRouter: false };
         }
       }
     }

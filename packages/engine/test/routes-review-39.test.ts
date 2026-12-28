@@ -230,7 +230,9 @@ describe("fallo 110: un enrutador creado por asignación", () => {
     const use = head.includes("app.get") ? "" : "app.get('/x', f);";
     const source = `import express from "express";\n${F}${head}\n${use}`;
     const found = await routes({ "a.ts": source });
-    expect(found.map((line) => line.replace(" ?", ""))).toEqual(["GET /x a.ts#f"]);
+    // Un `Router` sin montar: no se sabe bajo qué prefijo queda.
+    const doubt = head.includes("Router()") ? " ?" : "";
+    expect(found).toEqual([`GET /x a.ts#f${doubt}`]);
   });
 
   it("asignado en otra función a la variable del módulo", async () => {
@@ -458,5 +460,272 @@ export function setup(app) { app.get("/x", f); }`;
     expect(await routes({ "a.ts": ts })).toEqual([]);
     const js = `${F_JS}${comment}\nexport function other() {}\nexport function setup(app) { app.get("/x", f); }`;
     expect(await routes({ "a.js": js })).toEqual([]);
+  });
+});
+
+/** Las rutas que se dan por seguras: las probables acaban en `?`. */
+const sure = (found: string[]) => found.filter((line) => !line.endsWith("?"));
+
+describe("fallo 111, ronda 1: se monta lo que se sacó, no otra cosa", () => {
+  const ROUTES = `import { Router } from "express";
+export const api = Router();
+api.get("/a", () => {});
+const other = Router();
+other.get("/o", () => {});
+export default other;`;
+  const main = (body: string) => `${EXPRESS}import * as r from "./routes";\n${body}`;
+
+  it.each([
+    [
+      "const { api } = r, en una función",
+      'export function f() { const { api } = r; app.use("/p", api); }',
+    ],
+    [
+      "const x = r.api, en una función",
+      'export function f() { const x = r.api; app.use("/p", x); }',
+    ],
+    ["const { api } = r, en el módulo", 'const { api } = r;\napp.use("/p", api);'],
+  ])("%s", async (_, body) => {
+    const found = await routes({ "routes.ts": ROUTES, "a.ts": main(body) });
+    expect(sure(found)).toEqual(["GET /p/a -"]);
+  });
+
+  it("con `require` desestructurado dentro de una función", async () => {
+    const files = {
+      "r.js": `const { Router } = require("express");
+const api = Router();
+api.get("/a", () => {});
+const other = Router();
+other.get("/o", () => {});
+module.exports = other;
+module.exports.api = api;`,
+      "a.js": `const express = require("express");
+const app = express();
+function f() { const { api } = require("./r"); app.use("/p", api); }`,
+    };
+    expect(sure(await routes(files))).not.toContain("GET /p/o -");
+  });
+
+  const ROUTER =
+    'import { Router } from "express";\nexport const router = Router();\nrouter.get("/a", () => {});';
+
+  it.each([
+    ["en el módulo", 'const v1 = router;\napp.use("/p", v1);'],
+    ["en una función", 'export function f() { const v1 = router; app.use("/p", v1); }'],
+  ])("un alias local de un enrutador importado conserva el prefijo, %s", async (_, body) => {
+    const files = { "r.ts": ROUTER, "a.ts": `${EXPRESS}import { router } from "./r";\n${body}` };
+    expect(await routes(files)).toEqual(["GET /p/a -"]);
+  });
+
+  it.each(["[t] = [new Map()];", "({ t } = other);", "t ||= new Map();", "t ??= new Map();"])(
+    "`%s` también le da otra cosa",
+    async (written) => {
+      const source = `${FASTIFY}${F}let t: any = app;\n${written}\nt.get("/a", f);`;
+      expect(sure(await routes({ "a.ts": source }))).toEqual([]);
+    },
+  );
+});
+
+describe("fallo 110, ronda 1: `var app = module.exports = express()` se exporta", () => {
+  const EX = 'const express = require("express");\n';
+  const main = `${EX}const app = express();\nconst r = require("./r");\napp.use("/admin", r);`;
+  const route = '\napp.get("/a", (q, s) => 1);';
+
+  it.each([
+    "var app = module.exports = express();",
+    "const app = exports = module.exports = express();",
+    "var app = module.exports = exports = express.Router();",
+    "var app = express.Router();\nexports = module.exports = app;",
+    "var app;\napp = module.exports = express();",
+  ])("%s", async (written) => {
+    const files = { "a.js": main, "r.js": `${EX}${written}${route}` };
+    expect(await routes(files)).toEqual(["GET /admin/a -"]);
+  });
+});
+
+const CRUD = `import { Router } from "express";
+export function crud(_?: unknown) {
+  const r = Router();
+  r.get("/", () => {});
+  return r;
+}
+`;
+
+describe("fallo 108, ronda 1: el enrutador que devuelve una función", () => {
+  const app = (names: string, body: string) => `${EXPRESS}import ${names} from "./l";\n${body}`;
+  const use = app("{ libros }", 'app.use("/libros", libros);');
+  const made = (written: string, head = "") =>
+    `import { crud } from "./c";\n${head}export const libros = ${written};`;
+
+  it.each([["con una llamada de argumento", made("crud(db())", 'import { db } from "./db";\n')]])(
+    "%s",
+    async (_, source) => {
+      const files = {
+        "c.ts": CRUD,
+        "db.ts": "export function db() {}",
+        "l.ts": source,
+        "a.ts": use,
+      };
+      expect(await routes(files)).toEqual(["GET /libros -"]);
+    },
+  );
+
+  it("con `C.crud()`", async () => {
+    const files = {
+      "c.ts": `import { Router } from "express";
+export class C { static crud() { const r = Router(); r.get("/", () => {}); return r; } }`,
+      "l.ts": 'import { C } from "./c";\nexport const libros = C.crud();',
+      "a.ts": use,
+    };
+    expect(await routes(files)).toEqual(["GET /libros -"]);
+  });
+
+  it("con `export default crud()`", async () => {
+    const files = {
+      "c.ts": CRUD,
+      "l.ts": 'import { crud } from "./c";\nexport default crud();',
+      "a.ts": app("libros", 'app.use("/libros", libros);'),
+    };
+    expect(await routes(files)).toEqual(["GET /libros -"]);
+  });
+
+  it("con `exports.libros = crud()`", async () => {
+    const files = {
+      "c.js": `const express = require("express");
+exports.crud = function crud() { const r = express.Router(); r.get("/", () => {}); return r; };`,
+      "l.js": 'const { crud } = require("./c");\nexports.libros = crud();',
+      "a.js": `const express = require("express");
+const app = express();
+const { libros } = require("./l");
+app.use("/libros", libros);`,
+    };
+    expect(await routes(files)).toEqual(["GET /libros -"]);
+  });
+
+  it("si no se ve que lo devuelva, la ruta sale como probable", async () => {
+    const files = {
+      "c.ts": CRUD.replace("return r;", "return wrap(r);"),
+      "l.ts": made("crud()"),
+      "a.ts": use,
+    };
+    expect(await routes(files)).toEqual(["GET /libros - ?"]);
+  });
+
+  it("en el mismo archivo, segura", async () => {
+    const source = `${EXPRESS}${CRUD.replace('import { Router } from "express";\n', "").replace("Router()", "express.Router()")}const libros = crud();
+app.use("/libros", libros);`;
+    expect(await routes({ "a.ts": source })).toEqual(["GET /libros -"]);
+  });
+
+  it("una constante que nadie monta no cambia las rutas de la función", async () => {
+    const files = {
+      "l.ts": `import express from "express";
+import { createServer } from "node:http";
+function make() { const app = express(); app.get("/x", () => {}); return createServer(app); }
+export const server = make();`,
+    };
+    expect(await routes(files)).toEqual(["GET /x -"]);
+  });
+});
+
+describe("fallo 108, ronda 1: lo que se añade a una constante es solo suyo", () => {
+  const extra = 'a.get("/only-a", () => {});';
+  const mounts = 'app.use("/a", a);\napp.use("/b", b);';
+  const expected = ["GET /a -", "GET /a/only-a -", "GET /b -"];
+
+  it("desde otro archivo", async () => {
+    const files = {
+      "c.ts": CRUD,
+      "l.ts": `import { crud } from "./c";\nexport const a = crud();\nexport const b = crud();\n${extra}`,
+      "a.ts": `${EXPRESS}import { a, b } from "./l";\n${mounts}`,
+    };
+    expect((await routes(files)).sort()).toEqual(expected);
+  });
+
+  it("en el mismo archivo", async () => {
+    const own = `function crud() { const r = express.Router(); r.get("/", () => {}); return r; }`;
+    const source = `${EXPRESS}${own}\nconst a = crud();\nconst b = crud();\n${extra}\n${mounts}`;
+    expect((await routes({ "a.ts": source })).sort()).toEqual(expected);
+  });
+
+  it("dentro de una función", async () => {
+    const own = `function crud() { const r = express.Router(); r.get("/", () => {}); return r; }`;
+    const source = `${EXPRESS}${own}
+export function setup() {
+  const a = crud();
+  const b = crud();
+  ${extra}
+  ${mounts}
+}`;
+    expect((await routes({ "a.ts": source })).sort()).toEqual(expected);
+  });
+
+  it("lo que se añade a la aplicación que da una función sigue siendo seguro", async () => {
+    const files = {
+      "c.ts": `import express from "express";
+export function build() { const app = express(); app.get("/base", () => {}); return app; }`,
+      "l.ts": `import { build } from "./c";\nconst app = build();\napp.get("/extra", () => {});`,
+    };
+    expect((await routes(files)).sort()).toEqual(["GET /base -", "GET /extra -"]);
+  });
+});
+
+describe("fallo 82, ronda 1: el prefijo puesto tras un `.then()`", () => {
+  const CATS = `import { Controller, Get } from "@nestjs/common";
+@Controller("cats") export class Cats { @Get() all() {} }`;
+  const main = (body: string) => `import { NestFactory } from "@nestjs/core";
+import { M } from "./m";
+${body}`;
+  const sets = 'app.setGlobalPrefix("api");';
+  const run = async (body: string, extra: Record<string, string> = {}) =>
+    await routes({ "main.ts": main(body), "c.ts": CATS, ...extra });
+
+  it.each([
+    [
+      "una función del archivo",
+      `function setup(app) { ${sets} }\nNestFactory.create(M).then(setup);`,
+    ],
+    [
+      "una flecha del archivo",
+      `const setup = (app) => { ${sets} };\nNestFactory.create(M).then(setup);`,
+    ],
+    ["la promesa guardada", `const p = NestFactory.create(M);\np.then((app) => { ${sets} });`],
+    [
+      "la promesa guardada y una función",
+      `const p = NestFactory.create(M);\nfunction s(app) { ${sets} }\np.then(s);`,
+    ],
+  ])("%s", async (_, body) => {
+    expect(await run(body)).toEqual(["GET /api/cats c.ts#Cats.all"]);
+  });
+
+  it("de otro archivo y sin tipo, probable", async () => {
+    const extra = { "s.ts": `export function setup(app) { ${sets} }` };
+    const found = await run(
+      'import { setup } from "./s";\nNestFactory.create(M).then(setup);',
+      extra,
+    );
+    expect(found).toEqual(["GET /cats c.ts#Cats.all ?"]);
+  });
+
+  it("de otro archivo y con tipo, el prefijo que pone", async () => {
+    const extra = {
+      "s.ts": `import type { INestApplication } from "@nestjs/common";
+export function setup(app: INestApplication) { ${sets} }`,
+    };
+    const found = await run(
+      'import { setup } from "./s";\nNestFactory.create(M).then(setup);',
+      extra,
+    );
+    expect(found).toEqual(["GET /api/cats c.ts#Cats.all"]);
+  });
+
+  it.each([
+    "NestFactory.create(M).then((app) => app.listen(3000));",
+    "NestFactory.create(M).then(() => console.log(1));",
+    "const p = NestFactory.create(M);\np.then((app) => app.listen(3000));",
+    "function setup(app) { app.listen(3000); }\nNestFactory.create(M).then(setup);",
+    "other().then(setup);",
+  ])("`%s` sigue siendo seguro", async (body) => {
+    expect(await run(body)).toEqual(["GET /cats c.ts#Cats.all"]);
   });
 });

@@ -28,6 +28,11 @@ export interface Group {
   symbols: ExtractedSymbol[];
   /** Qué hay entre ellos. Puede haber miles, y mirarlos en cada llamada sería cuadrático. */
   isNamespace: boolean;
+  /** Un tipo, algo que hereda, un método, o algo que no es ni método ni constructor. */
+  isType: boolean;
+  isClass: boolean;
+  hasMethod: boolean;
+  hasOther: boolean;
   /** Una constante o un campo: guarda algo que no se sabe qué es. */
   isHolder: boolean;
   /** Se ven desde la clase misma, `A.f()`, y desde un objeto suyo, `this.f()`. */
@@ -41,6 +46,8 @@ export interface Group {
   unknownBaseAt: number | null;
   /** Alguna de esas puede traerle verbos a una vista. */
   mayBringVerbs: boolean;
+  /** El único archivo desde el que se ve, si no se ve desde todos. */
+  only: ModuleId | null;
 }
 
 export interface ImportBinding {
@@ -58,6 +65,7 @@ export interface SpacedType {
   unit: string;
   arity: number;
   isPartial: boolean;
+  only: ModuleId | null;
 }
 
 /** Un nombre más largo no se indexa: un `Map` con claves enormes es cuadrático en V8. */
@@ -78,6 +86,8 @@ export interface ModuleTable {
   unit: string;
   /** El espacio de nombres de cada tipo de primer nivel. */
   spaces: Map<SymbolId, string>;
+  /** Los de primer nivel que solo se ven en este archivo. */
+  locals: Set<SymbolId>;
   extraction: FileExtraction;
   id: ModuleId;
   path: FilePath;
@@ -116,7 +126,7 @@ export const isClassLike = (symbol: ExtractedSymbol): boolean => CLASSES.has(sym
 export const isClass = (symbol: ExtractedSymbol): boolean =>
   isClassLike(symbol) || symbol.kind === "enum";
 
-export const canInherit = (group: Group): boolean => group.symbols.some(isClass);
+export const canInherit = (group: Group): boolean => group.isClass;
 
 const HOLDERS: ReadonlySet<SymbolKind> = new Set(["constant", "variable", "field", "property"]);
 
@@ -139,6 +149,8 @@ export class Tables {
    * lenguaje, no. Las sobrecargas cuentan como uno.
    */
   private readonly methods = new Map<unknown, Map<string, ExtractedSymbol[]>>();
+  /** Los de lo que solo se ve en su archivo, por archivo: no entran en los de todos. */
+  private readonly localMethods = new Map<ModuleId, Map<string, ExtractedSymbol[]>>();
   /** Algún import se ha quedado sin resolver porque se agotó el tope, el de aquí o el del adaptador. */
   cutShort = false;
   /** Los que ya están en `methods`. Uno `static` y otro que no lo es son dos. */
@@ -202,6 +214,9 @@ export class Tables {
       spaces: new Map(
         (extraction.scoped?.spaces ?? []).map(({ symbol, space }) => [symbol, space]),
       ),
+      locals: new Set(
+        (extraction.scoped?.spaces ?? []).flatMap(({ symbol, isLocal }) => (isLocal ? symbol : [])),
+      ),
       extraction,
       id,
       path,
@@ -249,9 +264,15 @@ export class Tables {
     return found;
   }
 
+  /** Los métodos de ese nombre que solo se ven desde ese archivo. */
+  localMethodsFor(id: ModuleId, name: string): readonly ExtractedSymbol[] {
+    return this.localMethods.get(id)?.get(name) ?? [];
+  }
+
   private addSymbol(table: ModuleTable, symbol: ExtractedSymbol): void {
     const parent = symbol.parentId === null ? null : (this.groups.get(symbol.parentId) ?? null);
     const siblings = parent ? parent.members : table.names;
+    const only = parent ? parent.only : table.locals.has(symbol.id) ? table.id : null;
     let key = symbol.name;
     let spaced: Omit<SpacedType, "group"> | null = null;
     if (!parent && table.extraction.scoped) {
@@ -261,10 +282,12 @@ export class Tables {
       key = isType(symbol) ? `${space} ${arity} ${symbol.name}` : symbol.name;
       if (isType(symbol) && symbol.name.length <= MAX_TYPE_NAME) {
         const isPartial = symbol.modifiers.includes("partial");
-        spaced = { space, unit: table.unit, arity, isPartial };
+        spaced = { space, unit: table.unit, arity, isPartial, only };
       }
     }
-    const merged = spaced?.isPartial ? this.partials.get(`${spaced.unit} ${key}`) : undefined;
+    // Lo de un solo archivo no se junta con lo de otro que se llame igual.
+    const part = spaced && `${spaced.unit} ${only ?? ""} ${key}`;
+    const merged = spaced?.isPartial ? this.partials.get(part as string) : undefined;
     // Un `partial` es un solo tipo, esté en los archivos que esté.
     let group = merged?.group ?? siblings.get(key);
     if (merged && group) siblings.set(key, group);
@@ -272,6 +295,10 @@ export class Tables {
       group = {
         symbols: [],
         isNamespace: false,
+        isType: false,
+        isClass: false,
+        hasMethod: false,
+        hasOther: false,
         isHolder: false,
         hasStatic: false,
         hasInstance: false,
@@ -280,6 +307,7 @@ export class Tables {
         bases: new Set(),
         unknownBaseAt: null,
         mayBringVerbs: false,
+        only,
       };
       siblings.set(key, group);
       if (spaced) {
@@ -287,18 +315,29 @@ export class Tables {
         const same = this.types.get(symbol.name);
         if (same) same.push(type);
         else this.types.set(symbol.name, [type]);
-        if (type.isPartial) this.partials.set(`${type.unit} ${key}`, type);
+        if (type.isPartial) this.partials.set(part as string, type);
       }
     }
     if (this.isSeenFrom(symbol, "static")) group.hasStatic = true;
     if (this.isSeenFrom(symbol, "instance")) group.hasInstance = true;
     if (symbol.kind === "method") {
       const first = symbol.modifiers.includes("static") ? this.staticMethods : this.ownMethods;
-      if (!first.has(group)) push(this.methodsFor(symbol.language), symbol.name, symbol);
+      if (!first.has(group)) {
+        let methods = group.only ? this.localMethods.get(group.only) : null;
+        if (methods === undefined) {
+          methods = new Map();
+          this.localMethods.set(group.only as ModuleId, methods);
+        }
+        push(methods ?? this.methodsFor(symbol.language), symbol.name, symbol);
+      }
       first.add(group);
     }
     group.symbols.push(symbol);
     group.isNamespace ||= symbol.kind === "namespace";
+    group.isType ||= isType(symbol);
+    group.isClass ||= isClass(symbol);
+    group.hasMethod ||= symbol.kind === "method";
+    group.hasOther ||= symbol.kind !== "method" && symbol.kind !== "constructor";
     group.isHolder ||= HOLDERS.has(symbol.kind);
     this.groups.set(symbol.id, group);
     this.symbols.set(symbol.id, symbol);

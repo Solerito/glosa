@@ -9,7 +9,7 @@ import { Context, type Draft, type Item, type LanguageRules } from "./context";
 import { declare, isClass, isFunction, queue, type Statement } from "./declarations";
 import { type Routes, readRoutes } from "./endpoints/build";
 import { headerBroken, lostExports, syntaxErrors } from "./errors";
-import { commonJs, exportStatement, recordImport, resolveExports } from "./exports";
+import { chainedExports, commonJs, exportStatement, recordImport, resolveExports } from "./exports";
 import { hashTexts } from "./hash-text";
 import { type Kept, rawImports, rawReferences } from "./references";
 import { namedChildren, type SyntaxNode, spanOf, unwrap } from "./source";
@@ -64,7 +64,10 @@ function statement(context: Context, item: Item): void {
     else if (type === "import_statement") {
       if (!parent) recordImport(context, node);
     } else if (type === "expression_statement") expression(context, item);
-    else if (DECLARATIONS.has(type)) declare(context, node, plain(node, item));
+    else if (DECLARATIONS.has(type)) {
+      declare(context, node, plain(node, item));
+      if (context.rules.commonjs && !parent) chainedExports(context, node);
+    }
   }
 
   // Lo que no se ha entendido puede llevar `export` enteros dentro.

@@ -1,0 +1,464 @@
+// Los fallos de C# que salieron al repasar lo hecho (3.9), cada uno con su número.
+import { describe, expect, it } from "vitest";
+import { extract } from "./adapter-helpers";
+import { link, relations } from "./linking-helpers";
+
+const found = async (files: Record<string, string>) => {
+  const { endpoints, diagnostics } = await link(files);
+  const lines = endpoints.map(
+    (endpoint) =>
+      `${endpoint.method} ${endpoint.path} ${endpoint.confidence} ${endpoint.handlerId?.replace(/^s:/, "").replace(/~0$/, "") ?? "-"}`,
+  );
+  const limits = diagnostics.flatMap(({ params }) => params.limit ?? []);
+  return { lines, limits };
+};
+
+const lines = async (source: string) => (await found({ "a.cs": source })).lines;
+
+const HOST = "var builder = WebApplication.CreateBuilder(args);\n";
+const APP = `${HOST}var app = builder.Build();\n`;
+const GET = 'app.MapGet("/a", () => 1);';
+
+describe("18: la aplicación con su tipo escrito", () => {
+  it.each([
+    ["`WebApplication app`", `${HOST}WebApplication app = builder.Build();\n${GET}`],
+    ["`WebApplication?`", `${HOST}WebApplication? app = builder.Build();\n${GET}`],
+    ["`await using`", `${HOST}await using WebApplication app = builder.Build();\n${GET}`],
+    [
+      "con su nombre entero",
+      `${HOST}Microsoft.AspNetCore.Builder.WebApplication app = builder.Build();\n${GET}`,
+    ],
+    ["una conversión", `${HOST}var app = (WebApplication)builder.Build();\n${GET}`],
+    ["`as`", `${HOST}var app = builder.Build() as WebApplication;\n${GET}`],
+    [
+      "`IEndpointRouteBuilder e = app`",
+      `${APP}IEndpointRouteBuilder e = app;\ne.MapGet("/a", () => 1);`,
+    ],
+    [
+      "dentro de `Main`",
+      `public class Program { public static void Main(string[] args) { ${HOST}WebApplication app = builder.Build(); ${GET} } }`,
+    ],
+    [
+      "sin saber de dónde sale",
+      `public class Program { void F() { WebApplication app = Make(); ${GET} } }`,
+    ],
+  ])("con %s", async (_, source) => {
+    expect(await lines(source)).toEqual(["GET /a exact -"]);
+  });
+});
+
+describe("39: un grupo con llamadas encadenadas", () => {
+  const CALLS = [
+    "AddEndpointFilter<F>()",
+    "ProducesProblem(404)",
+    "ProducesValidationProblem()",
+    "Produces<T>(200)",
+    'WithRequestTimeout("x")',
+    "WithOrder(1)",
+    "ExcludeFromDescription()",
+    "WithHttpLogging(default)",
+    "DisableHttpMetrics()",
+    "Finally(x => { })",
+  ];
+
+  it.each(CALLS)("con `%s`, en variable y encadenada", async (call) => {
+    const inVariable = `${APP}var g = app.MapGroup("/users").${call};\ng.MapGet("/a", () => 1);`;
+    expect(await lines(inVariable)).toEqual(["GET /users/a exact -"]);
+    const chained = `${APP}app.MapGroup("/users").${call}.MapGet("/a", () => 1);`;
+    expect(await lines(chained)).toEqual(["GET /users/a exact -"]);
+  });
+
+  it.each([
+    ["en variable", `var g = app.MapGroup("/users").RequireMine();\ng.MapGet("/a", () => 1);`],
+    ["encadenada", `app.MapGroup("/users").RequireMine<F>(1).MapGet("/a", () => 1);`],
+  ])("con una que no se conoce, %s, la ruta queda como probable", async (_, source) => {
+    expect(await lines(APP + source)).toEqual(["GET /users/a inferred -"]);
+  });
+
+  it.each([
+    ["`app.Map`", `app.Map("/x", b => { }).MapGet("/a", () => 1);`],
+    ["`NewVersionedApi`", `app.NewVersionedApi().MapGroup("/x").MapGet("/a", () => 1);`],
+    ["lo que da `MapGet`", `app.MapGet("/a", () => 1).MapGet("/b", () => 1);`],
+  ])("tras %s no sale nada más", async (_, source) => {
+    const expected = source.startsWith('app.MapGet("/a"') ? ["GET /a exact -"] : [];
+    expect(await lines(APP + source)).toEqual(expected);
+  });
+});
+
+describe("83: dos extensiones encadenadas sobre un grupo", () => {
+  const extensions = (type: string) => `public static class Api {
+  public static ${type} MapItems(this ${type} g) { g.MapGet("/items", () => 1); return g; }
+  public static ${type} MapOthers(this ${type} g) { g.MapGet("/others", () => 2); return g; }
+}`;
+  const GROUPED = ["GET /v1/items exact -", "GET /v1/others exact -"];
+  const sorted = async (files: Record<string, string>) => (await found(files)).lines.sort();
+
+  it.each([
+    ["encadenadas", `app.MapGroup("/v1").MapItems().MapOthers();`],
+    ["con variable", `var g = app.MapGroup("/v1");\ng.MapItems().MapOthers();`],
+    ["guardando lo que devuelve", `var g = app.MapGroup("/v1").MapItems();\ng.MapOthers();`],
+  ])("%s, en el mismo archivo", async (_, source) => {
+    const file = `${APP}${source}\n${extensions("RouteGroupBuilder")}`;
+    expect(await sorted({ "a.cs": file })).toEqual(GROUPED);
+  });
+
+  it("en dos archivos", async () => {
+    const files = {
+      "Program.cs": `${APP}app.MapGroup("/v1").MapItems().MapOthers();`,
+      "Api.cs": extensions("RouteGroupBuilder"),
+    };
+    expect(await sorted(files)).toEqual(GROUPED);
+  });
+
+  it("sin grupo", async () => {
+    const files = {
+      "Program.cs": `${APP}app.MapItems().MapOthers();`,
+      "Api.cs": extensions("IEndpointRouteBuilder"),
+    };
+    expect(await sorted(files)).toEqual(["GET /items exact -", "GET /others exact -"]);
+  });
+
+  it("la que devuelve un grupo suyo pasa su prefijo a la siguiente", async () => {
+    const files = {
+      "Program.cs": `${APP}app.MapGroup("/v1").MapShop().MapOthers();`,
+      "Api.cs": `public static class Api {
+  public static RouteGroupBuilder MapShop(this IEndpointRouteBuilder app) => app.MapGroup("/shop").WithTags("s");
+  public static void MapOthers(this RouteGroupBuilder g) { g.MapGet("/others", () => 2); }
+}`,
+    };
+    expect(await sorted(files)).toEqual(["GET /v1/shop/others exact -"]);
+  });
+
+  it.each([
+    ["de fuera", "public static class Other { }"],
+    [
+      "que no se sabe qué devuelve",
+      `public static class Other { public static RouteGroupBuilder AddStuff(this RouteGroupBuilder g) { return Pick(); } }`,
+    ],
+  ])("tras una %s, la ruta queda como probable", async (_, other) => {
+    const files = {
+      "Program.cs": `${APP}app.MapGroup("/v1").AddStuff().MapOthers();`,
+      "Api.cs": extensions("RouteGroupBuilder"),
+      "Other.cs": other,
+    };
+    expect((await found(files)).lines).toContain("GET /v1/others inferred -");
+  });
+
+  it("una que se devuelve a sí misma en círculo termina", async () => {
+    const source = `${APP}app.MapGroup("/v1").Loop().Loop().Loop().MapGet("/a", () => 1);
+public static class Api {
+  public static RouteGroupBuilder Loop(this RouteGroupBuilder g) => g.Loop();
+}`;
+    expect(await lines(source)).toEqual(["GET /v1/a inferred -"]);
+  });
+});
+
+describe("110: un grupo asignado después o en cadena", () => {
+  it.each([
+    [
+      "asignado después",
+      `RouteGroupBuilder g;\ng = app.MapGroup("/g");\ng.MapGet("/a", () => 1);`,
+      ["GET /g/a exact -"],
+    ],
+    [
+      "en cadena",
+      `RouteGroupBuilder h;\nvar g = h = app.MapGroup("/g");\ng.MapGet("/a", () => 1);\nh.MapGet("/b", () => 1);`,
+      ["GET /g/a exact -", "GET /g/b exact -"],
+    ],
+    [
+      "dos variables ya declaradas",
+      `RouteGroupBuilder g, h;\ng = h = app.MapGroup("/g");\ng.MapGet("/a", () => 1);\nh.MapGet("/b", () => 1);`,
+      ["GET /g/a exact -", "GET /g/b exact -"],
+    ],
+    [
+      "declarada con `default`",
+      `RouteGroupBuilder g = null!;\ng = app.MapGroup("/g");\ng.MapGet("/a", () => 1);`,
+      ["GET /g/a exact -"],
+    ],
+  ])("%s", async (_, source, expected) => {
+    expect(await lines(APP + source)).toEqual(expected);
+  });
+
+  it("la aplicación asignada después", async () => {
+    const source = `${HOST}WebApplication app;\napp = builder.Build();\n${GET}`;
+    expect(await lines(source)).toEqual(["GET /a exact -"]);
+  });
+
+  it("asignada dos veces, la segunda no es segura", async () => {
+    const source = `${APP}RouteGroupBuilder g;\ng = app.MapGroup("/g");\ng = app.MapGroup("/h");\ng.MapGet("/a", () => 1);`;
+    expect(await lines(source)).toEqual(["GET /h/a inferred -"]);
+  });
+});
+
+describe("122: las rutas de `UseEndpoints`", () => {
+  const startup = (body: string) => `public class Startup {
+  public void Configure(IApplicationBuilder app, IWebHostEnvironment env) {
+    app.UseRouting();
+    ${body}
+  }
+}`;
+
+  it.each([
+    [
+      "la plantilla clásica",
+      startup('app.UseEndpoints(endpoints => { endpoints.MapGet("/", () => 1); });'),
+    ],
+    ["en una línea", startup('app.UseEndpoints(e => e.MapGet("/", () => 1));')],
+    ["encadenado", startup('app.UseRouting().UseEndpoints(e => e.MapGet("/", () => 1));')],
+    [
+      "`Configure(app => …)`",
+      `${HOST}builder.WebHost.Configure(app => app.UseRouting().UseEndpoints(e => e.MapGet("/", () => 1)));`,
+    ],
+    [
+      "`Configure` con bloque",
+      `${HOST}builder.WebHost.Configure(web => { web.UseRouting(); web.UseEndpoints(e => { e.MapGet("/", () => 1); }); });`,
+    ],
+    ["`var app`", `${APP}app.UseRouting().UseEndpoints(e => e.MapGet("/", () => 1));`],
+  ])("con %s", async (_, source) => {
+    expect(await lines(source)).toEqual(["GET / exact -"]);
+  });
+
+  it("también un grupo y una extensión dentro", async () => {
+    const source = `${startup('app.UseEndpoints(e => { e.MapGroup("/api").MapGet("/a", () => 1); e.MapShop(); });')}
+public static class Api { public static void MapShop(this IEndpointRouteBuilder app) => app.MapGet("/shop", () => 1); }`;
+    expect((await lines(source)).sort()).toEqual(["GET /api/a exact -", "GET /shop exact -"]);
+  });
+
+  it("dentro de una rama de `app.Map` no se inventa la ruta sin su prefijo", async () => {
+    const source = startup(
+      'app.Map("/admin", admin => admin.UseEndpoints(e => e.MapGet("/x", () => 1)));',
+    );
+    expect(await lines(source)).toEqual([]);
+  });
+});
+
+describe("39: un `UseX` propio que devuelve otro sitio", () => {
+  const source = `${APP}app.UseApiGroup().MapGet("/a", () => 1);
+public static class Api {
+  public static RouteGroupBuilder UseApiGroup(this WebApplication app) => app.MapGroup("/api");
+}`;
+
+  it("no se le quita el prefijo", async () => {
+    expect(await lines(source)).toEqual(["GET /api/a exact -"]);
+  });
+
+  it("y si no se sabe qué devuelve, la ruta es probable", async () => {
+    expect(await lines(`${APP}app.UseThing().MapGet("/a", () => 1);`)).toEqual([
+      "GET /a inferred -",
+    ]);
+  });
+});
+
+describe("40: `[ActionName]` con algo que no es un texto", () => {
+  const controller = (value: string, extra = "") => `using Microsoft.AspNetCore.Mvc;
+[ApiController, Route("x")]
+public class X : ControllerBase {
+  public const string Alias = "listado";
+  [HttpGet("[action]"), ActionName(${value})] public void One() {}
+}
+public static class Names { public const string Listar = "listar"; }
+${extra}`;
+
+  it.each([
+    ["una constante de la clase", "Alias", "GET /x/listado exact a.cs#X.One"],
+    ["una de otra clase", "Names.Listar", "GET /x/listar exact a.cs#X.One"],
+    ["`nameof`", "nameof(Otro)", "GET /x/Otro exact a.cs#X.One"],
+    ["una que no se conoce", "Fuera.Nombre", "GET /x/{Fuera.Nombre} inferred a.cs#X.One"],
+    ["algo que hay que calcular", "Make()", "GET /x/{Make()} inferred a.cs#X.One"],
+  ])("con %s", async (_, value, expected) => {
+    expect(await lines(controller(value))).toEqual([expected]);
+  });
+
+  it("sin `[action]` en la ruta, la ruta sigue segura", async () => {
+    const source = `using Microsoft.AspNetCore.Mvc;
+[ApiController, Route("x")]
+public class X : ControllerBase { [HttpGet, ActionName(Fuera.Nombre)] public void One() {} }`;
+    expect(await lines(source)).toEqual(["GET /x exact a.cs#X.One"]);
+  });
+});
+
+describe("60: un `using` de fuera con un espacio de nombres hermano en el proyecto", () => {
+  const imports = async (files: Record<string, string>) =>
+    (await relations0(files)).filter((line) => line.startsWith("a.cs "));
+  const relations0 = async (files: Record<string, string>) =>
+    (await link(files)).relations
+      .filter(({ kind }) => kind === "imports")
+      .map(
+        ({ from, targets }) =>
+          `${from.slice(2)} ${targets.map((t) => (t.kind === "external" ? `<${t.name}>` : t.id.slice(2))).join("|")}`,
+      );
+
+  const SIBLINGS = "namespace Ardalis.Foo; public class B {}";
+  const MICROSOFT = "namespace Microsoft.Extra; public class C {}";
+
+  it.each([
+    ["`using`", "using "],
+    ["`global using`", "global using "],
+  ])("con %s", async (_, keyword) => {
+    const files = {
+      "a.cs": `${keyword}Ardalis.ApiEndpoints;\n${keyword}Microsoft.AspNetCore;\nclass A {}`,
+      "b.cs": SIBLINGS,
+      "c.cs": MICROSOFT,
+    };
+    expect(await imports(files)).toEqual([
+      "a.cs <Ardalis.ApiEndpoints>",
+      "a.cs <Microsoft.AspNetCore>",
+    ]);
+  });
+
+  it("dentro de un `namespace`", async () => {
+    const files = {
+      "a.cs": "namespace App { using Ardalis.ApiEndpoints; class A {} }",
+      "b.cs": SIBLINGS,
+    };
+    expect(await imports(files)).toEqual(["a.cs <Ardalis.ApiEndpoints>"]);
+  });
+
+  it.each([
+    ["el que solo tiene otros dentro", "using App;"],
+    ["un `using static` de un tipo propio", "using static App.Models.Colors;"],
+    ["un alias de un tipo propio", "using C = App.Models.Colors;"],
+    ["uno relativo", "namespace App { using Models; }"],
+  ])("%s sigue siendo propio", async (_, using) => {
+    const files = {
+      "a.cs": using,
+      "b.cs": "namespace App.Models; public static class Colors {}",
+    };
+    expect((await imports(files)).filter((line) => line.includes("<"))).toEqual([]);
+  });
+});
+
+describe("24: un tipo `file` solo se ve en su archivo", () => {
+  const HIDDEN = "file static class Helper { public static void Run() {} }";
+  const CALLER = "class A { void F() { Helper.Run(); } }";
+
+  it("una llamada desde otro archivo no llega a él", async () => {
+    expect(await relations({ "a.cs": CALLER, "b.cs": HIDDEN })).toEqual([]);
+  });
+
+  it("con otro público que se llama igual, es ese y es seguro", async () => {
+    const files = {
+      "a.cs": CALLER,
+      "b.cs": HIDDEN,
+      "c.cs": "public static class Helper { public static void Run() {} }",
+    };
+    expect(await relations(files)).toEqual(["a.cs#A.F calls c.cs#Helper.Run"]);
+  });
+
+  it("dentro de su archivo gana al público", async () => {
+    const files = {
+      "a.cs": `${CALLER}\n${HIDDEN}`,
+      "c.cs": "public static class Helper { public static void Run() {} }",
+    };
+    expect(await relations(files)).toEqual(["a.cs#A.F calls a.cs#Helper.Run"]);
+  });
+
+  it("dos `partial file` de archivos distintos son dos tipos", async () => {
+    const part = (name: string) =>
+      `file static partial class Helper { public static void ${name}() {} }\nclass ${name}Use { void F() { Helper.Run(); } }`;
+    expect(await relations({ "a.cs": part("Run"), "b.cs": part("Walk") })).toEqual([
+      "a.cs#RunUse.F calls a.cs#Helper.Run",
+    ]);
+  });
+
+  it("no le quita la función a una ruta", async () => {
+    const files = {
+      "a.cs": `${APP}app.MapPost("/t", Todos.Create);`,
+      "b.cs": "file static class Todos { public static void Create() {} }",
+      "c.cs": "public static class Todos { public static void Create() {} }",
+    };
+    expect((await found(files)).lines).toEqual(["POST /t exact c.cs#Todos.Create"]);
+  });
+
+  it("no se hereda de él desde fuera", async () => {
+    const files = { "a.cs": "class X : Base {}", "b.cs": "file class Base {}" };
+    expect(await relations(files)).toEqual(["a.cs#X extends <Base null> inferred"]);
+  });
+
+  it("sus métodos de extensión no se ven desde fuera", async () => {
+    const files = {
+      "a.cs": "class A { void F(string x) { x.Shout(); } }",
+      "b.cs": "file static class E { public static void Shout(this string s) {} }",
+    };
+    expect(await relations(files)).toEqual([]);
+  });
+
+  it("ni se encuentran solo por su nombre", async () => {
+    const files = {
+      "a.cs": "class A { void F() { Make().Shout(); } }",
+      "b.cs": "file class E { public void Shout() {} }",
+    };
+    expect(await relations(files)).toEqual([]);
+  });
+
+  it("ni los métodos de un tipo anidado en él", async () => {
+    const files = {
+      "a.cs": "class A { void F() { Make().Shout(); } }",
+      "b.cs": "file class E { public class In { public void Shout() {} } }",
+    };
+    expect(await relations(files)).toEqual([]);
+  });
+
+  it("dentro de su archivo se sigue encontrando por su nombre", async () => {
+    const source =
+      "class A { void F() { Make().Shout(); } }\nfile class E { public void Shout() {} }";
+    expect(await relations({ "a.cs": source })).toEqual(["a.cs#A.F calls a.cs#E.Shout inferred"]);
+  });
+});
+
+describe("85: los argumentos de la base de un `record`", () => {
+  const BASE = 'static class U { public static string T2() => ""; }\nrecord B(string X);\n';
+
+  it.each(["record", "record class"])("de un `%s`", async (kind) => {
+    const source = `${BASE}${kind} C(string A) : B(U.T2());`;
+    expect(await relations({ "a.cs": source })).toContain("a.cs#C calls a.cs#U.T2");
+  });
+});
+
+describe("134: los comentarios de dentro de un tipo", () => {
+  const SOURCE = `class A {
+  public Dictionary<string, // una clave
+    int /* su valor */> Field;
+  public List</** doc */ int> Prop { get; set; }
+  public Task<int /* cuántos */> F(
+    Dictionary<string, // la clave
+      int> map,
+    int x = /* antes */ 5,
+    params int[] /* resto */ rest) => null;
+}
+record R(List<int /* n */> Items);`;
+
+  it("no pasan a los parámetros, a lo que devuelve ni a los campos", async () => {
+    const { symbols } = await extract(SOURCE, "a.cs");
+    const texts = symbols.flatMap(({ callable, valueType }) => [
+      valueType?.text,
+      callable?.returnType?.text,
+      ...(callable?.parameters.flatMap(({ type, defaultValue }) => [type?.text, defaultValue]) ??
+        []),
+    ]);
+    expect(texts.filter((text) => text && /\/\/|\/\*/.test(text))).toEqual([]);
+    expect(texts).toContain("Dictionary<string, int>");
+    expect(texts).toContain("Task<int >");
+    expect(texts).toContain("5");
+  });
+});
+
+describe("149: rutas que no se pueden leer no son demasiadas", () => {
+  const mvc = "using Microsoft.AspNetCore.Mvc;\n";
+
+  it("un controlador con rutas convencionales avisa de lo suyo", async () => {
+    const source = `${mvc}public class HomeController : Controller { public void Index() {} }`;
+    expect((await found({ "a.cs": source })).limits).toEqual(["unread-routes"]);
+  });
+
+  it("también el que solo tiene un verbo", async () => {
+    const source = `${mvc}public class HomeController : Controller { [HttpPost] public void Save() {} }`;
+    expect((await found({ "a.cs": source })).limits).toEqual(["unread-routes"]);
+  });
+
+  it("con un tope de verdad sigue avisando de que son demasiadas", async () => {
+    const routes = Array.from({ length: 70 }, (_, at) => `[Route("r${at}")]`).join("");
+    const source = `${mvc}[ApiController] ${routes} public class A : ControllerBase { [HttpGet] public void F() {} }`;
+    expect((await found({ "a.cs": source })).limits).toEqual(["endpoints"]);
+  });
+});

@@ -20,7 +20,7 @@ import {
   requireNames,
 } from "./imports";
 import { type Container, declareName, IMPORTED, type Scope, ScopeLog, TYPE, VALUE } from "./scopes";
-import { calledNode, namedChildren, type SyntaxNode, unwrap } from "./source";
+import { calledNode, hasToken, namedChildren, type SyntaxNode, unwrap } from "./source";
 
 /** Cada cuántos nodos se mira si se ha cancelado. */
 
@@ -92,6 +92,12 @@ class Walk {
   readonly source: string;
   readonly cursor: ReturnType<SyntaxTree["walk"]>;
   readonly scopes = new ScopeLog();
+  /** Los `this.f()` de una clase local que se han dado a su base, por si `f` es suyo. */
+  readonly inherited: {
+    use: Use;
+    local: LocalClass;
+    as: Pick<Use, "receiver" | "root">;
+  }[] = [];
   readonly imports: FoundImport[] = [];
   readonly routes: Collector;
   /** Los nombres que recibe cada `require("…")`, por su nodo. */
@@ -99,8 +105,6 @@ class Walk {
   readonly hasRequire: boolean;
   /** Puede haber un `` tag<T>`x` ``, que la gramática no lee como una llamada. */
   readonly hasTypedTags: boolean;
-  /** Las comparaciones que son parte de uno de esos ya apuntado. */
-  readonly tagParts = new Set<number>();
   /** Solo en JavaScript: los tipos de los parámetros que dicen los comentarios. */
   readonly documented: DocumentedTypes | null;
   top: Frame;
@@ -245,8 +249,13 @@ class Walk {
     }
     const owner = this.ownerAt(this.cursor.startIndex);
     const { startIndex: start, endIndex: end } = node;
-    const use = { kind, role, name, receiver, root, owner, start, end };
-    this.scopes.use(isOwn ? { ...use, isOwn } : use);
+    const use: Use = { kind, role, name, receiver, root, owner, start, end };
+    if (isOwn) use.isOwn = true;
+    // Puede asignarse más abajo, y entonces no era de la base.
+    if (local && word === "this" && receiver !== callee.receiver) {
+      this.inherited.push({ use, local, as: { receiver: callee.receiver, root: callee.root } });
+    }
+    this.scopes.use(use);
   }
 
   addImport(kind: RawImport["kind"], clause: ImportClause, node: SyntaxNode): void {
@@ -268,7 +277,8 @@ function thisWord(written: SyntaxNode): "this" | "super" | null {
 /** De una clase que no es un símbolo: lo que define y de quién hereda. */
 interface LocalClass {
   base: string | null;
-  members: ReadonlySet<string>;
+  /** Los que declara y los que asigna a `this`. */
+  members: Set<string>;
 }
 
 /** `Base` o `espacio.Base`: lo demás que se escriba tras `extends` no se sabe qué es. */
@@ -278,6 +288,18 @@ const MEMBER_NAMES: ReadonlySet<string> = new Set([
   "property_identifier",
   "private_property_identifier",
 ]);
+
+/** `constructor(private f: F)` declara también `this.f`. */
+function addParameterProperties(walk: Walk, method: SyntaxNode, members: Set<string>): void {
+  const list = method.childForFieldName("parameters");
+  for (const parameter of list ? namedChildren(list) : []) {
+    const pattern = parameter.childForFieldName("pattern");
+    const isProperty =
+      hasToken(parameter, "readonly") ||
+      namedChildren(parameter).some((child) => child.type === "accessibility_modifier");
+    if (isProperty && pattern?.type === "identifier") members.add(walk.context.text(pattern));
+  }
+}
 
 function localClass(walk: Walk, body: SyntaxNode): LocalClass {
   const { heritage } = walk.top;
@@ -294,7 +316,10 @@ function localClass(walk: Walk, body: SyntaxNode): LocalClass {
   for (const member of namedChildren(body)) {
     const name = member.childForFieldName("name") ?? member.childForFieldName("property");
     // Un nombre calculado, `[x]`, no es ninguno y puede llevar el resto del archivo dentro.
-    if (name && MEMBER_NAMES.has(name.type)) members.add(walk.context.text(name));
+    if (!name || !MEMBER_NAMES.has(name.type)) continue;
+    const written = walk.context.text(name);
+    members.add(written);
+    if (written === "constructor") addParameterProperties(walk, member, members);
   }
   return { base: PLAIN_BASE.test(text) ? text : null, members };
 }
@@ -552,8 +577,10 @@ const forIn: Handler = (walk) => {
   walk.decide();
   const frame = walk.enterScope("other");
   const kind = node.childForFieldName("kind");
-  if (kind)
-    walk.declare(kind.type === "var" ? frame.hoist : frame.scope, node.childForFieldName("left"));
+  const left = node.childForFieldName("left");
+  if (kind) walk.declare(kind.type === "var" ? frame.hoist : frame.scope, left);
+  // `for (a of lista)` le da otra cosa a la `a` de fuera.
+  else if (left) walk.routes.reassign(left, walk.place);
   return true;
 };
 
@@ -613,6 +640,11 @@ const fieldDefinition: Handler = (walk) => {
 const assignment: Handler = (walk) => {
   const node = walk.cursor.currentNode;
   const left = node.childForFieldName("left");
+  if (left) walk.routes.reassign(left, walk.place);
+  if (left && walk.top.localThis && thisWord(left) === "this") {
+    const property = left.childForFieldName("property");
+    if (property) walk.top.localThis.members.add(walk.context.text(property));
+  }
   if (left?.type === "identifier") {
     walk.routes.assignedTo(left, node.childForFieldName("right"), walk.place);
     return true;
@@ -624,6 +656,13 @@ const assignment: Handler = (walk) => {
   if (object?.type !== "this" || !property) return true;
   const value = node.childForFieldName("right");
   walk.routes.field(walk.place, walk.context.text(property), value, null, node.startIndex);
+  return true;
+};
+
+/** `a ||= b`, `a ??= b`… */
+const augmented: Handler = (walk) => {
+  const left = walk.cursor.currentNode.childForFieldName("left");
+  if (left) walk.routes.reassign(left, walk.place);
   return true;
 };
 
@@ -680,46 +719,57 @@ const decorator: Handler = (walk) => {
   return true;
 };
 
-/** Tipos dentro de tipos: más no los escribe nadie. */
-const MAX_NESTED = 32;
+/** Más texto entre `<` y `>` no lo escribe nadie. */
+const MAX_TYPE_TEXT = 500;
+/** Lo que puede haber en un tipo fuera de unas llaves o unos paréntesis, y lo de dentro. */
+const IN_TYPE = /[\p{L}\p{N}_$.,|&[\] \t\r\n-]/u;
+const IN_NESTED = /[\p{L}\p{N}_$.,|&[\] \t\r\n:;?=+-]/u;
 
 /**
- * `` tag<T>`x` `` llega como `(tag < T) > `x``, y `` tag<A<B>>`x` `` como `tag < (A < (B >> `x`))`.
- * Devuelve la etiqueta y, de la segunda forma, las comparaciones que son parte de ella.
+ * ¿El `<` de `from` abre los tipos de una plantilla etiquetada? Lo hace si lo que sigue se lee como
+ * una lista de tipos y tras su `>` viene la plantilla: es lo que decide TypeScript.
  */
-function typedTag(node: SyntaxNode): { tag: SyntaxNode; parts: number[] } | null {
-  const operatorOf = (of: SyntaxNode) => of.childForFieldName("operator")?.type;
-  const operator = operatorOf(node);
-  const left = node.childForFieldName("left");
-  let right = node.childForFieldName("right");
-  if (!left || !right) return null;
-  if (operator === ">") {
-    if (right.type !== "template_string" || left.type !== "binary_expression") return null;
-    const tag = operatorOf(left) === "<" ? left.childForFieldName("left") : null;
-    return tag && { tag, parts: [] };
+function opensTypeArguments(source: string, from: number): boolean {
+  const end = Math.min(source.length, from + MAX_TYPE_TEXT);
+  let angles = 0;
+  let nested = 0;
+  let quote = "";
+  for (let at = from; at < end; at += 1) {
+    const char = source.charAt(at);
+    if (quote) {
+      if (char === "\\") at += 1;
+      else if (char === quote) quote = "";
+    } else if (char === "'" || char === '"') quote = char;
+    else if (char === "<") angles += 1;
+    else if (char === ">") {
+      // El de `=>` no cierra nada.
+      if (source.charAt(at - 1) === "=") continue;
+      angles -= 1;
+      if (angles > 0) continue;
+      let next = at + 1;
+      while (next < end && (source[next] === " " || source[next] === "\t")) next += 1;
+      return source[next] === "`";
+    } else if (char === "{" || char === "(") nested += 1;
+    else if (char === "}" || char === ")") nested -= 1;
+    else if (!(nested > 0 ? IN_NESTED : IN_TYPE).test(char)) return false;
+    // `a < b && c > `x`` es una comparación.
+    else if (nested === 0 && (char === "&" || char === "|") && source[at + 1] === char)
+      return false;
   }
-  const parts: number[] = [];
-  // En bucle y con tope: los tipos se anidan, y cada comparación de la cadena recorre el resto.
-  while (operator === "<" && right?.type === "binary_expression" && parts.length < MAX_NESTED) {
-    parts.push(right.id);
-    const inner = operatorOf(right);
-    const next: SyntaxNode | null = right.childForFieldName("right");
-    if (inner === ">>" || inner === ">>>") {
-      return next?.type === "template_string" ? { tag: left, parts } : null;
-    }
-    right = inner === "<" ? next : null;
-  }
-  return null;
+  return false;
 }
 
+/**
+ * `` tag<T>`x` `` llega como `(tag < T) > `x``, y con varios tipos o algo detrás, de otras formas.
+ * En todas hay una comparación `<` con la etiqueta a su izquierda.
+ */
 const binary: Handler = (walk) => {
   if (!walk.hasTypedTags) return true;
   const node = walk.cursor.currentNode;
-  if (walk.tagParts.has(node.id)) return true;
-  const found = typedTag(node);
-  if (found) {
-    walk.use("calls", calledNode(found.tag));
-    for (const part of found.parts) walk.tagParts.add(part);
+  const operator = node.childForFieldName("operator");
+  const tag = node.childForFieldName("left");
+  if (operator?.type === "<" && tag && opensTypeArguments(walk.source, operator.startIndex)) {
+    walk.use("calls", calledNode(tag));
   }
   return true;
 };
@@ -846,6 +896,7 @@ const HANDLERS = new Map<string, Handler>([
   ["public_field_definition", fieldDefinition],
   ["field_definition", fieldDefinition],
   ["assignment_expression", assignment],
+  ["augmented_assignment_expression", augmented],
   ["new_expression", instantiation],
   ["decorator", decorator],
   ["jsx_opening_element", element],
@@ -918,6 +969,9 @@ export function readUsage(context: Context, tree: SyntaxTree, signal: CancelSign
     }
   } finally {
     cursor.delete();
+  }
+  for (const { use, local, as } of walk.inherited) {
+    if (local.members.has(use.name)) Object.assign(use, as);
   }
   return { scopes, moduleScope: walk.moduleScope, imports, routes: walk.routes };
 }

@@ -177,10 +177,31 @@ function objectEntries(context: Context, object: SyntaxNode): void {
   }
 }
 
+/** `var app = module.exports = express()`: lo declarado es además lo que se exporta. */
+export function chainedExports(context: Context, declaration: SyntaxNode): void {
+  for (const declarator of namedChildren(declaration)) {
+    const name = declarator.childForFieldName("name");
+    let value = declarator.childForFieldName("value");
+    if (name?.type !== "identifier") continue;
+    for (let length = 0; length < MAX_CHAIN; length += 1) {
+      if (value?.type !== "assignment_expression") break;
+      const left = value.childForFieldName("left");
+      const target = left && targetOf(context, left);
+      if (target) {
+        const exported = target.name ? nameText(context, target.name) : "default";
+        push(context, target.left, exported, { local: context.text(name) });
+      }
+      value = value.childForFieldName("right");
+    }
+  }
+}
+
 export function commonJs(context: Context, item: Item, assignment: SyntaxNode): void {
   const targets: AssignmentTarget[] = [];
   let broken = item.broken || headerBroken(item.node, assignment);
   let value = assignment;
+  /** La variable de `app = module.exports = express()`. */
+  let local: string | null = null;
   for (let length = 0; value.type === "assignment_expression"; length += 1) {
     const left = value.childForFieldName("left");
     const right = value.childForFieldName("right");
@@ -188,6 +209,9 @@ export function commonJs(context: Context, item: Item, assignment: SyntaxNode): 
     broken ||= headerBroken(value, right);
     const target = targetOf(context, left);
     if (target) targets.push(target);
+    else if (left.type === "identifier" && context.text(left) !== "exports") {
+      local ??= context.text(left);
+    }
     value = right;
   }
   const whole = targets.find((target) => target.name === null);
@@ -201,6 +225,14 @@ export function commonJs(context: Context, item: Item, assignment: SyntaxNode): 
     decorators: [],
   };
   const [first] = named;
+  const called = unwrap(value);
+  // Lo que da una llamada se exporta por la variable que lo recibe.
+  const byName =
+    local !== null &&
+    called.type === "call_expression" &&
+    requiredPath(context.source, called) === null;
+  const whatIs = (written: Statement) =>
+    byName ? { local } : exportedValue(context, value, written);
 
   if (first?.name) {
     const bare = unwrap(value);
@@ -215,14 +247,14 @@ export function commonJs(context: Context, item: Item, assignment: SyntaxNode): 
       // `exports.a = function b` se llama como la propiedad.
       target = { draft: declare(context, bare, inner, first.name)[0]?.draft ?? null };
     } else {
-      target = exportedValue(context, value, { ...statement, anonymous: null });
+      target = whatIs({ ...statement, anonymous: null });
     }
     for (const { left, name } of targets) {
       push(context, left, name ? nameText(context, name) : "default", target);
     }
   } else if (whole) {
     if (value.type === "object") objectEntries(context, value);
-    else push(context, whole.left, "default", exportedValue(context, value, statement));
+    else push(context, whole.left, "default", whatIs(statement));
   }
 }
 

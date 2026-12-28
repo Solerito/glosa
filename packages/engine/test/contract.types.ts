@@ -190,6 +190,8 @@ type Expect<T extends never> = T;
 
 /** De la 3.2: solo los pone Python, y así lo que da TypeScript no cambia. */
 type OnlyPython =
+  // De la 3.9: `import paquete` deja ver sus submódulos.
+  | "bindsSubmodules"
   | "bringsNoVerbs"
   | "isClass"
   | "isDoubtful"
@@ -208,6 +210,10 @@ type OnlyCsharp =
   | "arity"
   | "isAttribute"
   | "isChain"
+  // De la 3.9: tipos `file`, nombre de acción con constantes y lo que se monta sobre lo devuelto.
+  | "isLocal"
+  | "nameTemplate"
+  | "result"
   | "isRenamed"
   | "receiverArity"
   | "root"

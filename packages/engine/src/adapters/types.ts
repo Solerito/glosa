@@ -106,8 +106,8 @@ export interface ScopedModule {
   root?: string;
   /** Todos los que declara, tengan o no tipos. */
   declared: string[];
-  /** El de cada símbolo de primer nivel. */
-  spaces: { symbol: SymbolId; space: string }[];
+  /** El de cada símbolo de primer nivel. `isLocal`: el tipo solo se ve en su archivo. */
+  spaces: { symbol: SymbolId; space: string; isLocal?: boolean }[];
   opens: ScopedOpen[];
   /** Los tipos que se nombran: de ellos salen las relaciones entre archivos. */
   types: TypeUse[];
@@ -154,6 +154,8 @@ export interface ScopedAction {
   symbol: SymbolId;
   /** Lo que sustituye a `[action]`. */
   name: string;
+  /** El escrito con constantes, que solo sabe leer el enlazador; `name` queda de repuesto. */
+  nameTemplate?: RouteTemplate;
   /** El nombre está escrito en un atributo: lo hereda quien sustituya al método. */
   isRenamed?: boolean;
   /**
@@ -193,6 +195,18 @@ export interface ScopedMount {
   from: ModuleId | SymbolId;
   /** Se le ha asignado otro sitio: el prefijo ya no es seguro. */
   isDoubtful?: boolean;
+  /** El enrutador `child` es lo que devuelve esta llamada hecha sobre `router`. */
+  result?: RawReference;
+}
+
+/**
+ * Lo que devuelve un método que recibe un sitio de rutas: ese mismo, con los prefijos que le haya
+ * puesto. `isDoubtful`: no se sabe seguro que sea eso.
+ */
+export interface ScopedReturn {
+  symbol: SymbolId;
+  templates: RouteTemplate[];
+  isDoubtful: boolean;
 }
 
 /** Lo que el enlazador tiene que saber del marco web, y no lo nombra él. */
@@ -214,6 +228,7 @@ export interface ScopedRoutes {
   actions: ScopedAction[];
   routes: ScopedRoute[];
   mounts: ScopedMount[];
+  returns: ScopedReturn[];
 }
 
 export interface FileExtraction {
@@ -242,6 +257,8 @@ export interface FileExtraction {
     seesStatic: boolean;
     /** Llamar a una clase la crea: si el destino lo es, la relación es `instantiates`. */
     mayConstruct: boolean;
+    /** De un paquete traído entero se llega a sus submódulos por sus nombres: `a.b.f()`. */
+    bindsSubmodules?: boolean;
   };
   /** Los verbos que contesta un símbolo cuando atiende como vista. */
   verbs?: RawVerbs[];

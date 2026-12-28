@@ -34,24 +34,27 @@ const HOLDS_KEY = /pass|pwd|secret|token/i;
 
 /** El nombre de lo que lee una variable de entorno, como `os.getenv` o `os.environ.get`. */
 export const ENV_READER =
-  /(?:getenv|GetEnvironmentVariable|(?<![\w$])env(?:iron)?(?:\.(?:str|get|pop|setdefault))?)$/;
+  /(?:getenv|GetEnvironmentVariable|(?<![\w$])env(?:iron)?(?:\.(?:str|get|pop|setdefault))?)$/i;
 
 /**
- * El nombre de una opción, de una columna o de un campo, como `smtp_pass`, `Database:Password` o
- * `dbPassword`, o un selector, como `#password`. Solo lo miran las formas de la 3.9 que leen un
- * respaldo: en ellas, un texto así puede ser lo que se pide y no lo que vale.
+ * El nombre de una opción, de una columna o de un campo, como `smtp_pass`, `smtp-password`,
+ * `Database:Password` o `dbPassword`, o un selector, como `#password`. Solo lo miran las formas de
+ * la 3.9 que leen un respaldo: en ellas, un texto así puede ser lo que se pide y no lo que vale.
  */
 export function isLookupName(value: string): boolean {
   if (value.length > MAX_NAME || !HOLDS_KEY.test(value)) return false;
   const isPart = (part: string) => NAME_PART.test(part);
   if (/^[#.]/.test(value)) return value.slice(1).split(/[-_]/).every(isPart);
-  const parts = value.split(/[_:.]/);
+  const parts = value.split(/[-_:.]/);
   return parts.every(isPart) && (parts.length > 1 || LOWER_CAMEL.test(value));
 }
 
-/** Un selector, como `#password` o `.password-input`. */
+/**
+ * Un selector que no puede ser una clave débil, como `#password` o `.password-input`: sin mayúsculas
+ * ni cifras, a diferencia de `#SuperSecret`.
+ */
 export const isSelectorName = (value: string): boolean =>
-  /^[#.]/.test(value) && isLookupName(value);
+  /^[#.][^A-Z\d]*$/.test(value) && isLookupName(value);
 
 /**
  * Las palabras de las que están hechos los nombres de campo (R2 de la 3.8). Lista cerrada: un texto

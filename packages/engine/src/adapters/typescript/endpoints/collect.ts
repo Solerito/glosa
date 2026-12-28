@@ -6,7 +6,14 @@ import { calleeOf } from "../callee";
 import type { Draft } from "../context";
 import { callPath, requiredPath, requireNames } from "../imports";
 import type { Question, Scope, ScopeLog } from "../scopes";
-import { calledNode, literalText, namedChildren, type SyntaxNode, unwrap } from "../source";
+import {
+  calledNode,
+  FUNCTION_VALUES,
+  literalText,
+  namedChildren,
+  type SyntaxNode,
+  unwrap,
+} from "../source";
 import { codeOf, type Part, partsOf } from "./paths";
 
 /** Llamadas que se guardan de un archivo, sean rutas o no. */
@@ -90,12 +97,6 @@ const NOT_A_PATH: ReadonlySet<string> = new Set([
   "this",
   "spread_element",
 ]);
-const FUNCTION_VALUES: ReadonlySet<string> = new Set([
-  "arrow_function",
-  "function_expression",
-  "generator_function",
-  "function",
-]);
 /** `a`, o `{ a }`: un nombre que se lee. */
 const NAMES: ReadonlySet<string> = new Set(["identifier", "shorthand_property_identifier"]);
 /** `a = b = c = …` más largo no lo escribe nadie. */
@@ -120,20 +121,41 @@ export type Binding = {
   module: boolean;
   /** Es un campo de una clase. */
   field: boolean;
-} & (
-  | { kind: "import"; specifier: string; imported: string }
+} /** `synthetic`: no está escrito así, es un miembro sacado de lo importado. */ & (
+  | { kind: "import"; specifier: string; imported: string; synthetic?: boolean }
   /** `alias`: es otro nombre de eso, como `const t = app` o `const { Router } = express`. */
   | { kind: "value"; call: Call | null; type: Ref | null; text: Part[] | null; alias?: Ref }
   /** `from`: lo recibe de un `.then()`. `written`: su tipo está en el JSDoc. */
-  | { kind: "param"; type: Ref | null; first: boolean; from?: Call; written?: WrittenType }
+  | { kind: "param"; type: Ref | null; first: boolean; from?: Source; written?: WrittenType }
   | { kind: "function"; key: string }
 );
+
+/** Lo que entrega un `.then()`: lo que da una llamada, o una promesa guardada en un nombre. */
+export type Source = Call | { kind: "held"; ref: Ref };
+
+/** `p.then(f)`, sin la función escrita ahí. `handler: null`: no se sabe cuál es. */
+export interface Delivery {
+  from: Source;
+  handler: Ref | null;
+  start: number;
+  end: number;
+}
 
 /** Un tipo de un paquete escrito en un comentario: `import("fastify").FastifyInstance`. */
 export interface WrittenType {
   specifier: string;
   name: string;
 }
+
+/** Lo que hay dentro de un patrón y en qué campo está lo que recibe algo. */
+const PATTERNS: ReadonlyMap<string, string | null> = new Map([
+  ["array_pattern", null],
+  ["object_pattern", null],
+  ["rest_pattern", null],
+  ["pair_pattern", "value"],
+  ["assignment_pattern", "left"],
+  ["object_assignment_pattern", "left"],
+]);
 
 /** `a = express()`: a un nombre ya declarado, o de fuera, se le da lo que crea una llamada. */
 export interface Assigned {
@@ -221,7 +243,12 @@ export class Collector {
   readonly assigned: Assigned[] = [];
   readonly questions: Question[] = [];
   /** El primer parámetro de cada `.then()`, por su posición: recibe lo que da la llamada. */
-  private readonly thens = new Map<number, Call>();
+  private readonly thens = new Map<number, Source>();
+  readonly deliveries: Delivery[] = [];
+  private readonly mayBeNest: boolean;
+  /** A quién se le vuelve a dar algo: la pregunta que dice dónde se declara cada uno. */
+  readonly reassigned: number[] = [];
+  private readonly written = new Map<Scope, Set<string>>();
   /** Las funciones del módulo: en `use`, son un middleware y no un prefijo. */
   readonly functions = new Set<string>();
   /** Los decoradores que cuelgan del `export`, por el nodo de la declaración. */
@@ -236,6 +263,7 @@ export class Collector {
 
   constructor(source: string, scopes: ScopeLog, owners: ReadonlyMap<number, Draft>) {
     this.source = source;
+    this.mayBeNest = source.includes("NestFactory");
     this.scopes = scopes;
     this.owners = owners;
   }
@@ -441,21 +469,75 @@ export class Collector {
     this.assigned.push({ name, key: this.ask(name), call, fn: place.fn, offset });
   }
 
-  /** `x.then((a) => …)`: `a` recibe lo que da `x` (R9). */
+  /** `a = …`, `a ||= …` y `[a] = …`: deja de ser solo otro nombre de lo que era. */
+  reassign(left: SyntaxNode, place: Place): void {
+    const pending = [left];
+    for (let at = 0; at < pending.length; at += 1) {
+      const node = pending[at] as SyntaxNode;
+      const { type } = node;
+      if (type === "identifier" || type === "shorthand_property_identifier_pattern") {
+        this.writtenTo(this.text(node), place.scope);
+      } else if (PATTERNS.has(type) && node.namedChildCount <= MAX_LIST) {
+        const field = PATTERNS.get(type);
+        const inner = field ? node.childForFieldName(field) : null;
+        if (inner) pending.push(inner);
+        else if (!field) for (const child of namedChildren(node)) pending.push(child);
+      }
+    }
+  }
+
+  /** Una vez por nombre y sitio: la pregunta daría siempre lo mismo. */
+  private writtenTo(name: string, scope: Scope): void {
+    let names = this.written.get(scope);
+    if (!names) {
+      names = new Set();
+      this.written.set(scope, names);
+    }
+    if (names.has(name)) return;
+    if (this.reassigned.length >= MAX_CALLS) {
+      this.cut = true;
+      return;
+    }
+    names.add(name);
+    this.reassigned.push(this.ask(name));
+  }
+
+  /** `x.then((a) => …)`: `a` recibe lo que da `x` (R9). Y `x.then(f)`, lo recibe `f`. */
   thenCall(node: SyntaxNode, callee: SyntaxNode): void {
     const object = callee.childForFieldName("object");
     const [first] = this.argumentsOf(node);
-    if (!object || !first || !FUNCTION_VALUES.has(first.type)) return;
+    if (!object || !first) return;
+    const isInline = FUNCTION_VALUES.has(first.type);
+    // Lo demás solo sirve para el prefijo de una aplicación de NestJS.
+    if (!isInline && !this.mayBeNest) return;
     const source = this.value(object);
-    if (source.type !== "call_expression") return;
+    const isHeld = this.mayBeNest && source.type === "identifier";
+    if (source.type !== "call_expression" && !isHeld) return;
     let parameter = first.childForFieldName("parameter");
     const list = first.childForFieldName("parameters");
     if (!parameter && list) {
       const [written] = namedChildren(list);
       parameter = written?.childForFieldName("pattern") ?? written ?? null;
     }
-    const call = parameter && this.callOf(source);
-    if (parameter && call) this.thens.set(parameter.startIndex, call);
+    if (isInline && !parameter) return;
+    const ref = isHeld ? this.ref(source) : null;
+    const from: Source | null = ref ? { kind: "held", ref } : this.callOf(source);
+    if (!from) return;
+    if (parameter && isInline) this.thens.set(parameter.startIndex, from);
+    else this.delivery(first, from, node);
+  }
+
+  private delivery(written: SyntaxNode, from: Source, node: SyntaxNode): void {
+    const handler = this.ref(written);
+    // Ni un nombre ni lo que da una llamada: no es una función.
+    if (!handler && written.type !== "call_expression" && written.type !== "member_expression") {
+      return;
+    }
+    if (this.deliveries.length >= MAX_CALLS) {
+      this.cut = true;
+      return;
+    }
+    this.deliveries.push({ from, handler, start: node.startIndex, end: node.endIndex });
   }
 
   /** Una función local, que se puede registrar como plugin en su mismo archivo. */

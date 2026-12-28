@@ -93,6 +93,8 @@ function join(prefix: string, path: string): { path: string; isWhole: boolean } 
 export class Routes {
   /** Se ha dejado algo fuera por un tope. */
   truncated = false;
+  /** Hay rutas que no se pueden leer, sean cuantas sean. */
+  unread = false;
   private readonly tables: Tables;
   private readonly names: Names;
   private readonly references: References;
@@ -453,6 +455,7 @@ export class Routes {
       if (scoped && table.extraction.scoped) {
         this.scopedEndpoints(table, scoped, add);
         this.truncated ||= scoped.missing;
+        this.unread ||= scoped.unread;
         continue;
       }
       const written = [...table.extraction.endpoints].sort(

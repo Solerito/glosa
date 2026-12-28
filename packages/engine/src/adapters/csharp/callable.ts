@@ -98,10 +98,10 @@ function param(
     type,
     parameter: {
       name: bare(context.text(name)),
-      type: { text: context.source.slice(found.typeStart, type.endIndex) },
+      type: { text: context.written(found.typeStart, type.endIndex) },
       optional: value !== null,
       rest,
-      defaultValue: value ? context.text(value) : null,
+      defaultValue: value ? context.written(value.startIndex, value.endIndex) : null,
     },
   };
 }

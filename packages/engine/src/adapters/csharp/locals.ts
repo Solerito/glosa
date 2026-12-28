@@ -14,6 +14,8 @@ export interface Local {
   isReassigned: boolean;
   /** Se declaran rutas en él: `null` es la aplicación y un texto, el enrutador. */
   router?: string | null;
+  /** Declarado con un tipo de sitio de rutas y aún sin valor: cuál. */
+  pending?: string | undefined;
   /** `WebApplication.CreateBuilder(…)`. */
   isHostBuilder?: boolean;
 }
