@@ -19,6 +19,8 @@ export interface Local {
    * solo su `UseEndpoints` da un sitio, y es ese.
    */
   pipeline?: string | null;
+  /** Lo que recibe una lambda de `Map` o `MapWhen`: la rama no se entiende. */
+  isBranch?: boolean;
   /** Declarado con un tipo de sitio de rutas o de tubería y aún sin valor: cuál. */
   pending?: string | undefined;
   /** `WebApplication.CreateBuilder(…)`. */

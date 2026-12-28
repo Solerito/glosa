@@ -746,6 +746,18 @@ class Walk {
     });
   }
 
+  /** Lo que se llama sobre lo que recibe una rama, o con ello, no lo llama la aplicación. */
+  private calledInBranch(frame: Frame, called: SyntaxNode, target: SyntaxNode | undefined): void {
+    if (this.branchLambdas.size === 0) return;
+    const isGiven = [target, ...argumentNodes(frame.node).slice(0, 16)].some((value) => {
+      const node = value && this.minimal.pipelineOf(value);
+      if (node?.type !== "identifier") return false;
+      return findLocal(frame.scope, textOf(this.source, node))?.isBranch === true;
+    });
+    const reference = isGiven ? this.referenceTo(frame, called, frame.node) : null;
+    if (reference) this.minimal.branch(reference);
+  }
+
   private setPipeline(local: Local, router: string | null): void {
     local.pipeline = router;
     this.hasPipelines = true;
@@ -772,13 +784,13 @@ class Walk {
     const { symbol } = returning;
     const next = {
       symbol,
-      templates: found?.templates ?? [],
+      steps: found?.steps ?? [],
       isDoubtful: found?.isDoubtful ?? true,
     };
     const known = this.returns.get(symbol);
     if (!known) this.returns.set(symbol, next);
     // Dos `return` distintos: no se sabe cuál.
-    else if (prefixesOf(known) !== prefixesOf(next)) known.isDoubtful = true;
+    else if (stepsOf(known) !== stepsOf(next)) known.isDoubtful = true;
     else known.isDoubtful ||= next.isDoubtful;
   }
 
@@ -794,8 +806,14 @@ class Walk {
     const call = this.minimal.callOf(node);
     const router = call ? this.routerOf(frame, call.target) : undefined;
     if (call && (call.name === "Map" || call.name === "MapWhen")) {
-      for (const value of args.slice(0, 16)) this.branchLambdas.add(value.id);
+      for (const value of args.slice(0, 16)) {
+        this.branchLambdas.add(value.id);
+        // `app.Map("/x", other.Configure)`: a ese método no le llama la aplicación.
+        const passed = this.referenceTo(frame, value, value);
+        if (passed) this.minimal.branch(passed);
+      }
     }
+    this.calledInBranch(frame, called, call?.target);
     // `builder.WebHost.Configure(app => …)`: lo que recibe monta la tubería.
     const isGeneric = called.childForFieldName("name")?.type === "generic_name";
     if (call?.name === "Configure" && !isGeneric) {
@@ -1023,6 +1041,9 @@ class Walk {
         declareLocal(scope, nameOf(this.source, name), local);
       }
     }
+    if (this.branchLambdas.has(node.id)) {
+      for (const local of scope.names.values()) local.isBranch = true;
+    }
     if (this.configureLambdas.has(node.id)) {
       for (const local of scope.names.values()) this.setPipeline(local, null);
     }
@@ -1053,7 +1074,7 @@ class Walk {
     const returned = this.useType(inner, returns);
     const list = node.childForFieldName("parameters") ?? childOf(node, "parameter_list");
     const parameters = list ? childrenOf(list).filter((one) => one.type === "parameter") : [];
-    // El de la clase de arranque: su tubería es la de la aplicación.
+    // El de la clase de arranque: lo llama el host, con la tubería de la aplicación.
     const isStartup =
       node.type === "method_declaration" &&
       draft?.name === "Configure" &&
@@ -1061,6 +1082,7 @@ class Walk {
     let builders = 0;
     let received: string | null | undefined;
     let isPipeline = false;
+    let hosted: string | undefined;
     for (const [at, parameter] of parameters.entries()) {
       const name = parameter.childForFieldName("name");
       if (!name) continue;
@@ -1071,9 +1093,10 @@ class Walk {
       const written = ref ? typeName(ref.name) : "";
       if (isApplication(written)) local.router = null;
       else if (written === APP_BUILDER) {
-        // La de otro método es la que le entreguen: cuelga de donde se le llame.
+        // La de un método es la que le entreguen: cuelga de donde se le llame.
         const own = id ? `/f${id}` : unknownPipeline(parameter);
-        this.setPipeline(local, isStartup ? null : own);
+        this.setPipeline(local, own);
+        if (isStartup && id) hosted = own;
       } else if (BUILDER_TYPES.has(written) && id) {
         // La `/` de delante: es de este archivo y no se busca por su nombre.
         local.router = builders === 0 ? `/f${id}` : `/f${id}/${builders}`;
@@ -1086,6 +1109,8 @@ class Walk {
       declareLocal(scope, nameOf(this.source, name), local);
     }
     const symbol = draft && this.ids.get(draft);
+    // Con un sitio de rutas entre sus parámetros, no es el que llama el host.
+    if (hosted && symbol && builders === 0) this.minimal.host(hosted, symbol);
     inner.returning =
       symbol && received !== undefined ? { symbol, received, isPipeline } : undefined;
     if (node.type === "method_declaration" && draft) this.method(inner, draft, parameters);
@@ -1315,8 +1340,15 @@ const unknownPipeline = (at: SyntaxNode): string => `/p${at.startIndex}`;
 const isEmpty = (value: SyntaxNode | null): boolean =>
   value === null || value.type === "null_literal" || value.type.startsWith("default");
 
-const prefixesOf = ({ templates }: ScopedReturn): string =>
-  JSON.stringify(templates.map(({ raw }) => raw));
+/** Lo que distingue dos `return`: lo escrito en sus pasos, no dónde está. */
+const stepsOf = ({ steps }: ScopedReturn): string =>
+  JSON.stringify(
+    steps.map((step) => {
+      if ("template" in step) return step.template.raw;
+      const { name, args, receiver, through } = step.call;
+      return [name, args, receiver, through];
+    }),
+  );
 
 export function readUsage(
   context: Context,

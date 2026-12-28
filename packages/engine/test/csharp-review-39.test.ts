@@ -347,6 +347,149 @@ describe("83: el prefijo que devuelve una extensión encadenada", () => {
   });
 });
 
+describe("83: lo devuelto se compone con lo de las extensiones por las que pasa", () => {
+  const extension = (name: string, body: string) =>
+    `public static RouteGroupBuilder ${name}(this IEndpointRouteBuilder g) => ${body};`;
+  const run = async (methods: string[], use = 'app.A().MapGet("/x", () => 1);') =>
+    lines(`${APP}${use}\npublic static class Api {\n${methods.join("\n")}\n}`);
+  const FIRST = extension("A", 'g.MapGroup("/api").V1()');
+
+  it.each([
+    ["con otro prefijo", [FIRST, extension("V1", 'g.MapGroup("/v1")')], "/api/v1/x"],
+    ["que devuelve lo que recibe", [FIRST, extension("V1", "g")], "/api/x"],
+    [
+      "dos niveles y un grupo detrás",
+      [
+        extension("A", 'g.MapGroup("/api").V1().MapGroup("/z")'),
+        extension("V1", 'g.MapGroup("/v1").W()'),
+        extension("W", 'g.MapGroup("/w")'),
+      ],
+      "/api/v1/w/z/x",
+    ],
+  ])("%s", async (_, methods, path) => {
+    expect(await run(methods)).toEqual([`GET ${path} exact -`]);
+  });
+
+  it("con el método en otro archivo y lo devuelto en una variable", async () => {
+    const api = `public static class Api {
+  public static RouteGroupBuilder A(this IEndpointRouteBuilder b) { var g = b.MapGroup("/api").V1(); return g; }
+}`;
+    const other = `public static class Other { ${extension("V1", 'g.MapGroup("/v1")')} }`;
+    const source = `${APP}var v = app.A(); v.MapGet("/x", () => 1);`;
+    const { lines: written } = await found({ "a.cs": source, "b.cs": api, "c.cs": other });
+    expect(written).toEqual(["GET /api/v1/x exact -"]);
+  });
+
+  it.each([
+    ["que se llama a sí misma", [extension("A", 'g.MapGroup("/api").A()')]],
+    [
+      "con dos que se llaman entre sí",
+      [extension("A", 'g.MapGroup("/api").B()'), extension("B", 'g.MapGroup("/b").A()')],
+    ],
+    ["con una que no está en el proyecto", [extension("A", 'g.MapGroup("/api").Unknown()')]],
+    [
+      "con dos `return` distintos",
+      [
+        `public static RouteGroupBuilder A(this IEndpointRouteBuilder g) { if (x) return g.V1(); return g.V2(); }`,
+        extension("V1", 'g.MapGroup("/v1")'),
+        extension("V2", 'g.MapGroup("/v2")'),
+      ],
+    ],
+    [
+      "más honda que el tope",
+      [
+        FIRST,
+        ...Array.from({ length: 20 }, (_, at) =>
+          extension(`V${at + 1}`, at === 19 ? "g" : `g.MapGroup("/n").V${at + 2}()`),
+        ),
+      ],
+    ],
+  ])("una cadena %s queda probable", async (_, methods) => {
+    const written = await run(methods);
+    expect(written).toHaveLength(1);
+    expect(written[0]).toMatch(/^GET \S+ inferred -$/);
+  });
+
+  it("dos llamadas por nivel no doblan el coste en cada uno", async () => {
+    const methods = Array.from({ length: 200 }, (_, at) =>
+      extension(`V${at}`, at === 199 ? "g" : `g.V${at + 1}().V${at + 1}()`),
+    );
+    const written = await run(methods, 'app.V0().MapGet("/x", () => 1);');
+    expect(written).toEqual(["GET /x inferred -"]);
+  }, 20_000);
+});
+
+describe("122: un `Configure` pasado como rama no sale sin su prefijo y seguro", () => {
+  const X = 'UseEndpoints(e => e.MapGet("/x", () => 1));';
+  const startup = `public class Startup { public void Configure(IApplicationBuilder b) { b.${X} } }`;
+
+  it.each([
+    [
+      "el método de instancia de un objeto",
+      `${APP}var other = new Startup();\napp.Map("/admin", other.Configure);\n${startup}`,
+    ],
+    ["el de un objeto recién creado", `${APP}app.Map("/admin", new Startup().Configure);\n${startup}`],
+    [
+      "nombrado desde su propia clase",
+      `public class Startup {
+  public void Configure(IApplicationBuilder app) { app.Map("/admin", Configure2); }
+  public void Configure2(IApplicationBuilder b) { b.${X} }
+}`,
+    ],
+    [
+      "el `Configure` de su propia clase",
+      `public class Startup {
+  public void Configure(IApplicationBuilder b) { b.${X} }
+  public void Other(IApplicationBuilder app) { app.Map("/admin", this.Configure); }
+}`,
+    ],
+    [
+      "en `MapWhen`",
+      `${APP}var other = new Startup();\napp.MapWhen(c => true, other.Configure);\n${startup}`,
+    ],
+    [
+      "llamado desde la lambda de la rama",
+      `${APP}var other = new Startup();\napp.Map("/admin", a => other.Configure(a));\n${startup}`,
+    ],
+    [
+      "llamado por un método que se pasa a la rama",
+      `${APP}app.Map("/admin", Wrapper);\nstatic void Wrapper(IApplicationBuilder b) => new Startup().Configure(b);\n${startup}`,
+    ],
+  ])("%s", async (_, source) => {
+    expect(await lines(source)).toEqual(["GET /x inferred -"]);
+  });
+
+  it("llamado con la aplicación, sigue seguro", async () => {
+    expect(await lines(`${APP}new Startup().Configure(app);\n${startup}`)).toEqual([
+      "GET /x exact -",
+    ]);
+  });
+
+  it("uno que además recibe un sitio de rutas no es el del host: sus rutas, probables", async () => {
+    const source = `public class Module {
+  public void Configure(IApplicationBuilder app, IEndpointRouteBuilder routes) { routes.MapGet("/x", () => 1); }
+}`;
+    expect(await lines(source)).toEqual(["GET /x inferred -"]);
+  });
+
+  it("en otro archivo que el de la rama", async () => {
+    const source = `${APP}var other = new Startup();\napp.Map("/admin", other.Configure);`;
+    const { lines: written } = await found({ "a.cs": source, "b.cs": startup });
+    expect(written).toEqual(["GET /x inferred -"]);
+  });
+
+  it("el de arranque que nadie pasa a una rama sigue seguro", async () => {
+    expect(await lines(`${APP}app.Map("/admin", a => { });\n${startup}`)).toEqual([
+      "GET /x exact -",
+    ]);
+  });
+
+  it("el ayudante llamado directamente y además pasado a `app.Map` no inventa la segunda", async () => {
+    const source = `${APP}Setup(app);\napp.Map("/admin", Setup);\nstatic void Setup(IApplicationBuilder b) => b.${X}`;
+    expect(await lines(source)).toEqual(["GET /x exact -"]);
+  });
+});
+
 describe("39: un `UseX` propio que devuelve otro sitio", () => {
   const source = `${APP}app.UseApiGroup().MapGet("/a", () => 1);
 public static class Api {

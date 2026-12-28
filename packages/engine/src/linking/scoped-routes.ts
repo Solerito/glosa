@@ -26,6 +26,17 @@ const MAX_CLASS_ROUTES = 64;
 const MAX_DEPTH = 8;
 const MAX_LEVELS = 64;
 
+/** Lo que un método pone delante de lo que recibe. */
+interface Composed {
+  path: string;
+  isSure: boolean;
+  /** Métodos unos dentro de otros. */
+  depth: number;
+}
+
+/** Un paso ya mirado: un prefijo, o el método al que se llama y si es seguro que sea ese. */
+type Step = { path: string; isSure: boolean } | { id: SymbolId; isSure: boolean };
+
 interface Resolved {
   text: string;
   isExact: boolean;
@@ -85,6 +96,10 @@ export class ScopedRoutes {
   private readonly actions = new Map<Group, Action[]>();
   /** Lo que devuelve cada método que recibe un sitio de rutas. */
   private readonly returns = new Map<SymbolId, ScopedReturn>();
+  private readonly composed = new Map<SymbolId, Composed>();
+  /** Los que alguien del proyecto llama o pasa a otro sitio. */
+  private readonly called = new Set<SymbolId>();
+  private readonly hosted: [ModuleTable, ScopedMount][] = [];
   private readonly seen = new Set<string>();
   /** Los que heredan de una clase de atributo. */
   private readonly attributes = new Set<SymbolId>();
@@ -117,6 +132,7 @@ export class ScopedRoutes {
     }
     for (const table of tables.modules) this.readClasses(table);
     for (const table of tables.modules) this.mount(table);
+    this.host();
   }
 
   /**
@@ -196,10 +212,33 @@ export class ScopedRoutes {
     }
   }
 
+  /**
+   * La tubería de un arranque es la aplicación, salvo que alguien en el proyecto llame o pase su
+   * método: entonces cuelga de donde lo diga eso.
+   */
+  private host(): void {
+    for (const [table, { child, host }] of this.hosted) {
+      if (child.kind !== "router" || !host || this.called.has(host)) continue;
+      if (!this.steps.spend()) return;
+      this.routes.attach(this.routes.local(table, child.name), null, "/", true);
+    }
+  }
+
   /** Los enrutadores declarados con llamadas y a quién se entregan. */
   private mount(table: ModuleTable): void {
     for (const written of table.extraction.scoped?.routes.mounts ?? []) {
       if (!this.steps.spend()) return;
+      if (written.host) {
+        this.hosted.push([table, written]);
+        continue;
+      }
+      if (written.isBranch && written.child.kind === "call") {
+        const found = this.scoped.call(table, written.child.reference);
+        for (const target of found?.targets ?? []) {
+          if (target.kind === "symbol") this.called.add(target.id);
+        }
+        continue;
+      }
       if (written.result) {
         this.mountResult(table, written, written.result);
         continue;
@@ -216,6 +255,8 @@ export class ScopedRoutes {
         if (!its) continue;
         owner = its;
         child = `/f${target.id}`;
+        // Llamarse a sí mismo no dice de dónde viene.
+        if (target.id !== written.from) this.called.add(target.id);
         // Solo por el nombre del método no se sabe que sea ese.
         isSure &&=
           found.confidence === "exact" ||
@@ -245,22 +286,14 @@ export class ScopedRoutes {
     const [target] = found?.targets ?? [];
     let path = "";
     let isSure = false;
-    if (found?.targets.length === 1 && target?.kind === "symbol") {
-      const returned = this.returns.get(target.id);
-      const symbol = returned && this.tables.symbol(target.id);
-      const place = symbol && this.scoped.placeAt(symbol);
-      if (returned && place) {
-        // Solo por el nombre del método no se sabe que sea ese.
-        isSure =
-          !returned.isDoubtful &&
-          (found.confidence === "exact" ||
-            this.scoped.isExtensionCall(table, reference, target.id));
-        for (const template of returned.templates) {
-          const prefix = this.resolve(place, template);
-          path = `${path}/${prefix.text}`.slice(0, MAX_PATH);
-          isSure &&= prefix.isExact;
-        }
-      }
+    if (found?.targets.length === 1 && target?.kind === "symbol" && this.returns.has(target.id)) {
+      const composed = this.composedOf(target.id);
+      path = composed.path;
+      // Solo por el nombre del método no se sabe que sea ese.
+      isSure =
+        composed.isSure &&
+        (found.confidence === "exact" ||
+          this.scoped.isExtensionCall(table, reference, target.id));
     }
     this.routes.attach(
       this.routes.local(table, written.child.name),
@@ -268,6 +301,71 @@ export class ScopedRoutes {
       pathOf(path),
       isSure,
     );
+  }
+
+  /**
+   * El prefijo que pone un método que devuelve un sitio de rutas, con los de aquellos por los que
+   * pasa. Con una pila y cada método una vez: uno que se llama a sí mismo, o a otro que vuelve a
+   * él, no dice cuál es, y con más de `MAX_DEPTH` llamadas unas dentro de otras no se da por seguro.
+   */
+  private composedOf(start: SymbolId): Composed {
+    const open = new Map<SymbolId, Step[]>();
+    const stack = [start];
+    for (let id = stack.at(-1); id; id = stack.at(-1)) {
+      let steps = open.get(id);
+      if (this.composed.has(id)) stack.pop();
+      else if (!steps) {
+        steps = this.stepsOf(id);
+        open.set(id, steps);
+        for (const step of steps) {
+          if ("id" in step && !open.has(step.id) && !this.composed.has(step.id)) {
+            stack.push(step.id);
+          }
+        }
+      } else {
+        this.composed.set(id, this.compose(id, steps));
+        stack.pop();
+      }
+    }
+    return this.composed.get(start) as Composed;
+  }
+
+  /** Los de un método, con sus nombres leídos desde él. */
+  private stepsOf(id: SymbolId): Step[] {
+    const symbol = this.tables.symbol(id);
+    const table = symbol && this.tables.module(symbol.moduleId);
+    if (!table) return [{ path: "", isSure: false }];
+    const place = this.scoped.placeOf(table, id);
+    return (this.returns.get(id)?.steps ?? []).map((step): Step => {
+      if (!this.steps.spend()) return { path: "", isSure: false };
+      if ("template" in step) {
+        const { text, isExact } = this.resolve(place, step.template);
+        return { path: text, isSure: isExact };
+      }
+      const found = this.scoped.call(table, step.call);
+      const [target] = found?.targets ?? [];
+      if (found?.targets.length !== 1 || target?.kind !== "symbol" || !this.returns.has(target.id)) {
+        return { path: "", isSure: false };
+      }
+      const isSure =
+        found.confidence === "exact" || this.scoped.isExtensionCall(table, step.call, target.id);
+      return { id: target.id, isSure };
+    });
+  }
+
+  private compose(id: SymbolId, steps: readonly Step[]): Composed {
+    let path = "";
+    let isSure = this.returns.get(id)?.isDoubtful === false;
+    let depth = 0;
+    for (const step of steps) {
+      // Sin componer aún solo queda el que cierra un círculo.
+      const its = "id" in step ? this.composed.get(step.id) : { ...step, depth: -1 };
+      isSure &&= step.isSure && its?.isSure === true;
+      if (!its) continue;
+      path = `${path}/${its.path}`.slice(0, MAX_PATH);
+      depth = Math.max(depth, its.depth + 1);
+    }
+    return { path: pathOf(path), isSure: isSure && depth <= MAX_DEPTH, depth };
   }
 
   private constant(place: Place, ref: string, depth: number): Resolved | null {

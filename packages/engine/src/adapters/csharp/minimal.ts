@@ -1,7 +1,7 @@
 // Minimal APIs (R16): qué expresiones son algo donde se declaran rutas y qué se declara en ellas.
 import type { Endpoint, ModuleId, SymbolId } from "../../model/project";
 import type { SyntaxNode } from "../shared/source";
-import type { RawReference, RouteTemplate, ScopedMount, ScopedRoute } from "../types";
+import type { RawReference, RouteTemplate, ScopedMount, ScopedRoute, ScopedStep } from "../types";
 import { verbOf } from "./attributes";
 import { findLocal, type Scope } from "./locals";
 import { argumentsOf, childrenOf, textOf, unwrap, valueNodeOf } from "./nodes";
@@ -98,6 +98,8 @@ interface Origin {
   parent: string | null;
   /** El prefijo de un `MapGroup`; `null`: no añade ninguno que se sepa. */
   template: RouteTemplate | null;
+  /** La llamada que lo devuelve: al enlazar se sabe qué pone. */
+  call?: RawReference;
 }
 
 export class Minimal {
@@ -214,7 +216,8 @@ export class Minimal {
     if (FLUENT.has(name)) return router;
     const result = refer(node);
     const extra = result ? { result } : { isDoubtful: true };
-    return this.child(`/r${at}`, { parent: router, template: null }, extra);
+    const origin = { parent: router, template: null, ...(result && { call: result }) };
+    return this.child(`/r${at}`, origin, extra);
   }
 
   /**
@@ -254,21 +257,22 @@ export class Minimal {
   }
 
   /**
-   * Los prefijos que lleva un enrutador desde el que recibió el método; `null` si no sale de él.
+   * Los pasos que lleva un enrutador desde el que recibió el método; `null` si no sale de él.
    * `isDoubtful`: por el camino hay algo que no se sabe qué devuelve.
    */
   returned(router: string | null, received: string | null) {
-    const templates: RouteTemplate[] = [];
+    const steps: ScopedStep[] = [];
     let isDoubtful = false;
     let at = router;
     for (let depth = 0; at !== received; depth += 1) {
       const origin = at === null || depth >= MAX_CHAIN ? undefined : this.origins.get(at);
       if (!origin) return null;
-      if (origin.template) templates.push(origin.template);
+      if (origin.template) steps.push({ template: origin.template });
+      else if (origin.call) steps.push({ call: origin.call });
       else isDoubtful = true;
       at = origin.parent;
     }
-    return { templates: templates.reverse(), isDoubtful };
+    return { steps: steps.reverse(), isDoubtful };
   }
 
   private templateIn(node: SyntaxNode, scope: Scope): RouteTemplate {
@@ -348,6 +352,24 @@ export class Minimal {
       { parent: router, template: null },
       { isDoubtful: true },
     );
+  }
+
+  /** La tubería de un arranque: la aplicación, si nadie en el proyecto llama a su método. */
+  host(name: string, symbol: SymbolId): void {
+    const child = { kind: "router", name } as const;
+    this.add(this.mounts, { router: null, child, template: null, from: symbol, host: symbol });
+  }
+
+  /** Un método que se pasa a una rama que no se entiende, o que se llama desde ella. */
+  branch(reference: RawReference): void {
+    const child = { kind: "call", reference } as const;
+    this.add(this.mounts, {
+      router: null,
+      child,
+      template: null,
+      from: this.from,
+      isBranch: true,
+    });
   }
 
   /** A qué se entrega un sitio de rutas: el método de otro que lo recibe. */

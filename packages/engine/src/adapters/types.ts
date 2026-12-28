@@ -197,15 +197,25 @@ export interface ScopedMount {
   isDoubtful?: boolean;
   /** El enrutador `child` es lo que devuelve esta llamada hecha sobre `router`. */
   result?: RawReference;
+  /** El método `child` se pasa a una rama que no se entiende, o se llama desde ella. */
+  isBranch?: boolean;
+  /**
+   * `child` es la tubería del arranque de ese método: es la aplicación, salvo que alguien en el
+   * proyecto llame al método o lo pase a otro sitio.
+   */
+  host?: SymbolId;
 }
 
+/** Un paso desde lo que se recibe: un prefijo escrito, o una llamada que devuelve con los suyos. */
+export type ScopedStep = { template: RouteTemplate } | { call: RawReference };
+
 /**
- * Lo que devuelve un método que recibe un sitio de rutas: ese mismo, con los prefijos que le haya
- * puesto. `isDoubtful`: no se sabe seguro que sea eso.
+ * Lo que devuelve un método que recibe un sitio de rutas: ese mismo, tras los pasos que le haya
+ * dado, en orden. `isDoubtful`: no se sabe seguro que sea eso.
  */
 export interface ScopedReturn {
   symbol: SymbolId;
-  templates: RouteTemplate[];
+  steps: ScopedStep[];
   isDoubtful: boolean;
 }
 
