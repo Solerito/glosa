@@ -670,6 +670,149 @@ export function build() { const app = express(); app.get("/base", () => {}); ret
   });
 });
 
+describe("fallo 108, ronda 1: otras formas de guardar y de devolver lo creado", () => {
+  const app = (body: string) => `${EXPRESS}import { libros } from "./l";\n${body}`;
+  const mounted = 'app.use("/libros", libros);';
+
+  it.each([
+    ["con su tipo escrito", 'import type { Router } from "express";\n', ": Router", "crud()"],
+    ["tras un `await`", "", "", "await crud()"],
+  ])("%s", async (_, head, type, made) => {
+    const files = {
+      "c.ts": CRUD,
+      "l.ts": `import { crud } from "./c";\n${head}export const libros${type} = ${made};`,
+      "a.ts": app(mounted),
+    };
+    expect(await routes(files)).toEqual(["GET /libros -"]);
+  });
+
+  it("lo que devuelve encadenado, `return r.use(x)`, se ve que es su enrutador", async () => {
+    const files = {
+      "c.ts": CRUD.replace("return r;", "return r.use(log);"),
+      "l.ts": 'import { crud } from "./c";\nexport const libros = crud();',
+      "a.ts": app(mounted),
+    };
+    expect(await routes(files)).toEqual(["GET /libros -"]);
+  });
+
+  it("con `module.exports = crud()`", async () => {
+    const files = {
+      "c.js": `const express = require("express");
+module.exports = function crud() { const r = express.Router(); r.get("/", () => {}); return r; };`,
+      "l.js": 'const crud = require("./c");\nmodule.exports = crud();',
+      "a.js": `const express = require("express");
+const app = express();
+app.use("/libros", require("./l"));`,
+    };
+    expect(await routes(files)).toEqual(["GET /libros -"]);
+  });
+
+  it("con `exports.libros = crud()` usado como `require(…).libros`", async () => {
+    const files = {
+      "c.js": `const express = require("express");
+exports.crud = function crud() { const r = express.Router(); r.get("/", () => {}); return r; };`,
+      "l.js": 'const { crud } = require("./c");\nexports.libros = crud();',
+      "a.js": `const express = require("express");
+const app = express();
+const l = require("./l");
+app.use("/libros", l.libros);`,
+    };
+    expect(await routes(files)).toEqual(["GET /libros -"]);
+  });
+
+  const inline = (result: string) => ({
+    "c.ts": `import { Router } from "express";
+export function make() { const r = Router(); r.get("/x", () => {}); return ${result}; }`,
+    "a.ts": `${EXPRESS}import { make } from "./c";\napp.use("/pre", make());`,
+  });
+
+  it("montada al llamarla y sin devolver su enrutador, probable", async () => {
+    expect(await routes(inline("(q, s, next) => next()"))).toEqual(["GET /pre/x - ?"]);
+  });
+
+  it("montada al llamarla y devolviéndolo, segura", async () => {
+    expect(await routes(inline("r"))).toEqual(["GET /pre/x -"]);
+  });
+
+  it("lo añadido a lo que no se ve que sea un enrutador no sale como seguro", async () => {
+    const source = `${EXPRESS}function make() { const r = express(); r.get("/x", () => {}); return wrap(r); }
+const client = make();
+client.get("/y", () => {});`;
+    expect((await routes({ "a.ts": source })).sort()).toEqual(["GET /x -", "GET /y - ?"]);
+  });
+
+  const passed = `function setup(r) { r.use("/sub", sub); return r; }
+const api = setup(express.Router());
+app.use("/p", api);`;
+  const sub = 'const sub = Router();\nsub.get("/x", () => {});\n';
+
+  it.each([
+    ["en el mismo archivo", { "a.ts": `${EXPRESS}${sub}${passed}` }],
+    [
+      "en otro",
+      {
+        "s.ts": `import { Router } from "express";\n${sub}export function setup(r) { r.use("/sub", sub); return r; }`,
+        "a.ts": `${EXPRESS}import { setup } from "./s";\nconst api = setup(express.Router());\napp.use("/p", api);`,
+      },
+    ],
+  ])("lo que la función monta en el que recibe y devuelve conserva el prefijo, %s", async (_, files) => {
+    expect(await routes(files)).toEqual(["GET /p/sub/x -"]);
+  });
+
+  it("unas constantes que se llaman en círculo no cuelgan ni dan rutas", async () => {
+    const source = `${EXPRESS}const a = b();\nconst b = a();\nconst c = c();
+a.get("/a", () => {});\napp.use("/c", c);`;
+    expect(await routes({ "a.ts": source })).toEqual([]);
+  });
+});
+
+describe("fallo 108, ronda 1: en Python, también", () => {
+  const CRUD_PY = `from fastapi import APIRouter
+
+def crud(_=None):
+    router = APIRouter(prefix="/c")
+
+    @router.get("/todo")
+    def listar():
+        pass
+
+    return router
+`;
+  const main = (names: string, body: string) =>
+    `from fastapi import FastAPI\nfrom lib import ${names}\n\napp = FastAPI()\n${body}\n`;
+  const found = async (files: Record<string, string>) =>
+    (await routes(files)).map((line) => line.replace(/ \w+\.py#\S+| -/, "")).sort();
+  const two = 'app.include_router(a, prefix="/a")\napp.include_router(b, prefix="/b")';
+  const extra = '@a.get("/only-a")\ndef x():\n    pass\n';
+  const expected = ["GET /a/c/only-a", "GET /a/c/todo", "GET /b/c/todo"];
+
+  it("lo añadido a una constante es solo suyo, en el mismo archivo", async () => {
+    const files = {
+      "lib.py": `${CRUD_PY}\na = crud()\nb = crud()\n\n${extra}`,
+      "main.py": main("a, b", two),
+    };
+    expect(await found(files)).toEqual(expected);
+  });
+
+  it("con una llamada de argumento y la función en otro archivo", async () => {
+    const files = {
+      "c.py": CRUD_PY,
+      "lib.py": "from c import crud\n\nlibros = crud(db())\n",
+      "main.py": main("libros", 'app.include_router(libros, prefix="/libros")'),
+    };
+    expect(await found(files)).toEqual(["GET /libros/c/todo"]);
+  });
+
+  it("si no devuelve su enrutador, no sale como segura", async () => {
+    const files = {
+      "lib.py": `${CRUD_PY.replace("return router", "return wrap(router)")}\nlibros = crud()\n`,
+      "main.py": main("libros", 'app.include_router(libros, prefix="/libros")'),
+    };
+    const lines = await found(files);
+    expect(lines.filter((line) => !line.endsWith("?"))).toEqual([]);
+  });
+});
+
 describe("fallo 82, ronda 1: el prefijo puesto tras un `.then()`", () => {
   const CATS = `import { Controller, Get } from "@nestjs/common";
 @Controller("cats") export class Cats { @Get() all() {} }`;

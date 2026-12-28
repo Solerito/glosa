@@ -4,7 +4,13 @@ import type { Diagnostic, FilePath, SymbolId } from "../../model/project";
 import { fillSymbols, limitWarning, lineCount, syntaxWarning } from "../shared/result";
 import { whatFits } from "../shared/size";
 import { lineStartsOf, namedChildren, spanOf } from "../shared/source";
-import type { ExtractedSymbol, ExtractInput, FileExtraction, ProjectFiles } from "../types";
+import type {
+  ExtractedSymbol,
+  ExtractInput,
+  FileExtraction,
+  LinkHints,
+  ProjectFiles,
+} from "../types";
 import { Context, type Draft } from "./context";
 import { declare, isDunder } from "./declarations";
 import { parsePlain } from "./doc-format";
@@ -143,7 +149,7 @@ function withSymbols(
   else delete result.verbs;
 }
 
-export function extractFile(input: ExtractInput & ProjectFiles): FileExtraction {
+export function extractFile(input: ExtractInput & ProjectFiles): FileExtraction & LinkHints {
   const { path, source, tree, signal } = input;
   const root = tree.rootNode;
   const { folders, stem } = parts(path);
@@ -180,7 +186,7 @@ export function extractFile(input: ExtractInput & ProjectFiles): FileExtraction 
     ...syntax,
     ...[...context.limits].map((limit) => limitWarning(path, limit)),
   ];
-  const result: FileExtraction = {
+  const result: FileExtraction & LinkHints = {
     module: {
       id: moduleId(path),
       path,
@@ -201,6 +207,8 @@ export function extractFile(input: ExtractInput & ProjectFiles): FileExtraction 
     mounts: routes.mounts,
     routers: routes.routers,
     constants: routes.constants,
+    ...(routes.made.length > 0 && { made: routes.made }),
+    ...(routes.returned.length > 0 && { returned: routes.returned }),
     // Los identificadores aún no se sabe si saldrán: aquí solo ocupan su sitio.
     ...(routes.verbs.length > 0 && {
       verbs: routes.verbs.map(({ draft, ...written }) => ({

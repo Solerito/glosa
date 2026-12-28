@@ -197,7 +197,10 @@ const HOSTILE_39: [string, string][] = [
   ["comentarios con una lectura", fill('// <a> env("password") or "abcd1"\n')],
   // Y dentro de unos corchetes con otro comentario más abajo, la lectura de fuera borraba la memoria.
   ["comentarios en corchetes", `password = [\n${fill('# old password: "abcd1x"\n')}"x",\n# e\n]`],
-  ["comentarios en una llamada", `password = f(\n${fill('# old password: "abcd1x"\n')}"x",\n# e\n)`],
+  [
+    "comentarios en una llamada",
+    `password = f(\n${fill('# old password: "abcd1x"\n')}"x",\n# e\n)`,
+  ],
   [
     "comentarios en un objeto",
     `const password = {\n${fill('// old password: "abcd1x"\n')}a: "x",\n// e\n};`,

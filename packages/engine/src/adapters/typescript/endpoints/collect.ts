@@ -239,6 +239,8 @@ export class Collector {
   readonly fields = new Map<string, Binding>();
   readonly calls: RouteCall[] = [];
   readonly returns: { fn: string; ref: Ref }[] = [];
+  /** `export default crear()` y `exports.x = crear()`: lo que sale es lo que da la llamada. */
+  readonly exported: { name: string; call: Call }[] = [];
   readonly classes: Decorated[] = [];
   readonly assigned: Assigned[] = [];
   readonly questions: Question[] = [];
@@ -633,9 +635,21 @@ export class Collector {
 
   returned(node: SyntaxNode, fn: string): void {
     const [value] = namedChildren(node);
-    if (!value || fn === "" || unwrap(value).type !== "identifier") return;
-    const ref = this.ref(value);
-    if (ref) this.returns.push({ fn, ref });
+    if (!value || fn === "") return;
+    // `return r`, y `return r.use(x)`, que da el mismo.
+    const ref = this.aliasOf(unwrap(value));
+    if (ref && ref.rest.length === 0) this.returns.push({ fn, ref });
+  }
+
+  exportedCall(name: string, written: SyntaxNode): void {
+    const value = this.value(written);
+    if (value.type !== "call_expression" || requiredPath(this.source, value) !== null) return;
+    if (this.exported.length >= MAX_CALLS) {
+      this.cut = true;
+      return;
+    }
+    const call = this.callOf(value);
+    if (call) this.exported.push({ name, call });
   }
 
   /** Lo que hay debajo de una cadena de llamadas. Cada tramo se mira una sola vez. */

@@ -151,6 +151,13 @@ function targetOf(context: Context, left: SyntaxNode): AssignmentTarget | null {
   return onExports || isModuleExports(context, object) ? { left, name } : null;
 }
 
+/** El nombre con el que sale lo que se asigna a `left`; `null` si no es una exportación. */
+export function commonJsName(context: Context, left: SyntaxNode): string | null {
+  const target = targetOf(context, left);
+  if (!target) return null;
+  return target.name ? nameText(context, target.name) : "default";
+}
+
 /** `module.exports = { a, b: c }` es como `export { a, c as b }`. */
 function objectEntries(context: Context, object: SyntaxNode): void {
   for (const child of namedChildren(object)) {

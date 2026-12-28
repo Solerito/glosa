@@ -276,9 +276,43 @@ export interface RawVerbs {
 export interface LinkHints {
   /** Lo que guarda una función sin ser una, como un campo con una flecha: puede atender una ruta. */
   callables?: SymbolId[];
-  /** Nombres del módulo que son otro enrutador, como `const api = router`. */
+  /**
+   * Otros nombres del módulo para un enrutador, como `const api = router`, o para algo importado, del
+   * que el adaptador no sabe si lo es.
+   */
   aliases?: RawAlias[];
+  /** Lo que es lo que da una llamada, como `const a = crear()`: su enrutador es el que devuelva. */
+  made?: RawMade[];
+  /** Los enrutadores que su función devuelve a la vista: solo así es seguro lo que da llamarla. */
+  returned?: string[];
+  /**
+   * El único enrutador de una función que recibe algo y no se ve que lo devuelva: no lleva su nombre,
+   * y lo que dé llamarla puede ser él.
+   */
+  sole?: RawSole[];
 }
+
+export interface RawSole {
+  maker: string;
+  name: string;
+}
+
+export interface RawMade {
+  /** El enrutador que es, o el nombre con el que sale del módulo. */
+  name: string;
+  /** La función que se llama, como se escribe: `crear` o `C.crear`. */
+  maker: string;
+  /** Sale del módulo sin ser un símbolo, como `exports.x = crear()`. */
+  isExport?: boolean;
+}
+
+/** Lo que un montaje dice además, sin cambiar el contrato. */
+export type HintedMount = RawMount & {
+  /** Solo cuenta si nada dice qué prefijo se pone. */
+  isGuess?: boolean;
+  /** Lo que se monta es lo que da una llamada. */
+  isResult?: boolean;
+};
 
 export interface RawAlias {
   name: string;

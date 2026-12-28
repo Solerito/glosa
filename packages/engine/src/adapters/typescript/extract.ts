@@ -321,6 +321,9 @@ export function extractFile(input: ExtractInput, rules: LanguageRules): FileExtr
     routers: routes.routers,
     constants: routes.constants,
     ...(routes.aliases.length > 0 && { aliases: routes.aliases }),
+    ...(routes.made.length > 0 && { made: routes.made }),
+    ...(routes.returned.length > 0 && { returned: routes.returned }),
+    ...(routes.sole.length > 0 && { sole: routes.sole }),
     diagnostics: warnings(),
   };
   const { complete, free } = fillSymbols(result, toSymbols(context, path, ids), entries);

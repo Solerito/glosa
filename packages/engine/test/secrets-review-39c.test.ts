@@ -278,7 +278,7 @@ describe("Segunda ronda", () => {
     const V = ["super", "secreta"].join("");
     const lines = [
       '(secrets = "dev_secret" + "dev_secret"  ',
-      "[// api_key=`9f8c2a71b3e64d05a1c7f2839e0b6d4c()`:",
+      `[// api_key=\`${["9f8c2a71b3e64d05", "a1c7f2839e0b6d4c"].join("")}()\`:`,
       `\`mysql -p${V} auth?`,
     ];
     const part = [...lines, ...lines].join("\n");

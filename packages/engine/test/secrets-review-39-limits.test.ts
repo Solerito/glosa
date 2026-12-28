@@ -277,7 +277,7 @@ describe("Segunda pasada: en un texto grande, lo destapado por una línea de al 
   // La línea de `mysql` no cambia en la primera vuelta, así que no se relee. Ya pasaba antes.
   const lines = [
     '(secrets = "dev_secret" + "dev_secret"  ',
-    "[// api_key=`9f8c2a71b3e64d05a1c7f2839e0b6d4c()`:",
+    `[// api_key=\`${["9f8c2a71b3e64d05", "a1c7f2839e0b6d4c"].join("")}()\`:`,
     `\`mysql -p2024#${K} auth?`,
   ];
   const part = [...lines, ...lines].join("\n");

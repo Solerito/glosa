@@ -39,11 +39,10 @@ export const isLineComment = (text: string, at: number): boolean =>
     : text.charAt(at) === "/" && text.charAt(at + 1) === "/";
 
 /**
- * Los saltos de línea de blancos y comentarios por los que ya se ha pasado, y el último de ellos.
- * Desde cualquiera se llega a los siguientes, así que se salta de una vez al último: ante un bloque
- * de comentarios, lo que hay tras cada valor de dentro lo volvería a recorrer entero.
+ * De cada salto de línea recorrido entre blancos y comentarios, hasta qué otro salto se llegó desde
+ * él. Se salta de una vez hasta allí: ante un bloque de comentarios, lo que hay tras cada valor de
+ * dentro lo volvería a recorrer entero.
  */
-/** De cada salto de línea recorrido, hasta qué otro salto se llegó desde él. */
 export type Walk = Map<number, number>;
 
 export const newWalk = (): Walk => new Map();

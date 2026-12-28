@@ -6,6 +6,8 @@ export const MAX_SYMBOLS = 10_000;
 export const MAX_DEPTH = 32;
 /** Los errores que se guardan de un método. */
 export const MAX_THROWS = 100;
+/** Nombres de nombres que se siguen: en círculo no llevan a nada. */
+export const MAX_ALIASES = 16;
 /** Cada cuántos nodos de un árbol se mira si se ha cancelado. */
 export const CHECK_EVERY = 4096;
 /** Cada símbolo repite los nombres de quien lo contiene: sin tope, el resultado crece al cuadrado. */

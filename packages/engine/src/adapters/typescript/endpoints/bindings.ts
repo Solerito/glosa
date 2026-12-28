@@ -1,4 +1,6 @@
 // Con el recorrido hecho: qué es cada nombre apuntado y cuáles son enrutadores (R1 y R12 de la 1.5).
+import { MAX_ALIASES } from "../../shared/names";
+import type { RawMade, RawSole } from "../../types";
 import type { Binding, Call, Collector, Receiver, Ref, Source } from "./collect";
 
 export type Framework = "express" | "fastify";
@@ -12,9 +14,6 @@ export type Target =
 
 /** Un nombre más largo se repetiría en cada ruta y en cada montaje. */
 export const MAX_NAME = 500;
-/** Nombres de nombres que se siguen: en círculo no llevan a nada. */
-const MAX_ALIASES = 16;
-
 type Value = Extract<Binding, { kind: "value" }>;
 
 /** ¿Está escrito como otro nombre de algo? */
@@ -277,6 +276,58 @@ export class Names {
     }
   }
 
+  /** El nombre del enrutador que es lo que da una llamada: cada constante, el suyo. */
+  private madeName({ name, fn, offset, module }: Binding): string {
+    const found = module && fn === "" ? name : `${fn}/${name}@${offset}`;
+    return found.length > MAX_NAME ? `/@${offset}` : found;
+  }
+
+  /** `const a = crear()`, con `crear` algo que se puede buscar. */
+  madeRouter(binding: Value): string | null {
+    const found = binding.call && this.creator(binding.call);
+    return found !== null && found.length <= MAX_NAME ? this.madeName(binding) : null;
+  }
+
+  /** A quién se llama para crearlo, también `C.crear`, si no es algo de un marco. */
+  private makerName(call: Call): string | null {
+    if (call.kind !== "ref" || this.kindOfCall(call)) return null;
+    const { ref } = call;
+    if (ref.rest.length === 0) return this.creator(call);
+    if (this.isLocal(ref.key)) return null;
+    return [ref.root, ...ref.rest].join(".");
+  }
+
+  /** Los que son lo que da una llamada: el enlazador busca qué devuelve. */
+  *made(): Iterable<RawMade> {
+    for (const binding of this.all()) {
+      if (binding.kind !== "value" || !binding.call) continue;
+      const maker = this.makerName(binding.call);
+      if (maker === null) continue;
+      // Con su tipo escrito ya es un enrutador, y lleva el nombre de los demás.
+      const isTyped = isRouter(this.kindOf(binding));
+      const name = isTyped ? this.routerName(binding) : this.madeName(binding);
+      yield { name, maker };
+    }
+    for (const { name, call } of this.collector.exported) {
+      const maker = this.makerName(call);
+      if (maker !== null) yield { name, maker, isExport: true };
+    }
+  }
+
+  /** Los enrutadores que su función devuelve a la vista. */
+  *returnedRouters(): Iterable<string> {
+    for (const binding of this.returned) yield this.routerName(binding);
+  }
+
+  /** El de cada función que solo tiene uno y no le da su nombre porque recibe algo. */
+  *soleRouters(): Iterable<RawSole> {
+    for (const binding of this.all()) {
+      const { fn } = binding;
+      if (this.count.get(fn) !== 1 || !this.receivers.has(fn) || this.creators.has(fn)) continue;
+      if (isRouter(this.kindOf(binding))) yield { maker: fn, name: this.routerName(binding) };
+    }
+  }
+
   /** Su nombre en el módulo, o el de la función que lo crea o lo recibe. */
   routerName(binding: Binding): string {
     const found = this.fullName(binding);
@@ -318,10 +369,8 @@ export class Names {
       return { framework, router: this.routerName(binding), isRoot };
     }
     let router: string | null = null;
-    if (binding.kind === "value") {
-      const creator = binding.call && this.creator(binding.call);
-      router = creator !== null && creator.length <= MAX_NAME ? creator : null;
-    } else if (binding.kind === "import") {
+    if (binding.kind === "value") router = this.madeRouter(binding);
+    else if (binding.kind === "import") {
       const fromFramework = ["express", "fastify"].includes(binding.specifier);
       const isShort = binding.name.length <= MAX_NAME;
       router = binding.module && !fromFramework && isShort ? binding.name : null;

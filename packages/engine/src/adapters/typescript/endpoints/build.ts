@@ -1,6 +1,15 @@
 // De lo apuntado a los enrutadores, endpoints y montajes del archivo (R1 a R13 de la 1.5).
 import type { FilePath, Span } from "../../../model/project";
-import type { ExtractedEndpoint, RawAlias, RawConstant, RawMount, RawRouter } from "../../types";
+import type {
+  ExtractedEndpoint,
+  HintedMount,
+  RawAlias,
+  RawConstant,
+  RawMade,
+  RawMount,
+  RawRouter,
+  RawSole,
+} from "../../types";
 import type { Context, Draft } from "../context";
 import type { Resolved } from "../exports";
 import { exportedName, MAX_NAME, Names, type Target } from "./bindings";
@@ -17,9 +26,6 @@ import {
 import { nextEndpoints } from "./next";
 import { type Chunk, type PathValue, pathOf, Texts } from "./paths";
 
-/** `isGuess`: solo cuenta si nada dice qué prefijo se pone. */
-type GuessedMount = RawMount & { isGuess?: boolean };
-
 /** Por archivo, de cada cosa (R25). */
 export const MAX_ROUTES = 1_000;
 /** Combinaciones que se prueban: listas repetidas dan millones de veces las mismas. */
@@ -32,6 +38,9 @@ export interface Routes {
   mounts: RawMount[];
   constants: RawConstant[];
   aliases: RawAlias[];
+  made: RawMade[];
+  returned: string[];
+  sole: RawSole[];
   complete: boolean;
 }
 
@@ -66,8 +75,13 @@ class Builder {
     mounts: [],
     constants: [],
     aliases: [],
+    made: [],
+    returned: [],
+    sole: [],
     complete: true,
   };
+  /** Los hijos que son lo que da una llamada: `app.use("/x", crear())`. */
+  private readonly results = new Set<RawMount["child"]>();
   private readonly seen = new Set<string>();
   private tries = 0;
 
@@ -212,8 +226,10 @@ class Builder {
       this.routes.complete = false;
       return null;
     }
-    if (found.kind === "module" && found.member === "default") return { ...found, member: null };
-    return found;
+    const child: RawMount["child"] =
+      found.kind === "module" && found.member === "default" ? { ...found, member: null } : found;
+    if (source.kind === "call") this.results.add(child);
+    return child;
   }
 
   private childOf(source: ChildSource): RawMount["child"] | null {
@@ -258,8 +274,8 @@ class Builder {
       const { specifier, imported } = binding;
       return ref.rest.length > 0 ? null : inModule(specifier, imported === "*" ? null : imported);
     }
-    const creator = ref.rest.length === 0 && binding.call ? this.names.creator(binding.call) : null;
-    if (creator !== null) return named(creator);
+    const made = ref.rest.length === 0 ? this.names.madeRouter(binding) : null;
+    if (made !== null) return named(made);
     return binding.module ? named(dottedName(ref)) : null;
   }
 
@@ -272,7 +288,9 @@ class Builder {
     prefixFrom: string | null = null,
   ): boolean {
     const { path, isExact } = prefix;
-    return this.addMount({ router, child, prefix: path, prefixFrom, isExact, passes, span });
+    const mount: HintedMount = { router, child, prefix: path, prefixFrom, isExact, passes, span };
+    if (this.results.has(child)) mount.isResult = true;
+    return this.addMount(mount);
   }
 
   /** ¿El primer argumento de `use` es un prefijo, o un middleware? */
@@ -339,7 +357,7 @@ class Builder {
   /** La aplicación va a una función que no se ve: no se sabe si le pone un prefijo. */
   lost(): void {
     for (const span of this.names.lost) {
-      const mount: GuessedMount = {
+      const mount: HintedMount = {
         router: null,
         child: { kind: "framework", framework: "nestjs" },
         prefix: "/",
@@ -350,6 +368,32 @@ class Builder {
         isGuess: true,
       };
       if (!this.addMount(mount)) return;
+    }
+  }
+
+  /**
+   * Lo que el enlazador tiene que saber de lo que dan las llamadas. De dentro de una función solo
+   * interesa lo que se usa como enrutador. Si no caben, se cortan sin avisar, como lo importado.
+   */
+  hints(): void {
+    const used = new Set<string | null>();
+    for (const { endpoint } of this.routes.endpoints) used.add(endpoint.router);
+    for (const { router, child } of this.routes.mounts) {
+      used.add(router);
+      if (child.kind === "name") used.add(child.name);
+    }
+    for (const made of this.names.made()) {
+      if (this.routes.made.length >= MAX_ROUTES) break;
+      if (made.name.includes("/") && !used.has(made.name)) continue;
+      if (made.name.length <= MAX_NAME && made.maker.length <= MAX_NAME) this.routes.made.push(made);
+    }
+    for (const name of this.names.returnedRouters()) {
+      if (this.routes.returned.length >= MAX_ROUTES) break;
+      this.routes.returned.push(name);
+    }
+    for (const sole of this.names.soleRouters()) {
+      if (this.routes.sole.length >= MAX_ROUTES) break;
+      this.routes.sole.push(sole);
     }
   }
 
@@ -464,6 +508,7 @@ export function readRoutes(
   builder.nest(collector, seen);
   builder.next(exported);
   builder.constants();
+  builder.hints();
   const { routes } = builder;
   // Se avisa si no caben los de un enrutador. De lo importado no se sabe si lo es: esos se cortan
   // sin avisar, que un archivo sin rutas no tiene «demasiadas».

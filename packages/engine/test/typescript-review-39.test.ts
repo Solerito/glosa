@@ -316,6 +316,15 @@ describe("fallo 111, ronda 1: los alias que no son enrutadores no llenan el tope
   });
 });
 
+describe("fallo 81, ronda 1: un comentario entre los tipos de la etiqueta", () => {
+  const HEAD = "function tag() {}\n";
+
+  it.each(["tag</* c */ T>`a`;", "tag<T /* > */>`a`;"])("`%s`", async (line) => {
+    const found = await relations({ "a.ts": `${HEAD}export function g() { ${line} }` });
+    expect(found).toEqual(["a.ts#g calls a.ts#tag"]);
+  });
+});
+
 describe("fallo 81, ronda 1: un `>` delante de una plantilla que no es una etiqueta", () => {
   const HEAD = "function f(n: number) { return n; }\nfunction tag() {}\n";
 

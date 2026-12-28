@@ -10,6 +10,7 @@ import type { Context, Draft } from "./context";
 import { bindings } from "./declarations";
 import { Collector, type Place, ROUTE_WORDS } from "./endpoints/collect";
 import { DocumentedTypes } from "./endpoints/documented";
+import { commonJsName } from "./exports";
 import {
   callPath,
   type ImportClause,
@@ -641,6 +642,11 @@ const assignment: Handler = (walk) => {
   const node = walk.cursor.currentNode;
   const left = node.childForFieldName("left");
   if (left) walk.routes.reassign(left, walk.place);
+  if (left && walk.context.rules.commonjs && walk.place.fn === "") {
+    const name = commonJsName(walk.context, left);
+    const right = node.childForFieldName("right");
+    if (name !== null && right) walk.routes.exportedCall(name, right);
+  }
   if (left && walk.top.localThis && thisWord(left) === "this") {
     const property = left.childForFieldName("property");
     if (property) walk.top.localThis.members.add(walk.context.text(property));
@@ -740,7 +746,12 @@ function opensTypeArguments(source: string, from: number): boolean {
       if (char === "\\") at += 1;
       else if (char === quote) quote = "";
     } else if (char === "'" || char === '"') quote = char;
-    else if (char === "<") angles += 1;
+    else if (char === "/" && source[at + 1] === "*") {
+      // Solo dentro de la ventana: buscar en todo el archivo sería cuadrático.
+      const close = source.slice(at + 2, end).indexOf("*/");
+      if (close < 0) return false;
+      at += close + 3;
+    } else if (char === "<") angles += 1;
     else if (char === ">") {
       // El de `=>` no cierra nada.
       if (source.charAt(at - 1) === "=") continue;
@@ -803,7 +814,9 @@ const importStatement: Handler = (walk) => {
 const exportStatement: Handler = (walk) => {
   const node = walk.cursor.currentNode;
   // `export default class {}`, sin nombre, llega como un valor.
-  const declaration = node.childForFieldName("declaration") ?? node.childForFieldName("value");
+  const value = node.childForFieldName("value");
+  if (value) walk.routes.exportedCall("default", value);
+  const declaration = node.childForFieldName("declaration") ?? value;
   if (declaration) {
     const decorators = node.children.filter((child) => child.type === "decorator");
     if (decorators.length > 0) walk.routes.outer.set(declaration.id, decorators);

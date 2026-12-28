@@ -7,6 +7,7 @@ import { firstChildOf, namedChildren, type Range, type SyntaxNode } from "../sha
 import type {
   ExtractedEndpoint,
   RawConstant,
+  RawMade,
   RawMount,
   RawPrefix,
   RawRouter,
@@ -189,6 +190,8 @@ export interface Routes {
   mounts: RawMount[];
   constants: RawConstant[];
   verbs: ({ draft: Draft } & Omit<RawVerbs, "symbol">)[];
+  made: RawMade[];
+  returned: string[];
   complete: boolean;
 }
 
@@ -220,6 +223,8 @@ class Builder {
     mounts: [],
     constants: [],
     verbs: [],
+    made: [],
+    returned: [],
     complete: true,
   };
   /** Los enrutadores de cada ámbito, por el nombre de su variable. */
@@ -461,20 +466,54 @@ class Builder {
           returned.get(scope)?.has(name) === true;
         const plain = isCreated ? scope.fn : this.localName(scope, name);
         const target = this.declareName(scope, name, plain, list);
-        if (isCreated) creators.set(scope.fn, target);
+        if (isCreated) {
+          creators.set(scope.fn, target);
+          this.routes.returned.push(target.router);
+        }
       }
     }
-    // `app = create_app()`, con la función en el mismo archivo.
-    for (const { name, scope, call, at } of this.usage.made) {
-      const callee = call.childForFieldName("function");
-      if (callee?.type !== "identifier") continue;
-      const creator = creators.get(this.text(callee));
-      if (!creator || find(scope, this.text(callee)) !== this.module) continue;
-      this.record(scope, name, at, creator);
-    }
+    this.declareMade(creators);
     this.declareParameters();
     this.settle();
     this.declareSaved();
+  }
+
+  /**
+   * `app = create_app()`: cada constante es un enrutador suyo, que es el que devuelva la función.
+   * Con la función en otro archivo, lo busca el enlazador.
+   */
+  private declareMade(creators: ReadonlyMap<string, Target>): void {
+    const subclasses = this.subclasses();
+    const own = new Map<string, Target>();
+    for (const { name, scope, call, at } of this.usage.made) {
+      // Fuera del módulo solo importan las funciones del archivo; en él, lo que quepa apuntar.
+      const isWanted = scope === this.module && this.routes.made.length < MAX_ROUTES;
+      if (!isWanted && creators.size === 0) continue;
+      const callee = call.childForFieldName("function");
+      const chain = callee && chainOf(this.context.source, callee);
+      if (!chain || name.length > MAX_NAME || this.creates(scope, callee, subclasses)) continue;
+      const [root = ""] = chain;
+      const isLocal = chain.length === 1 && find(scope, root) === this.module;
+      const creator = isLocal ? creators.get(root) : undefined;
+      if (!creator) {
+        if (scope === this.module) this.addMade(name, chain.join("."));
+        continue;
+      }
+      const plain = this.localName(scope, name);
+      let target = own.get(`${plain} ${root}`);
+      if (!target) {
+        target = { ...creator, router: this.unique(plain) };
+        own.set(`${plain} ${root}`, target);
+        this.addRouterFor(target);
+        this.addMade(target.router, root);
+      }
+      this.record(scope, name, at, target);
+    }
+  }
+
+  private addMade(name: string, maker: string): void {
+    if (this.routes.made.length >= MAX_ROUTES || maker.length > MAX_NAME) return;
+    this.routes.made.push({ name, maker });
   }
 
   /** Lo que crea algo de los marcos, por el nombre al que se asigna y en orden. */
