@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { prepare } from "../src/adapters/typescript/prepare";
 import { extract, names } from "./adapter-helpers";
 import { EXPRESS, FASTIFY, routes } from "./endpoints-helpers";
-import { relations } from "./linking-helpers";
+import { link, prepare as prepare2, relations } from "./linking-helpers";
 
 const F = "function f() {}\n";
 /** Las rutas que se dan por seguras: las probables acaban en `?`. */
@@ -203,4 +203,229 @@ app.route({ method: "GET", url, handler });
     const source = `${FASTIFY}${F}const a = b;\nconst b = a;\na.get("/a", f);`;
     expect(await routes({ "a.ts": source })).toEqual([]);
   });
+});
+
+// Segunda pasada, tras las correcciones de la ronda 1.
+
+const VARIOS = 60_000;
+const MADE = `from fastapi import APIRouter
+
+def make():
+    r = APIRouter()
+
+    @r.get("/x")
+    def x():
+        pass
+
+    return r
+`;
+const CRUD = `import { Router } from "express";
+export function make() {
+  const r = Router();
+  r.get("/x", () => {});
+  return r;
+}
+`;
+const lines = (count: number, line: (i: number) => string) =>
+  Array.from({ length: count }, (_, i) => line(i)).join("\n");
+
+describe("fallo 108: la función recibe un enrutador, monta el suyo y devuelve el recibido", () => {
+  it("su ruta queda bajo los dos prefijos y no se inventa otra", async () => {
+    const files = {
+      "l.ts": `import { Router } from "express";
+export function make(base: any) {
+  const r = Router();
+  r.get("/x", () => {});
+  base.use("/in", r);
+  return base;
+}`,
+      "app.ts": `${EXPRESS}import { make } from "./l";
+const m = make(Router());
+app.use("/p", m);`,
+    };
+    expect(await routes(files)).toEqual(["GET /p/in/x -"]);
+  });
+});
+
+describe("fallo 108: puede devolver uno u otro", () => {
+  const ready = 'import { Router } from "express";\nexport const ready = Router();';
+  const project = (body: string) => ({
+    "r.ts": ready,
+    "l.ts": `import { Router } from "express";
+import { ready } from "./r";
+export function make(flag: boolean) {
+  let r = Router();
+  r.get("/x", () => {});
+${body}
+}
+export const made = make(true);`,
+    "app.ts": `${EXPRESS}import { made } from "./l";\napp.use("/pre", made);`,
+  });
+
+  it.each([
+    ["según una condición", "  if (flag) return ready;\n  return r;"],
+    ["tras reasignar su variable", "  r = ready;\n  return r;"],
+  ])("%s: la ruta del suyo no sale como segura", async (_, body) => {
+    expect(safe(await routes(project(body)))).not.toContain("GET /pre/x -");
+  });
+
+  it("en Python, según una condición", async () => {
+    const files = {
+      "l.py": `from fastapi import APIRouter
+ready = APIRouter()
+
+def make(flag):
+    r = APIRouter()
+
+    @r.get("/x")
+    def x():
+        pass
+
+    if flag:
+        return ready
+    return r
+
+made = make(True)
+`,
+      "app.py": `from fastapi import FastAPI
+from l import made
+app = FastAPI()
+app.include_router(made, prefix="/pre")
+`,
+    };
+    expect(safe(await routes(files)).filter((line) => line.startsWith("GET /pre/x"))).toEqual([]);
+  });
+});
+
+describe("fallo 111: una constante de una función a la que luego se le da otra cosa", () => {
+  it("exportada con `let` y vaciada: su ruta no sale como segura", async () => {
+    const files = {
+      "l.ts": `${CRUD}export let made: any = make();\nmade = null;`,
+      "app.ts": `${EXPRESS}import { made } from "./l";\napp.use("/pre", made);`,
+    };
+    expect(safe(await routes(files))).not.toContain("GET /pre/x -");
+  });
+
+  it("`module.exports` dado dos veces: manda el último", async () => {
+    const files = {
+      "l.js": `const { Router } = require("express");
+function make() { const r = Router(); r.get("/x", () => {}); return r; }
+module.exports = make();
+module.exports = require("./r");`,
+      "r.js": 'const { Router } = require("express");\nconst r = Router();\nmodule.exports = r;',
+      "app.js": `const express = require("express");
+const app = express();
+app.use("/pre", require("./l"));`,
+    };
+    expect(safe(await routes(files))).not.toContain("GET /pre/x -");
+  });
+});
+
+describe("fallo 108: un tope no puede quitar un prefijo sin avisar", () => {
+  const project = (count: number) => ({
+    ts: {
+      "l.ts": CRUD,
+      "m.ts": `import { z } from "zod";
+import { make } from "./l";
+${lines(count, (i) => `const n${i} = z.string();`)}
+export const libros = make();`,
+      "app.ts": `${EXPRESS}import { libros } from "./m";\napp.use("/libros", libros);`,
+    },
+    py: {
+      "l.py": MADE,
+      "m.py": `import logging
+from l import make
+${lines(count, (i) => `n${i} = logging.getLogger("a")`)}
+libros = make()
+`,
+      "app.py": `from fastapi import FastAPI
+from m import libros
+app = FastAPI()
+app.include_router(libros, prefix="/libros")
+`,
+    },
+  });
+  const state = async (files: Record<string, string>) => {
+    const input = await prepare2(files);
+    const result = await link(files);
+    const all = [...input.extractions.flatMap((e) => e.diagnostics), ...result.diagnostics];
+    return {
+      prefixed: result.endpoints.some(({ path }) => path === "/libros/x"),
+      warned: all.some(({ code }) => code === "limit-reached"),
+    };
+  };
+
+  it.each(["ts", "py"] as const)(
+    "%s: con 999 constantes de una llamada delante, el prefijo está",
+    async (language) => {
+      expect(await state(project(999)[language])).toEqual({ prefixed: true, warned: false });
+    },
+    VARIOS,
+  );
+
+  it.each(["ts", "py"] as const)(
+    "%s: con 1.000, está el prefijo o hay aviso",
+    async (language) => {
+      const { prefixed, warned } = await state(project(1_000)[language]);
+      expect(prefixed || warned).toBe(true);
+    },
+    VARIOS,
+  );
+});
+
+describe("fallo 111: reasignaciones en un archivo sin rutas", () => {
+  it(
+    "20.001 variables reasignadas no dan «demasiadas rutas»",
+    async () => {
+      const source = lines(20_001, (i) => `v${i} = 1;`);
+      expect((await extract(source)).diagnostics.map(({ code }) => code)).toEqual([]);
+    },
+    VARIOS,
+  );
+});
+
+describe("lo que aguanta: fila 11, marcas dentro de texto en un archivo válido", () => {
+  const read = async (source: string) => {
+    const result = await extract(source);
+    return { names: names(result), codes: result.diagnostics.map(({ code }) => code) };
+  };
+
+  it(
+    "propiedad: da lo mismo que si fueran otros signos",
+    async () => {
+      const mark = fc.constantFrom("<<<<<<<", "=======", "|||||||", ">>>>>>>");
+      const rest = fc.constantFrom("", " HEAD", " */", " `", ' "', " //", " /*", " ${", " </p>");
+      // Cada envoltura cierra en la línea que sigue al signo lo que abrió antes.
+      const wrap = fc.constantFrom(
+        (body: string, i: number) => `export const t${i} = \`\n${body}\`;`,
+        (body: string, i: number) => `/*\n${body}*/\nexport function f${i}() {}`,
+        (body: string, i: number) => `export const s${i} = "\\\n${body.replace(/\n/g, "\\\n")}";`,
+      );
+      const block = fc.tuple(wrap, fc.array(fc.tuple(mark, rest), { minLength: 1, maxLength: 4 }));
+      const file = fc.tuple(
+        fc.array(block, { minLength: 1, maxLength: 4 }),
+        fc.boolean(),
+        fc.boolean(),
+      );
+      await fc.assert(
+        fc.asyncProperty(file, async ([blocks, crlf, bom]) => {
+          const written = blocks.map(([around, marks], i) => {
+            // Lo que cerraría antes de tiempo su envoltura no va.
+            const body = marks
+              .map(([sign, tail]) => `${sign}${tail.replace(/\*\/|`|"|\$\{/g, "")}\n`)
+              .join("");
+            return around(`<<<<<<< a\n${body}`, i);
+          });
+          let source = `${written.join("\n")}\nexport function after() {}\n`;
+          if (crlf) source = source.replace(/\n/g, "\r\n");
+          const plain = source.replace(/<{7}|={7}|\|{7}|>{7}/g, "xxxxxxx");
+          const expected = await read(plain);
+          expect(expected.codes).toEqual([]);
+          expect(await read(bom ? `\uFEFF${source}` : source)).toEqual(expected);
+        }),
+        { numRuns: 60 },
+      );
+    },
+    VARIOS,
+  );
 });
