@@ -1,5 +1,6 @@
 // Fallos del repaso (3.9) en las rutas de TypeScript y JavaScript. El número es el de la fila.
 import { describe, expect, it } from "vitest";
+import { extract } from "./adapter-helpers";
 import { EXPRESS, FASTIFY, routes } from "./endpoints-helpers";
 
 const F = "function f() {}\n";
@@ -874,4 +875,487 @@ export function setup(app: INestApplication) { ${sets} }`,
   ])("`%s` sigue siendo seguro", async (body) => {
     expect(await run(body)).toEqual(["GET /cats c.ts#Cats.all"]);
   });
+});
+
+/** Las rutas que se dan por seguras: las probables acaban en `?`. */
+const RESULT = "fallo 108, ronda 2";
+
+describe(`${RESULT}: la función devuelve el enrutador que recibe`, () => {
+  const project = (body: string, call = "make(Router())") => ({
+    "l.ts": `import { Router } from "express";
+import type { Host } from "./host";
+${body}`,
+    "app.ts": `${EXPRESS}import { make } from "./l";\nconst m = ${call};\napp.use("/p", m);`,
+  });
+  const inner = 'const r = Router();\n  r.get("/x", () => {});\n  base.use("/in", r);';
+
+  it.each([
+    ["con un tipo propio", `export function make(base: Host) {\n  ${inner}\n  return base;\n}`],
+    [
+      "con un `return null` además",
+      `export function make(base: any) {\n  ${inner}\n  if (!base) return null;\n  return base;\n}`,
+    ],
+  ])("%s, bajo los dos prefijos", async (_, body) => {
+    expect(await routes(project(body))).toEqual(["GET /p/in/x -"]);
+  });
+
+  it("de segundo parámetro, bajo los dos prefijos", async () => {
+    const body = `export function make(n: number, base) {\n  ${inner}\n  return base;\n}`;
+    expect(await routes(project(body, "make(1, Router())"))).toEqual(["GET /p/in/x -"]);
+  });
+
+  it("con otro `return` además, probable y con el prefijo", async () => {
+    const body = `export function make(base: any) {\n  ${inner}\n  if (!base) return other();\n  return base;\n}`;
+    expect(await routes(project(body))).toEqual(["GET /p/in/x - ?"]);
+  });
+
+  it("en JavaScript", async () => {
+    const files = {
+      "l.js": `const { Router } = require("express");
+exports.make = function make(base) {
+  ${inner}
+  return base;
+};`,
+      "app.js": `const express = require("express");
+const app = express();
+const { make } = require("./l");
+app.use("/p", make(express.Router()));`,
+    };
+    expect((await routes(files)).filter((line) => line.startsWith("GET /p/x"))).toEqual([]);
+  });
+});
+
+describe(`${RESULT}: puede devolver una cosa u otra`, () => {
+  const project = (body: string, mount = 'const made = make(true);\napp.use("/pre", made);') => ({
+    "r.ts": 'import { Router } from "express";\nexport const ready = Router();',
+    "l.ts": `import { Router } from "express";
+import { ready } from "./r";
+export function make(flag: boolean) {
+  const r = Router();
+  r.get("/x", () => {});
+${body}
+}`,
+    "app.ts": `${EXPRESS}import { make } from "./l";\n${mount}`,
+  });
+
+  it.each([
+    ["otra llamada", "if (flag) return other();\n  return r;"],
+    ["un miembro", "if (flag) return r.ready;\n  return r;"],
+    ["un ternario", "return flag ? ready : r;"],
+    ["un objeto", "if (flag) return { r };\n  return r;"],
+  ])("%s: probable y con el prefijo", async (_, body) => {
+    expect(await routes(project(body))).toEqual(["GET /pre/x - ?"]);
+  });
+
+  it("montando la llamada misma", async () => {
+    const files = project("if (flag) return ready;\n  return r;", 'app.use("/pre", make(true));');
+    expect(await routes(files)).toEqual(["GET /pre/x - ?"]);
+  });
+
+  it("con su tipo escrito en la constante", async () => {
+    const mount = `const made: Router = make(true);\nmade.get("/own", () => {});\napp.use("/pre", made);`;
+    const found = await routes(project("if (flag) return ready;\n  return r;", mount));
+    expect(found.sort()).toEqual(["GET /pre/own -", "GET /pre/x - ?"]);
+  });
+
+  it("dos enrutadores suyos: los dos probables", async () => {
+    const body = `const s = Router();
+  s.get("/s", () => {});
+  if (flag) return s;
+  return r;`;
+    expect((await routes(project(body))).sort()).toEqual(["GET /pre/s - ?", "GET /pre/x - ?"]);
+  });
+
+  it.each([
+    ["una llamada encadenada", "return r.use(mw);"],
+    ["un `await`", "return await r;"],
+    ["paréntesis", "return (r);"],
+    ["`as`", "return r as Router;"],
+    ["`!`", "return r!;"],
+    ["`satisfies`", "return r satisfies Router;"],
+    ["un `return null` además", "if (flag) return null;\n  return r;"],
+    ["un `return;` además", "if (flag) return;\n  return r;"],
+    ["un `return undefined` además", "if (flag) return undefined;\n  return r;"],
+    ["el mismo dos veces", "if (flag) return r;\n  return r;"],
+    ["un `throw`", "if (flag) throw new Error();\n  return r;"],
+    ["los `return` de un manejador", 'r.get("/y", (q, s) => { return s.json(1); });\n  return r;'],
+    ["una función de dentro", "function f() { return ready; }\n  return r;"],
+  ])("sigue segura con %s", async (_, body) => {
+    expect(await routes(project(body))).toContain("GET /pre/x -");
+  });
+
+  it.each([
+    ["declarada sin valor", "let s;\n  s = Router();"],
+    ["que se encadena consigo misma", "let s = Router();\n  s = s.use(mw);"],
+    ["declarada con `null`", "let s = null;\n  s = Router();"],
+  ])("sigue segura %s", async (_, declaration) => {
+    const files = {
+      "l.ts": `import { Router } from "express";
+export function make() {
+  ${declaration}
+  s.get("/x", () => {});
+  return s;
+}`,
+      "app.ts": `${EXPRESS}import { make } from "./l";\nconst made = make();\napp.use("/pre", made);`,
+    };
+    expect(await routes(files)).toEqual(["GET /pre/x -"]);
+  });
+});
+
+describe("fallo 111, ronda 2: lo que guarda lo creado recibe un solo valor", () => {
+  const CRUD = `import { Router } from "express";
+export function make() {
+  const r = Router();
+  r.get("/x", () => {});
+  return r;
+}
+`;
+  const use = `${EXPRESS}import { made } from "./l";\napp.use("/pre", made);`;
+
+  it.each([
+    ["`=` con otra fábrica", "let made = make();\nmade = make2();"],
+    ["`=` con `null`", "let made = make();\nmade = null;"],
+    ["`||=`", "let made = make();\nmade ||= other;"],
+    ["`??=`", "let made = make();\nmade ??= other;"],
+    ["desestructurando", "let made = make();\n[made] = list;"],
+    ["en un `for of`", "let made = make();\nfor (made of list) {}"],
+    ["dentro de una función", "let made = make();\nfunction stop() { made = null; }"],
+    ["según una condición", "let made = make();\nif (x) made = make();"],
+  ])("reasignada %s: probable y con el prefijo", async (_, body) => {
+    const files = { "l.ts": `${CRUD}${body}\nexport { made };`, "app.ts": use };
+    expect(await routes(files)).toEqual(["GET /pre/x - ?"]);
+  });
+
+  it("exportada con `let` en su declaración", async () => {
+    const files = { "l.ts": `${CRUD}export let made = make();\nmade = make2();`, "app.ts": use };
+    expect(await routes(files)).toEqual(["GET /pre/x - ?"]);
+  });
+
+  const JS = `const { Router } = require("express");
+function make() { const r = Router(); r.get("/x", () => {}); return r; }
+`;
+  const main = (name: string) => `const express = require("express");
+const app = express();
+app.use("/pre", ${name});`;
+
+  it.each([
+    ["`exports.x` dos veces", "exports.made = make();\nexports.made = null;", 'require("./l").made'],
+    [
+      "`module.exports` en las dos ramas",
+      "if (x) module.exports = make();\nelse module.exports = make();",
+      'require("./l")',
+    ],
+  ])("%s: probable y con el prefijo", async (_, body, name) => {
+    const files = { "l.js": `${JS}${body}`, "app.js": main(name) };
+    expect(await routes(files)).toEqual(["GET /pre/x - ?"]);
+  });
+
+  it("el `exports.x = void 0` que se escribe antes no cuenta", async () => {
+    const files = {
+      "l.js": `${JS}exports.made = void 0;\nexports.made = make();`,
+      "app.js": main('require("./l").made'),
+    };
+    expect(await routes(files)).toEqual(["GET /pre/x -"]);
+  });
+
+  it("un export y una constante con el mismo nombre son dos", async () => {
+    const files = {
+      "l.js": `const { Router } = require("express");
+function a() { const r = Router(); r.get("/a", () => {}); return r; }
+function b() { const r = Router(); r.get("/b", () => {}); return r; }
+const api = a();
+exports.api = b();`,
+      "app.js": main('require("./l").api'),
+    };
+    expect(sure(await routes(files))).toEqual(["GET /pre/b -"]);
+  });
+});
+
+describe("fallo 177: el nombre de la función es de lo que devuelve", () => {
+  const project = (body: string) => ({
+    "l.ts": `import { type Express, Router } from "express";\n${body}`,
+    "app.ts": `${EXPRESS}import { make } from "./l";\napp.use("/p", make(app));`,
+  });
+  const own = 'const r = Router();\n  r.get("/x", () => {});';
+
+  it.each([
+    ["`app: Express`", "app: Express", "GET /health -"],
+    ["`parent: Router`", "app: Router", "GET /health - ?"],
+  ])("con %s, lo del parámetro no lleva el prefijo", async (_, param, health) => {
+    const body = `export function make(${param}) {
+  app.get("/health", () => {});
+  ${own}
+  return r;
+}`;
+    expect((await routes(project(body))).sort()).toEqual([health, "GET /p/x -"]);
+  });
+
+  it("montándolo en el recibido, el enrutador no se monta en sí mismo", async () => {
+    const body = `export function make(app: Express) {
+  ${own}
+  app.use("/in", r);
+  return r;
+}`;
+    expect(await routes(project(body))).toContain("GET /in/x -");
+  });
+
+  it("un plugin que no devuelve nada se sigue llamando como la función", async () => {
+    const source = `${FASTIFY}async function users(f) { f.get("/x", () => {}); }
+app.register(users, { prefix: "/users" });`;
+    expect(await routes({ "a.ts": source })).toEqual(["GET /users/x -"]);
+  });
+
+  it("y el que devuelve el que recibe, también", async () => {
+    const source = `${FASTIFY}async function users(f) { f.get("/x", () => {}); return f; }
+app.register(users, { prefix: "/users" });`;
+    expect(await routes({ "a.ts": source })).toEqual(["GET /users/x -"]);
+  });
+});
+
+describe(`${RESULT}: los topes de lo que se apunta para el enlazador`, () => {
+  const CRUD = `import { Router } from "express";
+export function make() {
+  const r = Router();
+  r.get("/x", () => {});
+  return r;
+}
+`;
+  const lines = (count: number, line: (i: number) => string) =>
+    Array.from({ length: count }, (_, i) => line(i)).join("\n");
+  const use = `${EXPRESS}import { libros } from "./m";\napp.use("/libros", libros);`;
+
+  it("1.000 funciones que devuelven lo que reciben no estorban a la fábrica", async () => {
+    const files = {
+      "m.ts": `import { Router } from "express";
+${lines(1_000, (i) => `function id${i}(v) { return v }`)}
+export function make() { const r = Router(); r.get("/x", () => {}); return r; }
+export const libros = make();`,
+      "app.ts": use,
+    };
+    expect(await routes(files)).toEqual(["GET /libros/x -"]);
+  }, 60_000);
+
+  it("1.200 constantes delante de la que importa", async () => {
+    const files = {
+      "l.ts": CRUD,
+      "m.ts": `import { make } from "./l";
+${lines(1_200, (i) => `const n${i} = z.string();`)}
+export const libros = make();`,
+      "app.ts": use,
+    };
+    expect(await routes(files)).toEqual(["GET /libros/x -"]);
+  }, 60_000);
+
+  it("`exports.x = crear()` detrás de 1.000 constantes", async () => {
+    const files = {
+      "l.js": `const { Router } = require("express");
+exports.make = function make() { const r = Router(); r.get("/x", () => {}); return r; };`,
+      "m.js": `const { make } = require("./l");
+${lines(1_000, (i) => `const n${i} = z.string();`)}
+exports.libros = make();`,
+      "app.js": `const express = require("express");
+const app = express();
+app.use("/libros", require("./m").libros);`,
+    };
+    expect(await routes(files)).toEqual(["GET /libros/x -"]);
+  }, 60_000);
+});
+
+describe("fallo 111, ronda 2: demasiadas reasignaciones", () => {
+  const codes = async (source: string) =>
+    (await extract(source)).diagnostics.map(({ code }) => code);
+  const many = Array.from({ length: 20_001 }, (_, i) => `v${i} = 1;`).join("\n");
+
+  it("sin rutas, no avisan de rutas", async () => {
+    expect(await codes(many)).toEqual([]);
+  }, 60_000);
+
+  it("con rutas, avisan y lo que se guarda deja de ser seguro", async () => {
+    const source = `${EXPRESS}${many}
+function make() { const r = express.Router(); r.get("/x", () => {}); return r; }
+let t = app;
+t = new Map();
+t.get("/no", () => {});
+const made = make();
+app.use("/pre", made);`;
+    expect(await codes(source)).toEqual(["limit-reached"]);
+    expect(await routes({ "a.ts": source })).toEqual(["GET /pre/x - ?"]);
+  }, 60_000);
+});
+
+describe(`${RESULT}: en Python, también`, () => {
+  const LIB = `from fastapi import APIRouter
+ready = APIRouter()
+
+def make(flag=True):
+    r = APIRouter()
+
+    @r.get("/x")
+    def x():
+        pass
+
+`;
+  const app = (body: string) => `from fastapi import FastAPI\n${body}\napp = FastAPI()\n`;
+  const across = (body: string, mount = 'app.include_router(made, prefix="/pre")') => ({
+    "l.py": `${LIB}${body}\n\nmade = make()\n`,
+    "app.py": `${app("from l import made, make")}${mount}\n`,
+  });
+
+  it.each([
+    ["según una condición", "    if flag:\n        return ready\n    return r"],
+    ["con un ternario", "    return ready if flag else r"],
+    ["tras reasignar su variable", "    r = ready\n    return r"],
+    ["otra llamada", "    if flag:\n        return other()\n    return r"],
+  ])("devuelve una cosa u otra, %s: probable y con el prefijo", async (_, body) => {
+    expect(await routes(across(body))).toEqual(["GET /pre/x - ?"]);
+  });
+
+  it("montando la llamada misma, desde otro archivo", async () => {
+    const body = "    if flag:\n        return ready\n    return r";
+    const files = across(body, 'app.include_router(make(True), prefix="/pre")');
+    expect(await routes(files)).toEqual(["GET /pre/x - ?"]);
+  });
+
+  it("montando la llamada misma, en el mismo archivo", async () => {
+    const source = `${LIB}    if flag:\n        return ready\n    return r\n\napp = FastAPI()\napp.include_router(make(True), prefix="/pre")\n`;
+    expect(await routes({ "a.py": `from fastapi import FastAPI\n${source}` })).toEqual([
+      "GET /pre/x - ?",
+    ]);
+  });
+
+  it.each([
+    ["`return None` además", "    if flag:\n        return None\n    return r"],
+    ["`return` sin valor además", "    if flag:\n        return\n    return r"],
+    ["entre paréntesis", "    return (r)"],
+    ["una función de dentro que devuelve otra cosa", "    def f():\n        return ready\n\n    return r"],
+  ])("sigue segura con %s", async (_, body) => {
+    expect(await routes(across(body))).toEqual(["GET /pre/x -"]);
+  });
+
+  it("dos enrutadores suyos con el mismo prefijo: los dos probables", async () => {
+    const body = `    s = APIRouter()
+
+    @s.get("/s")
+    def y():
+        pass
+
+    if flag:
+        return s
+    return r`;
+    expect((await routes(across(body))).sort()).toEqual(["GET /pre/s - ?", "GET /pre/x - ?"]);
+  });
+
+  it("un parámetro que se crea si no llega: probable", async () => {
+    const files = across("    return r");
+    files["l.py"] = `from fastapi import APIRouter
+
+def make(r=None):
+    if r is None:
+        r = APIRouter()
+
+    @r.get("/x")
+    def x():
+        pass
+
+    return r
+
+made = make()
+`;
+    expect(await routes(files)).toEqual(["GET /pre/x - ?"]);
+  });
+
+  it.each([
+    ["vaciada", "made = None"],
+    ["con otra fábrica", "made = make(False)"],
+  ])("la constante %s: probable y con el prefijo", async (_, line) => {
+    const files = across("    return r");
+    files["l.py"] += `${line}\n`;
+    expect(await routes(files)).toEqual(["GET /pre/x - ?"]);
+  });
+
+  it("la constante creada en las dos ramas de un `if`", async () => {
+    const files = across("    return r");
+    files["l.py"] = `${LIB}    return r\n\nif FLAG:\n    made = make()\nelse:\n    made = make()\n`;
+    expect(await routes(files)).toEqual(["GET /pre/x - ?"]);
+  });
+
+  it("la de una función importada, vaciada", async () => {
+    const files = {
+      "c.py": `${LIB}    return r\n`,
+      "l.py": "from c import make\n\nmade = make()\nmade = None\n",
+      "app.py": `${app("from l import made")}app.include_router(made, prefix="/pre")\n`,
+    };
+    expect(await routes(files)).toEqual(["GET /pre/x - ?"]);
+  });
+
+  it.each([
+    ["según una condición", "if FLAG:\n    api = first\nelse:\n    api = second"],
+    ["una tras otra", "api = first\napi = second"],
+  ])("un otro nombre con dos valores, %s: nada seguro", async (_, body) => {
+    const files = {
+      "l.py": `from fastapi import APIRouter
+first = APIRouter()
+second = APIRouter()
+
+@first.get("/a")
+def a():
+    pass
+
+@second.get("/b")
+def b():
+    pass
+
+${body}
+`,
+      "app.py": `${app("from l import api")}app.include_router(api, prefix="/pre")\n`,
+    };
+    const found = await routes(files);
+    // Se monta uno de los dos, como probable.
+    const mounted = found.filter((line) => line.includes("/pre/"));
+    expect(mounted).toHaveLength(1);
+    expect(mounted[0]).toMatch(/^GET \/pre\/[ab] l\.py#[ab] \?$/);
+  });
+
+  it("con 1.000 constantes de una llamada delante, el prefijo está", async () => {
+    const files = across("    return r");
+    const many = Array.from({ length: 1_200 }, (_, i) => `n${i} = len("a")`).join("\n");
+    files["l.py"] = `${LIB}    return r\n\n${many}\nmade = make()\n`;
+    expect(await routes(files)).toEqual(["GET /pre/x -"]);
+  }, 60_000);
+
+  it("y repitiendo el mismo nombre", async () => {
+    const many = Array.from({ length: 1_200 }, () => '_ = print("a")').join("\n");
+    const files = {
+      "c.py": `${LIB}    return r\n`,
+      "l.py": `from c import make\n${many}\nmade = make()\n`,
+      "app.py": `${app("from l import made")}app.include_router(made, prefix="/pre")\n`,
+    };
+    expect(await routes(files)).toEqual(["GET /pre/x -"]);
+  }, 60_000);
+
+  it("6.000 copias no tapan la que importa", async () => {
+    const many = Array.from({ length: 6_000 }, (_, i) => `a${i} = base`).join("\n");
+    const files = {
+      "lib.py": `from fastapi import APIRouter\nfrom b import base\n${many}\nrouter = APIRouter()\n\n@router.get("/x")\ndef x():\n    pass\n\napi = router\n`,
+      "main.py": `${app("from lib import api")}app.include_router(api, prefix="/pre")\n`,
+    };
+    expect(await routes(files)).toEqual(["GET /pre/x lib.py#x"]);
+  }, 60_000);
+
+  // Dentro de una función no son símbolos: no llenan su tope.
+  const copies = (rest: string) => {
+    const many = Array.from({ length: 20_001 }, (_, i) => `    a${i} = base`).join("\n");
+    return `from fastapi import FastAPI\nfrom b import base\n\ndef f():\n${many}\n${rest}`;
+  };
+  const limits = async (source: string) =>
+    (await extract(source, "a.py")).diagnostics.map(({ params }) => params.limit);
+
+  it("más de 20.000 copias en un archivo con rutas se avisan", async () => {
+    const route = `\napp = FastAPI()\n\n@app.get("/x")\ndef x():\n    pass\n`;
+    expect(await limits(copies(route))).toEqual(["endpoints"]);
+  }, 60_000);
+
+  it("y sin rutas, no", async () => {
+    expect(await limits(copies(""))).toEqual([]);
+  }, 60_000);
 });

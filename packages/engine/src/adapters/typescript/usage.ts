@@ -581,7 +581,7 @@ const forIn: Handler = (walk) => {
   const left = node.childForFieldName("left");
   if (kind) walk.declare(kind.type === "var" ? frame.hoist : frame.scope, left);
   // `for (a of lista)` le da otra cosa a la `a` de fuera.
-  else if (left) walk.routes.reassign(left, walk.place);
+  else if (left) walk.routes.reassign(left, null, walk.place);
   return true;
 };
 
@@ -641,7 +641,7 @@ const fieldDefinition: Handler = (walk) => {
 const assignment: Handler = (walk) => {
   const node = walk.cursor.currentNode;
   const left = node.childForFieldName("left");
-  if (left) walk.routes.reassign(left, walk.place);
+  if (left) walk.routes.reassign(left, node.childForFieldName("right"), walk.place);
   if (left && walk.context.rules.commonjs && walk.place.fn === "") {
     const name = commonJsName(walk.context, left);
     const right = node.childForFieldName("right");
@@ -667,8 +667,9 @@ const assignment: Handler = (walk) => {
 
 /** `a ||= b`, `a ??= b`… */
 const augmented: Handler = (walk) => {
-  const left = walk.cursor.currentNode.childForFieldName("left");
-  if (left) walk.routes.reassign(left, walk.place);
+  const node = walk.cursor.currentNode;
+  const left = node.childForFieldName("left");
+  if (left) walk.routes.reassign(left, node.childForFieldName("right"), walk.place);
   return true;
 };
 

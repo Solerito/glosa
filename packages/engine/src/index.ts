@@ -1,6 +1,10 @@
 export { languageAdapters, type SymbolAdapter } from "./adapters/registry";
 export type * from "./adapters/types";
-export { measureCoverage } from "./analysis/coverage";
+import { measureCoverage as measure } from "./analysis/coverage";
+import { IDENTITY } from "./generators/identity";
+
+export const measureCoverage = (model: Parameters<typeof measure>[0]) => measure(model, IDENTITY);
+export { shownDeclarations, symbolKeys } from "./generators/identity";
 export {
   type AnalyzeProgress,
   type AnalyzeRequest,

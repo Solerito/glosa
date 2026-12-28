@@ -35,7 +35,7 @@ const MAX_IMPORTED = 10_000;
 /** Usos que se apuntan antes de quitar los repetidos. */
 const MAX_USES = 100_000;
 /** Otros nombres de algo que se apuntan: puede haber una asignación por línea. */
-const MAX_ALIASED = 5_000;
+const MAX_ALIASED = 20_000;
 /** Cada cuántos nodos se mira si se ha cancelado. */
 
 /** Los que declaran una ruta cuando se les da la función: `app.get("/x")(f)`. */
@@ -149,10 +149,13 @@ export interface Usage {
   calls: CallSite[];
   made: Made[];
   aliases: Aliased[];
+  /** No han cabido todos. */
+  aliasesCut?: true;
   viewMethods: ViewMethods[];
   saved: Saved[];
   decorators: Decorator[];
-  returns: { scope: Scope; name: string }[];
+  /** Cada `return` con valor que no es `None`. `name: null`: no es un nombre suelto. */
+  returns: { scope: Scope; name: string | null }[];
   /** Lo que se asigna o se suma a `urlpatterns` en el módulo. */
   urlpatterns: SyntaxNode[];
   /** Todos los ámbitos de función, para los parámetros que son una aplicación. */
@@ -332,9 +335,11 @@ class Walk {
         this.push(node.namedChildren, { ...frame, conditional: true, fallback: true });
         return;
       case "return_statement": {
-        const value = firstChildOf(node);
-        if (value?.type === "identifier" && scope.kind === "function") {
-          this.usage.returns.push({ scope, name: this.text(value) });
+        let value = firstChildOf(node);
+        while (value?.type === "parenthesized_expression") value = firstChildOf(value);
+        if (value && value.type !== "none" && scope.kind === "function") {
+          const name = value.type === "identifier" ? this.text(value) : null;
+          this.usage.returns.push({ scope, name });
         }
         break;
       }
@@ -797,7 +802,7 @@ class Walk {
         if (madeAs !== null) {
           if (this.usage.aliases.length < MAX_ALIASED) {
             this.usage.aliases.push({ name, scope: target, of: madeAs, from: scope, at });
-          }
+          } else this.usage.aliasesCut = true;
         } else if (bare?.type === "call") {
           madeAs = name;
           this.usage.made.push({

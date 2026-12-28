@@ -1,5 +1,6 @@
 // De lo apuntado a los enrutadores, endpoints y montajes del archivo (R1 a R13 de la 1.5).
 import type { FilePath, Span } from "../../../model/project";
+import { MAX_SYMBOLS } from "../../shared/names";
 import type {
   ExtractedEndpoint,
   HintedMount,
@@ -40,6 +41,7 @@ export interface Routes {
   aliases: RawAlias[];
   made: RawMade[];
   returned: string[];
+  unsure: string[];
   sole: RawSole[];
   complete: boolean;
 }
@@ -77,6 +79,7 @@ class Builder {
     aliases: [],
     made: [],
     returned: [],
+    unsure: [],
     sole: [],
     complete: true,
   };
@@ -373,7 +376,8 @@ class Builder {
 
   /**
    * Lo que el enlazador tiene que saber de lo que dan las llamadas. De dentro de una función solo
-   * interesa lo que se usa como enrutador. Si no caben, se cortan sin avisar, como lo importado.
+   * interesa lo que se usa como enrutador. Ningún tope es más estrecho que aquello de lo que salen,
+   * que ya avisa.
    */
   hints(): void {
     const used = new Set<string | null>();
@@ -382,19 +386,32 @@ class Builder {
       used.add(router);
       if (child.kind === "name") used.add(child.name);
     }
-    for (const made of this.names.made()) {
-      if (this.routes.made.length >= MAX_ROUTES) break;
-      if (made.name.includes("/") && !used.has(made.name)) continue;
-      if (made.name.length <= MAX_NAME && made.maker.length <= MAX_NAME)
-        this.routes.made.push(made);
+    const found = new Map<string, RawMade>();
+    // Primero los que salen sin ser un símbolo: no los cuenta el tope de símbolos.
+    for (const list of [this.names.madeExports(), this.names.made()]) {
+      for (const made of list) {
+        if (found.size >= 2 * MAX_SYMBOLS) break;
+        if (made.name.includes("/") && !used.has(made.name)) continue;
+        if (made.name.length > MAX_NAME || made.maker.length > MAX_NAME) continue;
+        const key = `${made.isExport === true} ${made.name}`;
+        const known = found.get(key);
+        if (!known) found.set(key, made);
+        else if (known.maker !== made.maker) known.isUnsure = true;
+      }
     }
-    for (const name of this.names.returnedRouters()) {
-      if (this.routes.returned.length >= MAX_ROUTES) break;
-      this.routes.returned.push(name);
+    this.routes.made.push(...found.values());
+    for (const { name } of this.routes.routers) used.add(name);
+    const returned = new Set<string>();
+    const unsure = new Set<string>();
+    for (const { name, isUnsure } of this.names.returnedRouters()) {
+      if (!used.has(name)) continue;
+      returned.add(name);
+      if (isUnsure) unsure.add(name);
     }
+    this.routes.returned.push(...returned);
+    this.routes.unsure.push(...unsure);
     for (const sole of this.names.soleRouters()) {
-      if (this.routes.sole.length >= MAX_ROUTES) break;
-      this.routes.sole.push(sole);
+      if (used.has(sole.name)) this.routes.sole.push(sole);
     }
   }
 
@@ -511,9 +528,9 @@ export function readRoutes(
   builder.constants();
   builder.hints();
   const { routes } = builder;
-  // Se avisa si no caben los de un enrutador. De lo importado no se sabe si lo es: esos se cortan
-  // sin avisar, que un archivo sin rutas no tiene «demasiadas».
-  const room = { true: MAX_ROUTES, false: MAX_ROUTES };
+  // El tope no es más estrecho que el de símbolos, que ya avisa. Se avisa además si no caben los de
+  // un enrutador; de lo importado no se sabe si lo es: esos se cortan sin avisar.
+  const room = { true: MAX_SYMBOLS, false: MAX_SYMBOLS };
   for (const { name, of, isRouter } of builder.names.aliases()) {
     if (name.length > MAX_NAME || of.length > MAX_NAME) continue;
     if (room[`${isRouter}`] > 0) {
@@ -523,5 +540,7 @@ export function readRoutes(
   }
   routes.endpoints.sort((a, b) => a.endpoint.at.span.startOffset - b.endpoint.at.span.startOffset);
   routes.complete &&= !collector.cut;
+  const hasRoutes = routes.endpoints.length + routes.mounts.length + routes.routers.length > 0;
+  if (collector.overflow && hasRoutes) routes.complete = false;
   return routes;
 }

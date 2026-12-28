@@ -1,6 +1,6 @@
 // El índice, los endpoints y la cobertura.
 import type { ProjectModel } from "../../model/project";
-import { codeSpan, flat, inline, table } from "../markdown";
+import { codeSpan, inline, prose, table } from "../markdown";
 import type { Reference, ReferenceModule } from "../reference/build";
 import { CERTAINTY, REASONS, TEXTS } from "../texts";
 import { isCutByTime, unreadSources } from "../unread";
@@ -15,7 +15,8 @@ const link = (text: string, from: string, file: string) =>
   `[${text}](${href(from, { file, anchor: null })})`;
 
 function summaryOf({ doc }: ReferenceModule): string {
-  const text = flat(doc?.summary ?? "");
+  // Solo la prosa: un bloque de código no se junta con ella.
+  const text = prose(doc?.summary ?? "");
   if (text === "") return "";
   if (text.length <= MAX_SUMMARY) return `: ${inline(text)}`;
   // Sin dejar media pareja: un emoji no se parte.
@@ -82,16 +83,18 @@ export function endpointsPage(model: ProjectModel, targets: Targets): string {
         (a.path < b.path ? -1 : a.path > b.path ? 1 : 0) ||
         (a.method < b.method ? -1 : a.method > b.method ? 1 : 0),
     )
-    .map(({ method, path, handlerId, framework, confidence, at }) => [
-      method,
-      codeSpan(path, true),
-      `${linked(at.path, from, targets.modules.get(at.path), true)}, ${TEXTS.line} ${at.span.startLine}`,
-      handlerId === null
-        ? ""
-        : linked(names.get(handlerId) ?? "", from, targets.symbols.get(handlerId), true),
-      codeSpan(framework, true),
-      CERTAINTY[confidence],
-    ]);
+    .map(({ method, path, handlerId, framework, confidence, at }) => {
+      const target = handlerId === null ? undefined : targets.symbols.get(handlerId);
+      const handler = target?.title ?? names.get(handlerId ?? "") ?? "";
+      return [
+        method,
+        codeSpan(path, true),
+        `${linked(at.path, from, targets.modules.get(at.path), true)}, ${TEXTS.line} ${at.span.startLine}`,
+        handlerId === null ? "" : linked(handler, from, target, true),
+        codeSpan(framework, true),
+        CERTAINTY[confidence],
+      ];
+    });
   const headers = [
     TEXTS.method,
     TEXTS.path,
@@ -131,9 +134,10 @@ export function coveragePage(model: ProjectModel, targets: Targets): string {
     const symbol = symbols.get(symbolId);
     if (!symbol) return [];
     const path = paths.get(symbol.moduleId) ?? "";
+    const target = targets.symbols.get(symbolId);
     return [
       [
-        linked(symbol.qualifiedName, from, targets.symbols.get(symbolId), true),
+        linked(target?.title ?? symbol.qualifiedName, from, target, true),
         codeSpan(path, true),
         String(symbol.span.startLine),
         reasons.map((reason) => REASONS[reason]).join(", "),

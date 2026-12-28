@@ -21,6 +21,9 @@ const writtenAsAlias = (binding: Binding): binding is Value & { alias: Ref } =>
 
 const NEST_APPS = new Set(["INestApplication", "NestExpressApplication", "NestFastifyApplication"]);
 
+/** Lo que recibe una función y puede ser un enrutador, se sepa o no lo que es. */
+const isReceived = (binding: Binding) => binding.kind === "param" && !binding.isPrimitive;
+
 /** El nombre con el que algo sale de su paquete: `Router` en `express.Router`. */
 export function exportedName(imported: string, rest: readonly string[]): string | null {
   if (rest.length === 0) return imported;
@@ -55,12 +58,16 @@ function typed(specifier: string, name: string): Kind {
 export class Names {
   private readonly collector: Collector;
   private readonly kinds = new Map<Binding, Kind>();
-  /** Los que se devuelven desde su función. */
+  /** Los enrutadores, o lo recibido, que cada función devuelve. */
   private readonly returned = new Set<Binding>();
+  /** Las que devuelven uno de esos, con los suyos; `null`: es de fuera de ella. */
+  private readonly gives = new Map<string, Set<Binding> | null>();
+  /** Las que además devuelven otra cosa, o algo con dos valores: lo que den no es seguro. */
+  private readonly doubtful = new Set<string>();
+  /** A los que se les da más de un valor. */
+  private readonly several = new Set<Binding>();
   /** Cuántos enrutadores hay en cada función. */
   private readonly count = new Map<string, number>();
-  /** Las que devuelven un enrutador: su primer parámetro no es él. */
-  private readonly creators = new Set<string>();
   /** Las que reciben algo: un enrutador suyo que no devuelven no puede llamarse como ellas. */
   private readonly receivers = new Set<string>();
   /** A qué lleva cada alias, mirado una sola vez. */
@@ -72,23 +79,74 @@ export class Names {
 
   constructor(collector: Collector) {
     this.collector = collector;
-    for (const key of collector.reassigned) {
-      const { scope, asked } = collector.questions[key] ?? {};
-      const binding = scope && asked ? collector.bindings.get(scope)?.get(asked) : undefined;
+    for (const { key } of collector.reassigned) {
+      const binding = this.asked(key);
       if (binding) this.reassigned.add(binding);
     }
     this.assign();
+    this.countValues();
     this.deliver();
-    for (const { fn, ref } of collector.returns) {
-      const binding = this.lookup(ref);
-      if (binding && binding.fn === fn) this.returned.add(binding);
-    }
+    this.readReturns();
     for (const binding of this.all()) {
       if (binding.fn === "") continue;
       if (binding.kind === "param" && binding.first) this.receivers.add(binding.fn);
       if (!isRouter(this.kindOf(binding))) continue;
       this.count.set(binding.fn, (this.count.get(binding.fn) ?? 0) + 1);
-      if (this.returned.has(binding)) this.creators.add(binding.fn);
+    }
+  }
+
+  private asked(key: number): Binding | undefined {
+    const { scope, asked } = this.collector.questions[key] ?? {};
+    return scope && asked ? this.collector.bindings.get(scope)?.get(asked) : undefined;
+  }
+
+  /** Quién recibe más de un valor. Vaciarlo antes de dárselo, como `let a = null`, no cuenta. */
+  private countValues(): void {
+    const found = new Map<Binding, { values: number; first: number; emptied: number }>();
+    for (const { key, values, first, emptied } of this.collector.reassigned) {
+      const binding = this.asked(key);
+      if (!binding) continue;
+      const known = found.get(binding);
+      if (!known) found.set(binding, { values, first, emptied });
+      else {
+        known.values += values;
+        known.first = Math.min(known.first, first);
+        known.emptied = Math.max(known.emptied, emptied);
+      }
+    }
+    for (const [binding, { values, first, emptied }] of found) {
+      const declared = binding.kind === "value" && binding.noValue ? 0 : 1;
+      const isEmptied = emptied >= 0 && (declared > 0 || emptied > first);
+      if (declared + values + Number(isEmptied) > 1) this.several.add(binding);
+    }
+  }
+
+  private isSeveral(binding: Binding): boolean {
+    if (this.collector.overflow || this.several.has(binding)) return true;
+    return binding.kind === "value" && binding.several === true;
+  }
+
+  /** Qué enrutador da cada función, y si es seguro que da ese. */
+  private readReturns(): void {
+    for (const { fn, ref } of this.collector.returns) {
+      const binding = ref && this.lookup(ref);
+      if (!binding || !(isRouter(this.kindOf(binding)) || isReceived(binding))) {
+        this.doubtful.add(fn);
+        continue;
+      }
+      if (binding.fn !== fn) {
+        this.doubtful.add(fn);
+        if (!this.gives.has(fn)) this.gives.set(fn, null);
+        continue;
+      }
+      let own = this.gives.get(fn);
+      if (!own) {
+        own = new Set();
+        this.gives.set(fn, own);
+      }
+      own.add(binding);
+      this.returned.add(binding);
+      if (this.isSeveral(binding)) this.doubtful.add(fn);
     }
   }
 
@@ -107,7 +165,9 @@ export class Names {
       if (known && known.kind !== "value") continue;
       if (known?.call && this.kindOfCall(known.call)) continue;
       const module = scope.container !== null;
-      const declared = known ?? { name, fn: module ? "" : fn, offset, module, field: false };
+      const noValue = true as const;
+      const fresh = { name, fn: module ? "" : fn, offset, module, field: false, noValue };
+      const declared = known ?? fresh;
       names.set(name, { ...declared, kind: "value", call, type: known?.type ?? null, text: null });
     }
     this.followed.clear();
@@ -115,6 +175,8 @@ export class Names {
 
   /** ¿Es solo otro nombre de algo, y lo sigue siendo? */
   private isAlias(binding: Binding): binding is Value & { alias: Ref } {
+    // Con la lista de reasignados llena, de ninguno se sabe si lo sigue siendo.
+    if (this.collector.overflow) return false;
     return writtenAsAlias(binding) && !this.reassigned.has(binding);
   }
 
@@ -305,20 +367,28 @@ export class Names {
       // Con su tipo escrito ya es un enrutador, y lleva el nombre de los demás.
       const isTyped = isRouter(this.kindOf(binding));
       const name = isTyped ? this.routerName(binding) : this.madeName(binding);
-      yield { name, maker };
-    }
-    for (const { name, call } of this.collector.exported) {
-      const maker = this.makerName(call);
-      if (maker !== null) yield { name, maker, isExport: true };
+      yield { name, maker, ...(this.isSeveral(binding) && { isUnsure: true }) };
     }
   }
 
-  /** Los enrutadores que su función devuelve a la vista, o que pueden serlo: los que recibe. */
-  *returnedRouters(): Iterable<string> {
+  /** Los que salen del módulo con lo que da una llamada, sin ser un símbolo. */
+  *madeExports(): Iterable<RawMade> {
+    for (const [name, { call, values }] of this.collector.exported) {
+      const maker = call && this.makerName(call);
+      if (maker === null) continue;
+      const isUnsure = values > 1 || this.collector.overflow;
+      yield { name, maker, isExport: true, ...(isUnsure && { isUnsure }) };
+    }
+  }
+
+  /** Lo que da llamar a cada función, por su nombre; `isUnsure`: puede dar otra cosa. */
+  *returnedRouters(): Iterable<{ name: string; isUnsure: boolean }> {
+    const claimed = new Set<string>();
     for (const binding of this.returned) {
-      const received =
-        binding.kind === "param" && !binding.type && !binding.written && !binding.isPrimitive;
-      if (received || isRouter(this.kindOf(binding))) yield this.routerName(binding);
+      const name = this.routerName(binding);
+      // Dos con el nombre de la función: según lo que corra es uno u otro.
+      yield { name, isUnsure: claimed.has(name) || this.doubtful.has(binding.fn) };
+      claimed.add(name);
     }
   }
 
@@ -326,7 +396,8 @@ export class Names {
   *soleRouters(): Iterable<RawSole> {
     for (const binding of this.all()) {
       const { fn } = binding;
-      if (this.count.get(fn) !== 1 || !this.receivers.has(fn) || this.creators.has(fn)) continue;
+      // Solo es el último recurso: si se ve lo que devuelve, es eso.
+      if (this.count.get(fn) !== 1 || !this.receivers.has(fn) || this.gives.has(fn)) continue;
       if (isRouter(this.kindOf(binding))) yield { maker: fn, name: this.routerName(binding) };
     }
   }
@@ -341,10 +412,12 @@ export class Names {
     const { name, fn, offset } = binding;
     if (binding.field) return name;
     if (fn === "") return binding.module ? name : `/${name}@${offset}`;
-    if (binding.kind === "param" && binding.first) return fn;
     if (this.returned.has(binding)) return fn;
-    if (this.count.get(fn) === 1 && !this.receivers.has(fn)) return fn;
-    return `${fn}/${name}@${offset}`;
+    const own = `${fn}/${name}@${offset}`;
+    // El nombre de la función es de lo que devuelve, y es otro.
+    if (this.gives.has(fn)) return own;
+    if (binding.kind === "param" && binding.first) return fn;
+    return this.count.get(fn) === 1 && !this.receivers.has(fn) ? fn : own;
   }
 
   /** Todos los enrutadores del archivo, con su marco. */
@@ -377,8 +450,10 @@ export class Names {
       const fromFramework = ["express", "fastify"].includes(binding.specifier);
       const isShort = binding.name.length <= MAX_NAME;
       router = binding.module && !fromFramework && isShort ? binding.name : null;
-    } else if (binding.kind === "param" && binding.first && binding.fn !== "") {
-      router = this.creators.has(binding.fn) ? null : binding.fn;
+    } else if (binding.kind === "param" && binding.fn !== "") {
+      // Lo que se devuelve es de la función; el primero, solo si ella no da otra cosa.
+      const isFirst = binding.first && !this.gives.has(binding.fn);
+      if (this.returned.has(binding) || isFirst) router = binding.fn;
     }
     return router === null ? null : { framework: null, router, isRoot: false };
   }

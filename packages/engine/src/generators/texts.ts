@@ -54,6 +54,7 @@ export const TEXTS = {
   line: "línea",
   lineHeader: "Línea",
   lines: "líneas",
+  unknownError: "Un error sin tipo escrito",
   deprecated: "Obsoleto",
   parameter: "Parámetro",
   rest: "resto",

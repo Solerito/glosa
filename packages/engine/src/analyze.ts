@@ -5,6 +5,7 @@ import type { ExtractInput, FileExtraction, ProjectFiles } from "./adapters/type
 import { measureCoverage } from "./analysis/coverage";
 import { extractFacts } from "./analysis/facts/facts";
 import { readSchemas, type SchemaResult } from "./analysis/schemas/read";
+import { IDENTITY } from "./generators/identity";
 import type { OpenedInput, ReadResult } from "./input/open";
 import { type LinkResult, linkProject } from "./linking/link";
 import type { InventoryFile } from "./model/input";
@@ -666,7 +667,7 @@ class Analysis {
       coverage: { documented: 0, total: 0, byModule: [], missing: [] },
       diagnostics: found,
     };
-    model.coverage = measureCoverage(model);
+    model.coverage = measureCoverage(model, IDENTITY);
     return { model, sources: this.sources };
   }
 }

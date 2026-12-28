@@ -43,15 +43,23 @@ export function fences(lines: readonly string[]): ReadonlyMap<number, number> {
 /** Cuatro espacios o un tabulador: código sangrado. */
 const INDENTED = /^(?: {4}| {0,3}\t)/;
 
+/** Tras `::` o una directiva de reStructuredText, lo de debajo cuenta por su sangría. */
+const ANNOUNCES = /(?:::|(?:^|\n)[ \t]*\.\.[ \t]+[a-z-]{1,30}::[^\n]*)$/;
+
 /**
  * Las líneas de `[from, to)`, sin las que están en blanco en los extremos. La sangría de la primera
- * solo se quita si no llega a ser la de un bloque de código.
+ * solo se quita si no llega a ser la de un bloque de código, ni la anuncia lo de delante.
  */
-export function blockText(lines: readonly string[], from = 0, to = lines.length): string {
+export function blockText(
+  lines: readonly string[],
+  from = 0,
+  to = lines.length,
+  isAnnounced = false,
+): string {
   let start = from;
   while (start < to && (lines[start] as string).trim() === "") start += 1;
   const text = lines.slice(start, to).join("\n").trimEnd();
-  return INDENTED.test(text) ? text : text.trimStart();
+  return isAnnounced || INDENTED.test(text) ? text : text.trimStart();
 }
 
 /** El primer párrafo y lo demás. Una línea en blanco dentro de un bloque entre vallas no corta. */
@@ -63,8 +71,9 @@ export function paragraphs(lines: readonly string[]): { summary: string; descrip
   while (end < lines.length && (lines[end] as string).trim() !== "") {
     end = (blocks.get(end) ?? end) + 1;
   }
+  const summary = blockText(lines, start, end);
   return {
-    summary: blockText(lines, start, end),
-    description: blockText(lines, end),
+    summary,
+    description: blockText(lines, end, lines.length, ANNOUNCES.test(summary)),
   };
 }

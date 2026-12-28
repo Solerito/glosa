@@ -323,6 +323,7 @@ export function extractFile(input: ExtractInput, rules: LanguageRules): FileExtr
     ...(routes.aliases.length > 0 && { aliases: routes.aliases }),
     ...(routes.made.length > 0 && { made: routes.made }),
     ...(routes.returned.length > 0 && { returned: routes.returned }),
+    ...(routes.unsure.length > 0 && { unsure: routes.unsure }),
     ...(routes.sole.length > 0 && { sole: routes.sole }),
     diagnostics: warnings(),
   };

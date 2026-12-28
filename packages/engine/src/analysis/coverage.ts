@@ -22,6 +22,12 @@ const UNCOUNTED: ReadonlySet<SymbolKind> = new Set([
 const HIDDEN = new Set(["internal", "hidden", "ignore", "private"]);
 const COMPLEX = 10;
 
+/** De `generators/identity`, que `analysis` no puede importar: se la pasa quien une las piezas. */
+export interface Identity {
+  symbolKeys: (symbols: readonly SymbolNode[]) => ReadonlyMap<SymbolId, string>;
+  shownDeclarations: (declarations: readonly SymbolNode[]) => readonly SymbolNode[];
+}
+
 /** Las sobrecargas de un símbolo, que son una sola cosa. */
 interface Entry {
   /** El primero de ellos en el archivo. */
@@ -92,22 +98,28 @@ function incomingCalls(model: Model, tests: ReadonlySet<string>): Map<SymbolId, 
   return calls;
 }
 
-function entries(model: Model): Entry[] {
+function entries(model: Model, identity: Identity): Entry[] {
   const tests = new Set(model.files.filter((file) => file.isTest).map((file) => file.path));
   const paths = new Map(model.modules.map(({ id, path }) => [id, path]));
   const handlers = new Set(model.endpoints.map(({ handlerId }) => handlerId));
   const calls = incomingCalls(model, tests);
   const concealed = hiddenSymbols(model.symbols);
-  const found = new Map<string, Entry>();
+  const keys = identity.symbolKeys(model.symbols);
+  const found = new Map<string, { path: string; declarations: SymbolNode[] }>();
   for (const symbol of model.symbols) {
     const path = paths.get(symbol.moduleId);
     if (path === undefined || tests.has(path) || UNCOUNTED.has(symbol.kind)) continue;
-    const { moduleId, qualifiedName, kind, modifiers, doc } = symbol;
-    const key = JSON.stringify([moduleId, qualifiedName, kind, modifiers.includes("static")]);
-    let entry = found.get(key);
-    if (!entry) {
-      entry = {
-        first: symbol,
+    const key = keys.get(symbol.id) as string;
+    const group = found.get(key);
+    if (group) group.declarations.push(symbol);
+    else found.set(key, { path, declarations: [symbol] });
+  }
+  return [...found.values()]
+    .map(({ path, declarations }): Entry => {
+      // Lo que no sale en la página no la documenta ni decide su línea.
+      const shown = identity.shownDeclarations(declarations);
+      const entry = {
+        first: shown[0] as SymbolNode,
         path,
         exported: false,
         handles: false,
@@ -116,18 +128,21 @@ function entries(model: Model): Entry[] {
         calls: 0,
         complexity: 0,
       };
-      found.set(key, entry);
-    } else if (symbol.span.startOffset < entry.first.span.startOffset) entry.first = symbol;
-    entry.exported ||= symbol.exported;
-    entry.handles ||= handlers.has(symbol.id);
-    entry.documented ||= isDocumented(doc);
-    entry.hidden ||= concealed.has(symbol.id);
-    entry.calls += calls.get(symbol.id) ?? 0;
-    entry.complexity = Math.max(entry.complexity, symbol.callable?.complexity ?? 0);
-  }
-  return [...found.values()].filter(
-    ({ exported, handles, hidden }) => (exported || handles) && !hidden,
-  );
+      for (const symbol of shown) {
+        if (symbol.span.startOffset < entry.first.span.startOffset) entry.first = symbol;
+        entry.exported ||= symbol.exported;
+        entry.documented ||= isDocumented(symbol.doc);
+        entry.hidden ||= concealed.has(symbol.id);
+      }
+      // Quien la llama y quien la atiende cuentan para todas.
+      for (const symbol of declarations) {
+        entry.handles ||= handlers.has(symbol.id);
+        entry.calls += calls.get(symbol.id) ?? 0;
+        entry.complexity = Math.max(entry.complexity, symbol.callable?.complexity ?? 0);
+      }
+      return entry;
+    })
+    .filter(({ exported, handles, hidden }) => (exported || handles) && !hidden);
 }
 
 /** La fórmula de `PLAN.md` 4.2, con un decimal. */
@@ -150,8 +165,8 @@ function reasonsOf({ exported, handles, calls, complexity }: Entry): CoverageRea
   return reasons.flatMap(([applies, reason]) => (applies ? [reason] : []));
 }
 
-export function measureCoverage(model: Model): CoverageReport {
-  const counted = entries(model);
+export function measureCoverage(model: Model, identity: Identity): CoverageReport {
+  const counted = entries(model, identity);
   const modules = new Map<ModuleId, { path: string; documented: number; total: number }>();
   for (const { first, path, documented } of counted) {
     const module = modules.get(first.moduleId) ?? { path, documented: 0, total: 0 };

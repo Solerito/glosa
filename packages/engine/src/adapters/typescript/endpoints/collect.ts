@@ -124,7 +124,16 @@ export type Binding = {
 } /** `synthetic`: no está escrito así, es un miembro sacado de lo importado. */ & (
   | { kind: "import"; specifier: string; imported: string; synthetic?: boolean }
   /** `alias`: es otro nombre de eso, como `const t = app` o `const { Router } = express`. */
-  | { kind: "value"; call: Call | null; type: Ref | null; text: Part[] | null; alias?: Ref }
+  /** `noValue`: declarado sin darle nada. `several`: un campo al que se le da más de una cosa. */
+  | {
+      kind: "value";
+      call: Call | null;
+      type: Ref | null;
+      text: Part[] | null;
+      alias?: Ref;
+      noValue?: true;
+      several?: true;
+    }
   /** `from`: lo recibe de un `.then()`. `written`: su tipo está en el JSDoc. */
   | {
       kind: "param";
@@ -174,6 +183,24 @@ export interface Assigned {
   fn: string;
   offset: number;
 }
+
+/** Lo que se le da a un nombre ya declarado, por cada sitio desde el que se escribe. */
+export interface Written {
+  /** La pregunta que dice dónde se declara. */
+  key: number;
+  /** Cuántos valores, sin contar el dejarlo vacío; con 2 basta. */
+  values: number;
+  /** Dónde se le da el primero. */
+  first: number;
+  /** Dónde se vacía la última vez, como `a = null`; -1, nunca. */
+  emptied: number;
+}
+
+/** `null`, `undefined` y `void 0`: no es darle ni devolver nada. */
+const isEmpty = (node: SyntaxNode) =>
+  node.type === "null" ||
+  node.type === "undefined" ||
+  (node.type === "unary_expression" && node.childForFieldName("operator")?.type === "void");
 
 export type Receiver =
   { kind: "ref"; ref: Ref } | { kind: "field"; key: string } | { kind: "call"; call: Call };
@@ -246,9 +273,13 @@ export class Collector {
   /** Los campos, por `Clase.campo`. */
   readonly fields = new Map<string, Binding>();
   readonly calls: RouteCall[] = [];
-  readonly returns: { fn: string; ref: Ref }[] = [];
-  /** `export default crear()` y `exports.x = crear()`: lo que sale es lo que da la llamada. */
-  readonly exported: { name: string; call: Call }[] = [];
+  /** Cada `return` con valor. `ref: null`: no da un nombre que se conozca. */
+  readonly returns: { fn: string; ref: Ref | null }[] = [];
+  /**
+   * Lo que sale por cada nombre de CommonJS y por `export default`: la última llamada que se le da
+   * y cuántos valores.
+   */
+  readonly exported = new Map<string, { call: Call | null; values: number }>();
   readonly classes: Decorated[] = [];
   readonly assigned: Assigned[] = [];
   readonly questions: Question[] = [];
@@ -256,9 +287,14 @@ export class Collector {
   private readonly thens = new Map<number, Source>();
   readonly deliveries: Delivery[] = [];
   private readonly mayBeNest: boolean;
-  /** A quién se le vuelve a dar algo: la pregunta que dice dónde se declara cada uno. */
-  readonly reassigned: number[] = [];
-  private readonly written = new Map<Scope, Set<string>>();
+  /** A quién se le vuelve a dar algo. */
+  readonly reassigned: Written[] = [];
+  private readonly written = new Map<Scope, Map<string, Written>>();
+  /**
+   * Una lista interna se ha llenado: lo que dependa de ella es dudoso. Solo es un aviso si el
+   * archivo tiene rutas.
+   */
+  overflow = false;
   /** Las funciones del módulo: en `use`, son un middleware y no un prefijo. */
   readonly functions = new Set<string>();
   /** Los decoradores que cuelgan del `export`, por el nodo de la declaración. */
@@ -409,13 +445,15 @@ export class Collector {
       return;
     }
     const call = value && this.callOf(value);
+    const noValue = !value || isEmpty(value);
     const type = this.typeRef(declarator.childForFieldName("type"));
     const isText =
       constant && value && ["string", "template_string", "binary_expression"].includes(value.type);
     const text = isText ? partsOf(this.source, value, (found) => this.ask(found)) : null;
     const alias = value && !call && !type && !text ? this.aliasOf(value) : null;
     if (call || type || text || alias) {
-      this.bind(place, { kind: "value", call, type, text, ...(alias && { alias }), ...base });
+      const found = { call, type, text, ...(alias && { alias }), ...(noValue && { noValue }) };
+      this.bind(place, { kind: "value", ...found, ...base });
     }
   }
 
@@ -479,14 +517,21 @@ export class Collector {
     this.assigned.push({ name, key: this.ask(name), call, fn: place.fn, offset });
   }
 
-  /** `a = …`, `a ||= …` y `[a] = …`: deja de ser solo otro nombre de lo que era. */
-  reassign(left: SyntaxNode, place: Place): void {
+  /**
+   * `a = …`, `a ||= …`, `[a] = …` y `for (a of …)`: deja de ser solo otro nombre de lo que era, y
+   * recibe otro valor, salvo que sea una cadena sobre sí mismo, como `app = app.use(x)`.
+   */
+  reassign(left: SyntaxNode, right: SyntaxNode | null, place: Place): void {
+    const value = left.type === "identifier" && right ? this.value(right) : null;
+    let given: "value" | "empty" | "itself" = "value";
+    if (value && isEmpty(value)) given = "empty";
+    else if (value && this.isItself(value, this.text(left))) given = "itself";
     const pending = [left];
     for (let at = 0; at < pending.length; at += 1) {
       const node = pending[at] as SyntaxNode;
       const { type } = node;
       if (type === "identifier" || type === "shorthand_property_identifier_pattern") {
-        this.writtenTo(this.text(node), place.scope);
+        this.writtenTo(this.text(node), place.scope, given, left.startIndex);
       } else if (PATTERNS.has(type) && node.namedChildCount <= MAX_LIST) {
         const field = PATTERNS.get(type);
         const inner = field ? node.childForFieldName(field) : null;
@@ -496,20 +541,34 @@ export class Collector {
     }
   }
 
+  /** ¿Es el mismo, encadenado? */
+  private isItself(value: SyntaxNode, name: string): boolean {
+    const base = value.type === "call_expression" ? this.chainOf(value).base : value;
+    return base.type === "identifier" && this.text(base) === name;
+  }
+
   /** Una vez por nombre y sitio: la pregunta daría siempre lo mismo. */
-  private writtenTo(name: string, scope: Scope): void {
+  private writtenTo(name: string, scope: Scope, given: string, at: number): void {
     let names = this.written.get(scope);
     if (!names) {
-      names = new Set();
+      names = new Map();
       this.written.set(scope, names);
     }
-    if (names.has(name)) return;
-    if (this.reassigned.length >= MAX_CALLS) {
-      this.cut = true;
-      return;
+    let found = names.get(name);
+    if (!found) {
+      if (this.reassigned.length >= MAX_CALLS) {
+        this.overflow = true;
+        return;
+      }
+      found = { key: this.ask(name), values: 0, first: Number.MAX_SAFE_INTEGER, emptied: -1 };
+      names.set(name, found);
+      this.reassigned.push(found);
     }
-    names.add(name);
-    this.reassigned.push(this.ask(name));
+    if (given === "empty") found.emptied = at;
+    else if (given === "value") {
+      found.values = Math.min(2, found.values + 1);
+      found.first = Math.min(found.first, at);
+    }
   }
 
   /** `x.then((a) => …)`: `a` recibe lo que da `x` (R9). Y `x.then(f)`, lo recibe `f`. */
@@ -544,7 +603,7 @@ export class Collector {
       return;
     }
     if (this.deliveries.length >= MAX_CALLS) {
-      this.cut = true;
+      this.overflow = true;
       return;
     }
     this.deliveries.push({ from, handler, start: node.startIndex, end: node.endIndex });
@@ -630,10 +689,16 @@ export class Collector {
     const name = `${place.owner.qualifiedName}.${property}`;
     const call = written && this.callOf(this.value(written));
     const type = this.typeRef(annotation);
-    if (!call && !type) return;
     const known = this.fields.get(name);
     const before = known?.kind === "value" ? known : null;
+    // `this.api = make()` y luego otra cosa.
+    const several = before?.several ?? (before?.call && written ? true : undefined);
+    if (!call && !type) {
+      if (before && several) before.several = several;
+      return;
+    }
     this.fields.set(name, {
+      ...(several && { several }),
       kind: "value",
       call: call ?? before?.call ?? null,
       type: type ?? before?.type ?? null,
@@ -647,22 +712,27 @@ export class Collector {
   }
 
   returned(node: SyntaxNode, fn: string): void {
-    const [value] = namedChildren(node);
-    if (!value || fn === "") return;
+    const [written] = namedChildren(node);
+    if (!written || fn === "") return;
+    const value = this.value(written);
+    if (isEmpty(value)) return;
     // `return r`, y `return r.use(x)`, que da el mismo.
-    const ref = this.aliasOf(unwrap(value));
-    if (ref && ref.rest.length === 0) this.returns.push({ fn, ref });
+    const ref = this.aliasOf(value);
+    this.returns.push({ fn, ref: ref && ref.rest.length === 0 ? ref : null });
   }
 
   exportedCall(name: string, written: SyntaxNode): void {
     const value = this.value(written);
-    if (value.type !== "call_expression" || requiredPath(this.source, value) !== null) return;
-    if (this.exported.length >= MAX_CALLS) {
-      this.cut = true;
+    const known = this.exported.get(name);
+    // El `exports.x = void 0` que se escribe antes no es un valor.
+    if (!known && isEmpty(value)) return;
+    if (!known && this.exported.size >= MAX_CALLS) {
+      this.overflow = true;
       return;
     }
-    const call = this.callOf(value);
-    if (call) this.exported.push({ name, call });
+    const isCall = value.type === "call_expression" && requiredPath(this.source, value) === null;
+    const call = (isCall ? this.callOf(value) : null) ?? known?.call ?? null;
+    this.exported.set(name, { call, values: (known?.values ?? 0) + 1 });
   }
 
   /** Lo que hay debajo de una cadena de llamadas. Cada tramo se mira una sola vez. */

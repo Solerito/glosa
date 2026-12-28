@@ -1,6 +1,7 @@
 // Una caja por tipo con miembros y líneas de herencia (R14 y R15 de la 2.5).
 import type { DiagramGraph } from "../../model/output";
 import type { ProjectModel, SymbolKind, SymbolNode } from "../../model/project";
+import { symbolKeys } from "../identity";
 import { assemble, type Box, Lines } from "./graph";
 import { KeyMap } from "./key-map";
 import { folderOf, modulesInScope } from "./scope";
@@ -47,14 +48,11 @@ export function classesDiagram(
   const indexes = new KeyMap<number>();
   /** Las partes de un mismo tipo (una interfaz, una `partial`) son una caja, como en la referencia. */
   const declared = new KeyMap<number>();
+  const keys = symbolKeys(model.symbols);
   for (const symbol of model.symbols) {
     const path = BOXES.has(symbol.kind) ? paths.get(symbol.moduleId) : undefined;
     if (path === undefined) continue;
-    const { moduleId, qualifiedName, kind, modifiers, typeParameters } = symbol;
-    const key = JSON.stringify(
-      // `Result` y `Result<T>` son dos tipos.
-      [moduleId, qualifiedName, kind, modifiers.includes("static"), typeParameters.length],
-    );
+    const key = keys.get(symbol.id) as string;
     let at = declared.get(key);
     if (at === undefined) {
       at = found.length;

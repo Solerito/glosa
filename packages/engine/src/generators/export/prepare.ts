@@ -14,7 +14,8 @@ export function preparePages({ modules }: Reference): { plans: PagePlan[]; targe
   for (const { module, file, entries } of plans) {
     moduleTargets.set(module.path, { file, anchor: null });
     for (const { symbol, anchor } of entries) {
-      for (const { id } of symbol.declarations) symbolTargets.set(id, { file, anchor });
+      const target = { file, anchor, ...(symbol.title && { title: symbol.title }) };
+      for (const { id } of symbol.declarations) symbolTargets.set(id, target);
     }
   }
   return { plans, targets: { modules: moduleTargets, symbols: symbolTargets } };
