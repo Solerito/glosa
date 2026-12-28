@@ -68,11 +68,14 @@ export function oneLine(
   start: number,
   end: number,
   cuts: readonly Range[],
+  /** Trozos cuyos espacios son suyos, como los textos: se copian tal cual. En orden. */
+  kept: readonly Range[] = [],
 ): string {
   let out = "";
   let space = false;
   let afterCut = false;
   let next = firstIndex(cuts, (cut) => cut.end > start);
+  let keeping = firstIndex(kept, (range) => range.end > start);
   let at = start;
   while (at < end && out.length <= MAX_SIGNATURE) {
     const cut = cuts[next];
@@ -84,7 +87,9 @@ export function oneLine(
       next += 1;
       continue;
     }
-    if (isSpace(source, at)) {
+    while ((kept[keeping]?.end ?? Number.POSITIVE_INFINITY) <= at) keeping += 1;
+    const isKept = (kept[keeping]?.start ?? Number.POSITIVE_INFINITY) <= at;
+    if (!isKept && isSpace(source, at)) {
       // El hueco que deja un corte se va con él: `(@a x)` queda `(x)`.
       space ||= !afterCut;
     } else {

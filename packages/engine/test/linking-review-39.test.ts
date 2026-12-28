@@ -162,6 +162,21 @@ describe("145: un submódulo de un paquete traído entero", () => {
   });
 });
 
+describe("24: lo que se abre para todo el proyecto no se lleva lo privado de un archivo", () => {
+  it("con `global using static`, pregunte quien pregunte primero", async () => {
+    const found = await calls({
+      "a.cs":
+        "file static class Helpers { public static void Log() { } }\nclass A { void F() { Log(); } }",
+      "b.cs": "class B { void F() { Log(); } }",
+      "c.cs": "public static class Helpers { public static void Log() { } }",
+      "g.cs": "global using static Helpers;",
+    });
+    expect(found.filter((line) => line.startsWith("b.cs#"))).toEqual([
+      "b.cs#B.F calls c.cs#Helpers.Log",
+    ]);
+  });
+});
+
 describe("102: miles de símbolos con el mismo nombre no cuestan el cuadrado", () => {
   const many = <T>(count: number, of: (at: number) => T): T[] =>
     Array.from({ length: count }, (_, at) => of(at));
@@ -211,7 +226,43 @@ describe("102: miles de símbolos con el mismo nombre no cuestan el cuadrado", (
           `namespace N; public class B : I { public void X() { } } public interface I { } class U${at} : B { ${many(10, (k) => `void M${k}(B b) { b.X(); new B(); }`).join(" ")} }`,
         ]),
     ],
+    [
+      "la misma extensión en una clase `file` de cada archivo",
+      (size) =>
+        files(size, (at) => [
+          `p${at}.cs`,
+          `file static class E { public static void X(this string s) { } } class U${at} { ${many(10, (k) => `void M${k}(string s) { s.X(); }`).join(" ")} }`,
+        ]),
+    ],
+    [
+      "cada extensión en su espacio de nombres, todos abiertos para todo el proyecto",
+      (size) => ({
+        "g.cs": many(size, (at) => `global using N${at};`).join("\n"),
+        ...files(size, (at) => [
+          `p${at}.cs`,
+          `namespace N${at}; static class E { public static void X(this string s) { } } class U { ${many(10, (k) => `void M${k}(string s) { s.X(); M0(s); }`).join(" ")} }`,
+        ]),
+      }),
+    ],
   ];
+
+  it("una extensión se sigue encontrando por el espacio propio, un `using` o su archivo", async () => {
+    const written = files(20, (at) => [
+      `n${at}.cs`,
+      `namespace N${at}; public static class E { public static void X(this string s) { } }`,
+    ]);
+    written["a.cs"] = "using N7;\nclass A { void F(string s) { s.X(); } }";
+    written["b.cs"] = "namespace N3.Deep; class B { void F(string s) { s.X(); } }";
+    written["c.cs"] =
+      "static partial class C { static void F(string s) { s.Y(); } }\nfile static class H { public static void Y(this string s) { } }";
+    written["d.cs"] = "class D { void F(string s) { s.Y(); } }";
+    const found = await relations(written);
+    expect(found.filter((line) => line.includes(" calls ")).sort()).toEqual([
+      "a.cs#A.F calls n7.cs#E.X inferred",
+      "b.cs#B.F calls n3.cs#E.X inferred",
+      "c.cs#C.F calls c.cs#H.Y inferred",
+    ]);
+  });
 
   // Guarda del tope de tipos repetidos: la relación sigue saliendo, hacia el primero.
   it("con cuarenta tipos repetidos, la llamada sigue yendo al primero como probable", async () => {

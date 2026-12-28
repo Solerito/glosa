@@ -232,6 +232,121 @@ public static class Api { public static void MapShop(this IEndpointRouteBuilder 
   });
 });
 
+describe("122: solo es la aplicación la tubería que se sabe de dónde sale", () => {
+  const X = 'UseEndpoints(e => e.MapGet("/x", () => 1));';
+  const startup = (body: string) => `public class Startup {
+  public void Configure(IApplicationBuilder app) { ${body} }
+}`;
+
+  it.each([
+    ["una rama de `app.New()`", `${APP}IApplicationBuilder branch = app.New(); branch.${X}`],
+    ["una variable de un valor que no se entiende", `${APP}IApplicationBuilder b = Make(); b.${X}`],
+    [
+      "una a la que luego se le asigna otra",
+      `${APP}IApplicationBuilder b = app; b = app.New(); b.${X}`,
+    ],
+    [
+      "el parámetro de un método al que nadie llama",
+      `class A { void F(IApplicationBuilder b) { b.${X} } }`,
+    ],
+    [
+      "el de una lambda que no es de `Configure`",
+      `${APP}app.UseWhen(c => true, (IApplicationBuilder b) => b.${X});`,
+    ],
+    [
+      "lo que registra una extensión dentro de su `UseEndpoints`",
+      `public static class Api {
+  public static void A(IApplicationBuilder b) => b.UseEndpoints(e => e.MapShop());
+  public static void MapShop(this IEndpointRouteBuilder r) => r.MapGet("/x", () => 1);
+}`,
+    ],
+  ])("%s: probable", async (_, source) => {
+    expect(await lines(source)).toEqual(["GET /x inferred -"]);
+  });
+
+  it.each([
+    [
+      "un ayudante al que llama el `Configure` de arranque",
+      startup(`ConfigureApi(app); } private void ConfigureApi(IApplicationBuilder b) { b.${X}`),
+    ],
+    [
+      "una extensión llamada sobre la aplicación",
+      `${APP}app.UseAdmin();
+public static class Api { public static void UseAdmin(this IApplicationBuilder b) => b.${X} }`,
+    ],
+    [
+      "una función local llamada con la aplicación",
+      `${APP}Setup(app);\nstatic void Setup(IApplicationBuilder b) => b.${X}`,
+    ],
+    [
+      "un método que devuelve la tubería que recibe",
+      `${APP}app.Ready().${X}
+public static class Api { public static IApplicationBuilder Ready(this IApplicationBuilder b) { return b.UseRouting(); } }`,
+    ],
+    [
+      "una extensión encadenada desde el `Configure` de arranque",
+      `${startup("app.UseRouting().UseAdmin();")}
+public static class Api { public static void UseAdmin(this IApplicationBuilder b) => b.${X} }`,
+    ],
+    [
+      "un ayudante que llama a otro",
+      startup(
+        `A(app); } private void A(IApplicationBuilder a) { B(a); } private void B(IApplicationBuilder b) { b.${X}`,
+      ),
+    ],
+    ["una variable con la aplicación", `${APP}IApplicationBuilder b = app; b.${X}`],
+    ["asignarle su `UseX`", startup(`app = app.UseRouting(); app.${X}`)],
+    ["un `var` de su `UseX`", startup(`var b = app.UseRouting(); b.${X}`)],
+    ["una conversión", startup(`((IApplicationBuilder)app).${X}`)],
+    [
+      "el `Configure` del host con dos parámetros",
+      `${HOST}builder.WebHost.Configure((context, app) => app.${X});`,
+    ],
+  ])("%s: segura", async (_, source) => {
+    expect(await lines(source)).toEqual(["GET /x exact -"]);
+  });
+
+  it.each([
+    ["un verbo", `class A { void F(IApplicationBuilder app) { app.MapGet("/x", () => 1); } }`],
+    ["un grupo", startup('app.MapGroup("/g").MapGet("/x", () => 1);')],
+  ])("sobre la tubería misma, %s no declara nada", async (_, source) => {
+    expect(await lines(source)).toEqual([]);
+  });
+
+  it("una cadena de miles de `UseEndpoints` no cuesta el cuadrado", async () => {
+    const source = (count: number) => `${APP}app${".UseEndpoints(a)".repeat(count)};`;
+    const measure = async (count: number) => {
+      const written = source(count);
+      let best = Number.POSITIVE_INFINITY;
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        const start = performance.now();
+        await extract(written, "a.cs");
+        best = Math.min(best, performance.now() - start);
+      }
+      return best;
+    };
+    const small = await measure(2_000);
+    const big = await measure(8_000);
+    expect(big).toBeLessThan(Math.max(8 * small, 400));
+  }, 60_000);
+});
+
+describe("83: el prefijo que devuelve una extensión encadenada", () => {
+  const api = `public static class Api {
+  public static RouteGroupBuilder Api1(this IEndpointRouteBuilder b) => b.MapGroup("/api").V1();
+  public static RouteGroupBuilder V1(this RouteGroupBuilder g) => g.MapGroup("/v1");
+}`;
+
+  it.each([
+    ["encadenada", 'app.Api1().MapGet("/x", () => 1);'],
+    ["en una variable", 'var g = app.Api1(); g.MapGet("/x", () => 1);'],
+  ])("%s, no sale nunca incompleto y seguro", async (_, use) => {
+    const found = await lines(`${APP}${use}\n${api}`);
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatch(/^GET \/api\/v1\/x exact -$|^GET \S+ inferred -$/);
+  });
+});
+
 describe("39: un `UseX` propio que devuelve otro sitio", () => {
   const source = `${APP}app.UseApiGroup().MapGet("/a", () => 1);
 public static class Api {

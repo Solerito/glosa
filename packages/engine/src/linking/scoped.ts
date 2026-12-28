@@ -30,7 +30,8 @@ const MAX_PART_FILES = 16;
 /**
  * Tipos con el mismo nombre completo que no se funden en uno. Más de uno en el mismo proyecto no
  * compila; con miles, recorrerlos en cada archivo sería cuadrático. Se miran los primeros por orden,
- * que son más que `MAX_CANDIDATES`: la relación sigue saliendo, hacia el primero y como probable.
+ * que son más que `MAX_CANDIDATES`: quien nombra el tipo sigue enlazando hacia el primero, como
+ * probable. Lo que solo está en los demás, como un método de uno de ellos, no sale, y sin aviso.
  */
 const MAX_SAME_NAME = 32;
 /** Cualquier número de argumentos genéricos. */
@@ -96,10 +97,13 @@ interface Methods {
   doubtful: boolean;
 }
 
-interface Extension {
-  symbol: ExtractedSymbol;
-  space: string;
-  only: ModuleId | null;
+/** Las extensiones de un nombre, por espacio. */
+type BySpace = Map<string, ExtractedSymbol[]>;
+
+/** Desde qué archivo se miran los tipos; sin ninguno, no se ven los de un solo archivo. */
+interface Viewer {
+  id: ModuleId | null;
+  unit: string;
 }
 
 /** Los tipos de un nombre en un espacio: los que ven todos, y los de un solo archivo. */
@@ -184,8 +188,17 @@ export class Scoped {
   private readonly grouped = new WeakMap<readonly SpacedType[], Group[]>();
   private readonly unknownBases = new Map<Group, boolean>();
   private readonly memberTypes = new Map<SymbolId, TypeRef>();
-  /** Por nombre y por espacio. */
-  private readonly extensions = new Map<string, Map<string, Extension[]>>();
+  /** Las que se ven desde cualquier archivo, por nombre. */
+  private readonly extensions = new Map<string, BySpace>();
+  /** Las de clases que solo se ven en su archivo, por archivo y nombre. */
+  private readonly localExtensions = new Map<ModuleId, Map<string, BySpace>>();
+  /** De una lista, las primeras que admiten tantos argumentos. */
+  private readonly admitted = new Map<
+    ExtractedSymbol[],
+    Map<number | undefined, ExtractedSymbol[]>
+  >();
+  /** Las de los espacios que abre un proyecto o un archivo. */
+  private readonly reached = new Map<string, ExtractedSymbol[]>();
   private readonly extended = new Map<string, ExtractedSymbol[]>();
   private readonly statics = new Map<string, Group[]>();
   private readonly groupIds = new Map<Group, number>();
@@ -220,14 +233,19 @@ export class Scoped {
         if (!symbol) continue;
         const space = this.spaceOf(table, id);
         const only = tables.groupOf(id)?.only ?? null;
-        let bySpace = this.extensions.get(symbol.name);
+        let byName = only === null ? this.extensions : this.localExtensions.get(only);
+        if (!byName) {
+          byName = new Map();
+          this.localExtensions.set(only as ModuleId, byName);
+        }
+        let bySpace = byName.get(symbol.name);
         if (!bySpace) {
           bySpace = new Map();
-          this.extensions.set(symbol.name, bySpace);
+          byName.set(symbol.name, bySpace);
         }
         const same = bySpace.get(space);
-        if (same) same.push({ symbol, space, only });
-        else bySpace.set(space, [{ symbol, space, only }]);
+        if (same) same.push(symbol);
+        else bySpace.set(space, [symbol]);
       }
     }
   }
@@ -308,8 +326,8 @@ export class Scoped {
 
   /**
    * ¿Es del proyecto lo que abre? Un espacio de nombres declarado, también relativo a aquel en el que
-   * se está; en un `using static` o un alias, también un tipo de uno. Que exista el que lo contiene
-   * no basta: `Ardalis.Foo` no hace propio `Ardalis.ApiEndpoints`.
+   * se está; en un `using static` o un alias, también un tipo suyo. Que exista el espacio que lo
+   * contiene no basta: `Ardalis.Foo` no hace propio `Ardalis.ApiEndpoints`, ni `Ardalis.Result`.
    */
   isOwnName(table: ModuleTable, specifier: string): boolean {
     let found = this.ownNames.get(table);
@@ -319,7 +337,8 @@ export class Scoped {
         const isType = alias !== null || isStatic;
         for (const space of chainOf(within)) {
           const full = join(space, name);
-          if (this.tables.spaces.has(full) || (isType && this.tables.spaces.has(parentOf(full)))) {
+          const isOwnType = isType && this.absolute(full, ANY_ARITY, table)?.kind === "type";
+          if (this.tables.spaces.has(full) || isOwnType) {
             found.add(name);
             break;
           }
@@ -333,11 +352,6 @@ export class Scoped {
   /** ¿Está abierto ese espacio en el archivo o en todo su proyecto? */
   opens(table: ModuleTable, space: string): boolean {
     const [own, shared] = this.openedBy(table);
-    return own.spaces.has(space) || shared.spaces.has(space);
-  }
-
-  private isOpen(place: Place, space: string): boolean {
-    const [own, shared] = this.openedBy(place.table);
     return own.spaces.has(space) || shared.spaces.has(space);
   }
 
@@ -367,12 +381,12 @@ export class Scoped {
    * De los de un espacio, lo que solo se ve en el archivo gana; si no hay, los del propio proyecto
    * si hay alguno.
    */
-  private own(named: Named | undefined, { id, unit }: ModuleTable, arity: number): SpacedType[] {
+  private own(named: Named | undefined, { id, unit }: Viewer, arity: number): SpacedType[] {
     if (!named) return [];
     const fits = (type: SpacedType) => arity === ANY_ARITY || type.arity === arity;
     // Sin nada de este archivo, es lo mismo desde todo el proyecto: un tipo repetido en miles de
     // archivos no se vuelve a filtrar en cada uno.
-    const local = named.local.get(id);
+    const local = id === null ? undefined : named.local.get(id);
     let known = this.sameName.get(named);
     if (!known) {
       known = new Map();
@@ -443,7 +457,7 @@ export class Scoped {
       const inner = join(space, name);
       if (this.tables.spaces.has(inner)) return { kind: "space", name: inner };
       const local = own.innerAliases.get(space)?.get(name);
-      if (local !== undefined && local !== name) return this.absolute(local, arity, place);
+      if (local !== undefined && local !== name) return this.absolute(local, arity, table);
       const opened: SpacedType[] = [];
       for (const other of own.inner.get(space) ?? []) {
         if (!this.steps.spend()) return null;
@@ -452,7 +466,7 @@ export class Scoped {
       if (opened.length > 0) return this.typed(opened, arity);
     }
     const alias = own.aliases.get(name) ?? shared.aliases.get(name);
-    if (alias !== undefined && alias !== name) return this.absolute(alias, arity, place);
+    if (alias !== undefined && alias !== name) return this.absolute(alias, arity, table);
     const found: SpacedType[] = [];
     // Se recorre lo más corto: lo abierto o los espacios que tienen ese nombre.
     const opened = own.spaces.size + shared.spaces.size;
@@ -465,10 +479,10 @@ export class Scoped {
     return found.length > 0 ? this.typed(found, arity) : null;
   }
 
-  private step(from: Entity, name: string, arity: number, table: ModuleTable): Entity | null {
+  private step(from: Entity, name: string, arity: number, viewer: Viewer): Entity | null {
     if (!this.steps.spend()) return null;
     if (from.kind === "space") {
-      const found = this.own(this.typesBySpace(name).get(from.name), table, arity);
+      const found = this.own(this.typesBySpace(name).get(from.name), viewer, arity);
       if (found.length > 0) return this.typed(found, arity);
       const inner = join(from.name, name);
       return this.tables.spaces.has(inner) ? { kind: "space", name: inner } : null;
@@ -478,12 +492,12 @@ export class Scoped {
   }
 
   /** Un nombre completo, desde el espacio global. */
-  private absolute(dotted: string, arity: number, place: Place): Entity | null {
+  private absolute(dotted: string, arity: number, viewer: Viewer): Entity | null {
     let found: Entity | null = { kind: "space", name: "" };
     const parts = dotted.split(".", MAX_PARTS);
     for (const [at, part] of parts.entries()) {
       const wanted = at === parts.length - 1 ? arity : ANY_ARITY;
-      found = found && this.step(found, part, wanted, place.table);
+      found = found && this.step(found, part, wanted, viewer);
     }
     return found;
   }
@@ -506,7 +520,7 @@ export class Scoped {
     const parts = (rooted ?? written).split(".", MAX_PARTS + 1);
     let found: Entity | null = null;
     if (parts.length > MAX_PARTS || !this.steps.spend()) found = null;
-    else if (rooted !== null) found = this.absolute(rooted, arity, place);
+    else if (rooted !== null) found = this.absolute(rooted, arity, place.table);
     else {
       const last = parts.length - 1;
       found = this.first(place, parts[0] as string, last === 0 ? arity : ANY_ARITY);
@@ -721,7 +735,7 @@ export class Scoped {
     const rooted = fromRoot(place.table, root);
     let found: Entity | null =
       rooted !== null
-        ? this.absolute(rooted, ANY_ARITY, place)
+        ? this.absolute(rooted, ANY_ARITY, place.table)
         : // Sin argumentos escritos es el no genérico, si lo hay.
           (this.first(place, root, parts.length === 1 ? arity : 0) ??
           this.first(place, root, ANY_ARITY));
@@ -836,35 +850,100 @@ export class Scoped {
     { name, args, builtinName }: RawReference,
     receiver: readonly Group[],
   ): Outcome | null {
-    const bySpace = this.extensions.get(name);
+    const shared = this.extensions.get(name);
+    const local = this.localExtensions.get(place.table.id)?.get(name);
     // `Select` sobre algo de fuera es el de LINQ.
-    if (!bySpace || (builtinName && receiver.length === 0)) return null;
+    if ((!shared && !local) || (builtinName && receiver.length === 0)) return null;
     const key = `${this.placeKey(place)} ${args} ${name}`;
     let found = this.extended.get(key);
     if (!found) {
-      found = this.extensionsSeen(place, bySpace, args === undefined ? undefined : args + 1);
+      const count = args === undefined ? undefined : args + 1;
+      found = this.extensionsSeen(place, name, shared, local, count);
       this.extended.set(key, found);
     }
     return found.length > MAX_CANDIDATES ? null : this.outcome(found, true);
   }
 
+  /**
+   * Las que se ven desde aquí, hasta una más de las que dicen cuál es. Lo que abre un proyecto se
+   * mira una vez por nombre, y no una por archivo ni por llamada: el coste no depende de cuántas se
+   * llamen igual.
+   */
   private extensionsSeen(
     place: Place,
-    bySpace: ReadonlyMap<string, readonly Extension[]>,
+    name: string,
+    shared: BySpace | undefined,
+    local: BySpace | undefined,
     args: number | undefined,
   ): ExtractedSymbol[] {
+    const [mine, theirs] = this.openedBy(place.table);
     const chain = new Set(chainOf(place.space));
-    const found: ExtractedSymbol[] = [];
-    for (const [space, list] of bySpace) {
-      if (!this.steps.spend()) break;
-      if (!chain.has(space) && !this.isOpen(place, space)) continue;
-      for (const { symbol, only } of list) {
-        if (!this.steps.spend()) return found;
-        if (only !== null && only !== place.table.id) continue;
-        if (!fits(symbol, args)) continue;
-        found.push(symbol);
-        if (found.length > MAX_CANDIDATES) return found;
+    const { path, unit } = place.table;
+    const found = new Set<ExtractedSymbol>();
+    const add = (symbols: readonly ExtractedSymbol[]) => {
+      for (const symbol of symbols) {
+        if (found.size > MAX_CANDIDATES) return;
+        found.add(symbol);
       }
+    };
+    const call = `${args} ${name}`;
+    const file = `${path.length} ${path}`;
+    if (shared) {
+      add(this.reach(shared, [chain], args));
+      const project = `u${unit.length} ${unit} ${call}`;
+      add(this.reachedOnce(project, () => this.reach(shared, [theirs.spaces], args)));
+      const own = `f${file} ${call}`;
+      add(this.reachedOnce(own, () => this.reach(shared, [mine.spaces], args)));
+    }
+    if (local) {
+      const visible = [chain, mine.spaces, theirs.spaces];
+      const own = `l${file} ${place.space.length} ${place.space} ${call}`;
+      add(this.reachedOnce(own, () => this.reach(local, visible, args)));
+    }
+    return [...found];
+  }
+
+  private reachedOnce(key: string, find: () => ExtractedSymbol[]): ExtractedSymbol[] {
+    let found = this.reached.get(key);
+    if (!found) {
+      found = find();
+      this.reached.set(key, found);
+    }
+    return found;
+  }
+
+  /** Las de los espacios a la vista. Se recorre lo más corto: ellos o los que tienen ese nombre. */
+  private reach(
+    bySpace: BySpace,
+    visible: readonly ReadonlySet<string>[],
+    args: number | undefined,
+  ): ExtractedSymbol[] {
+    const found = new Set<ExtractedSymbol>();
+    const size = visible.reduce((total, spaces) => total + spaces.size, 0);
+    const spaces = size < bySpace.size ? visible.flatMap((one) => [...one]) : bySpace.keys();
+    for (const space of spaces) {
+      if (found.size > MAX_CANDIDATES || !this.steps.spend()) break;
+      if (!visible.some((one) => one.has(space))) continue;
+      for (const symbol of this.admittedOf(bySpace.get(space), args)) found.add(symbol);
+    }
+    return [...found];
+  }
+
+  private admittedOf(
+    symbols: ExtractedSymbol[] | undefined,
+    args: number | undefined,
+  ): ExtractedSymbol[] {
+    if (!symbols) return [];
+    let known = this.admitted.get(symbols);
+    if (!known) {
+      known = new Map();
+      this.admitted.set(symbols, known);
+    }
+    let found = known.get(args);
+    if (!found) {
+      this.steps.spend(symbols.length);
+      found = firstOf(symbols, (symbol) => fits(symbol, args));
+      known.set(args, found);
     }
     return found;
   }
@@ -946,19 +1025,20 @@ export class Scoped {
     const [own, shared] = this.openedBy(place.table);
     const { path, unit } = place.table;
     const mine = this.staticsNamed(place.table, own, `f${path.length} ${path} ${name}`, name);
-    const theirs = this.staticsNamed(place.table, shared, `u${unit.length} ${unit} ${name}`, name);
+    // Lo compartido no ve lo de ningún archivo: se recuerda para todos los del proyecto.
+    const anyFile = { id: null, unit };
+    const theirs = this.staticsNamed(anyFile, shared, `u${unit.length} ${unit} ${name}`, name);
     return theirs.length === 0 ? mine : [...mine, ...theirs];
   }
 
-  private staticsNamed(table: ModuleTable, { statics }: Opened, key: string, name: string) {
+  private staticsNamed(viewer: Viewer, { statics }: Opened, key: string, name: string) {
     if (statics.size === 0) return [];
     let found = this.statics.get(key);
     if (found) return found;
     found = [];
-    const root = { table, group: null, space: "" };
     for (const full of statics) {
       if (!this.steps.spend()) return [];
-      const types = this.absolute(full, ANY_ARITY, root);
+      const types = this.absolute(full, ANY_ARITY, viewer);
       for (const group of types?.kind === "type" ? types.groups : []) {
         const member = group.members.get(name);
         if (member) found.push(member);
@@ -1116,7 +1196,9 @@ export class Scoped {
     const wanted = parts.length === 1 ? arity : ANY_ARITY;
     const rooted = fromRoot(place.table, root);
     let found =
-      rooted !== null ? this.absolute(rooted, wanted, place) : this.first(place, root, wanted);
+      rooted !== null
+        ? this.absolute(rooted, wanted, place.table)
+        : this.first(place, root, wanted);
     for (let at = 1; found?.kind === "space" && at < parts.length; at += 1) {
       found = this.step(found, parts[at] as string, ANY_ARITY, place.table);
     }

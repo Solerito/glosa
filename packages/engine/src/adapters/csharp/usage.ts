@@ -74,8 +74,8 @@ interface Frame {
   condition: SyntaxNode | null;
   /** En las sentencias de primer nivel, fuera de toda función. */
   isTop: boolean;
-  /** En un método que recibe un sitio de rutas: cuál, para saber qué devuelve. */
-  returning?: { symbol: SymbolId; received: string | null } | undefined;
+  /** En un método que recibe un sitio de rutas o una tubería: cuál, para saber qué devuelve. */
+  returning?: { symbol: SymbolId; received: string | null; isPipeline: boolean } | undefined;
 }
 
 interface Receiver {
@@ -164,7 +164,12 @@ class Walk {
   private readonly namespaces: Namespaces;
   private readonly minimal: Minimal;
   private readonly stack: Frame[] = [];
-  private readonly endpointLambdas = new Set<number>();
+  /** Las de `UseEndpoints`, con el enrutador de su tubería, que es lo que reciben. */
+  private readonly endpointLambdas = new Map<number, string | null>();
+  /** Las de `Configure`: lo que reciben monta la tubería de la aplicación. */
+  private readonly configureLambdas = new Set<number>();
+  /** Sin ninguna declarada, no hay que buscar la de cada llamada. */
+  private hasPipelines = false;
   /** Las que van a `Map` y `MapWhen`: lo suyo cuelga de una rama que no se entiende. */
   private readonly branchLambdas = new Set<number>();
   private readonly returns = new Map<SymbolId, ScopedReturn>();
@@ -741,11 +746,28 @@ class Walk {
     });
   }
 
+  private setPipeline(local: Local, router: string | null): void {
+    local.pipeline = router;
+    this.hasPipelines = true;
+  }
+
+  /** De qué enrutador es la tubería que da una expresión; `undefined`: no se sabe que sea una. */
+  private pipelineRouter(frame: Frame, expression: SyntaxNode | null): Router {
+    const node = expression && this.minimal.pipelineOf(expression);
+    if (node?.type === "identifier") {
+      const local = findLocal(frame.scope, textOf(this.source, node));
+      if (local?.pipeline !== undefined) return local.pipeline;
+    }
+    return this.routerOf(frame, node);
+  }
+
   /** Lo que devuelve un método que recibe un sitio de rutas: quien lo encadena sigue ahí. */
   private returned(frame: Frame, value: SyntaxNode): void {
     const { returning } = frame;
     if (!returning) return;
-    const router = this.routerOf(frame, value);
+    const router = returning.isPipeline
+      ? this.pipelineRouter(frame, value)
+      : this.routerOf(frame, value);
     const found = router === undefined ? null : this.minimal.returned(router, returning.received);
     const { symbol } = returning;
     const next = {
@@ -777,16 +799,18 @@ class Walk {
     // `builder.WebHost.Configure(app => …)`: lo que recibe monta la tubería.
     const isGeneric = called.childForFieldName("name")?.type === "generic_name";
     if (call?.name === "Configure" && !isGeneric) {
-      for (const value of args.slice(0, 16)) this.endpointLambdas.add(value.id);
+      for (const value of args.slice(0, 16)) this.configureLambdas.add(value.id);
     }
     if (call && router !== undefined) {
       const handler = (value: SyntaxNode) => this.referenceTo(frame, value, value);
       if (this.minimal.route(call, router, scope, handler, spanOf(node))) return;
-      // Lo que recibe la lambda de `UseEndpoints` es la propia aplicación.
-      const isEndpoints = call.name === "UseEndpoints";
-      if (isEndpoints && this.routerOf(frame, this.minimal.pipelineOf(call.target)) === null) {
-        for (const value of args.slice(0, 16)) this.endpointLambdas.add(value.id);
-      }
+    }
+    const isEndpoints = call?.name === "UseEndpoints";
+    const isSought = isEndpoints || (router === undefined && this.hasPipelines);
+    const pipeline = call && isSought ? this.pipelineRouter(frame, call.target) : undefined;
+    // Lo que recibe la lambda de `UseEndpoints` es el sitio de rutas de su tubería.
+    if (isEndpoints && pipeline !== undefined) {
+      for (const value of args.slice(0, 16)) this.endpointLambdas.set(value.id, pipeline);
     }
     if (!callee) return;
     const { name, arity, receiver, through, local, receiverArity } = callee;
@@ -806,11 +830,12 @@ class Walk {
     }
     // Los de ASP.NET sobre un sitio de rutas no entregan nada a nadie.
     if (router !== undefined && Minimal.isOwn(name)) return;
-    // Quien recibe un sitio de rutas puede declarar las suyas en él.
-    let passed: Router = router;
+    // Quien recibe un sitio de rutas o una tubería puede declarar las suyas en él.
+    let passed: Router = router === undefined ? pipeline : router;
     for (const value of args.slice(0, 16)) {
       if (passed !== undefined) break;
       passed = this.routerOf(frame, value);
+      if (passed === undefined && this.hasPipelines) passed = this.pipelineRouter(frame, value);
     }
     const written = passed === undefined ? null : this.referenceTo(frame, called, node);
     if (written && passed !== undefined) {
@@ -829,7 +854,13 @@ class Walk {
         ? typeRefOf(this.source, right.childForFieldName("type"))
         : null;
     if (!ref || ref.name !== local.type?.name) local.isReassigned = true;
-    if (local.router !== undefined) {
+    if (local.pipeline !== undefined || local.pending === APP_BUILDER) {
+      const next = this.pipelineRouter(frame, right);
+      // Con otra que no sea la que tenía, ya no se sabe cuál monta.
+      const isSame = local.pipeline === undefined ? next !== undefined : next === local.pipeline;
+      this.setPipeline(local, isSame ? (next as string | null) : unknownPipeline(frame.node));
+      local.pending = undefined;
+    } else if (local.router !== undefined) {
       const router = this.routerOf(frame, right);
       local.router = this.minimal.doubt(router === undefined ? local.router : router, frame.node);
     } else if (local.pending !== undefined) {
@@ -869,13 +900,28 @@ class Walk {
         const root = type?.name.split(".", 1)[0] as string;
         const known = type && !isTypeParameter(frame.scope, root) ? type : null;
         const local = createLocal(known, isInferred);
-        const router = this.routerOf(frame, value);
         const written = declared ? typeName(declared.name) : "";
-        if (router !== undefined) local.router = router;
-        else if (BUILDER_TYPES.has(written) || written === APP_BUILDER) {
+        if (written === APP_BUILDER) {
           if (isEmpty(unwrap(value))) local.pending = written;
-          // Sin saber de dónde sale, el tipo dice que es la aplicación.
-          else if (isApplication(written)) local.router = null;
+          else {
+            const pipeline = this.pipelineRouter(frame, value);
+            this.setPipeline(
+              local,
+              pipeline === undefined ? unknownPipeline(declarator) : pipeline,
+            );
+          }
+        } else {
+          const router = this.routerOf(frame, value);
+          if (router !== undefined) local.router = router;
+          else if (BUILDER_TYPES.has(written)) {
+            if (isEmpty(unwrap(value))) local.pending = written;
+            // Sin saber de dónde sale, el tipo dice que es la aplicación.
+            else if (isApplication(written)) local.router = null;
+          } else if (this.hasPipelines) {
+            // `var b = app.UseRouting();`.
+            const pipeline = this.pipelineRouter(frame, value);
+            if (pipeline !== undefined) this.setPipeline(local, pipeline);
+          }
         }
         local.isHostBuilder =
           known?.name === "WebApplicationBuilder" || this.minimal.isHost(unwrap(value));
@@ -971,12 +1017,18 @@ class Walk {
         const ref = this.useType(frame, parameter.childForFieldName("type"));
         const local = createLocal(ref);
         const isBuilder = ref && typeName(ref.name) === APP_BUILDER;
-        if (isBuilder && !this.branchLambdas.has(node.id)) local.router = null;
+        if (isBuilder && !this.branchLambdas.has(node.id)) {
+          this.setPipeline(local, unknownPipeline(parameter));
+        }
         declareLocal(scope, nameOf(this.source, name), local);
       }
     }
-    if (this.endpointLambdas.has(node.id)) {
-      for (const local of scope.names.values()) local.router = null;
+    if (this.configureLambdas.has(node.id)) {
+      for (const local of scope.names.values()) this.setPipeline(local, null);
+    }
+    const router = this.endpointLambdas.get(node.id);
+    if (router !== undefined) {
+      for (const local of scope.names.values()) local.router = router;
     }
     const rest = childrenOf(node).filter((child) => child.id !== parameters?.id);
     this.push(frame, rest, { scope, returning: undefined });
@@ -1001,8 +1053,14 @@ class Walk {
     const returned = this.useType(inner, returns);
     const list = node.childForFieldName("parameters") ?? childOf(node, "parameter_list");
     const parameters = list ? childrenOf(list).filter((one) => one.type === "parameter") : [];
+    // El de la clase de arranque: su tubería es la de la aplicación.
+    const isStartup =
+      node.type === "method_declaration" &&
+      draft?.name === "Configure" &&
+      !draft.modifiers.includes("static");
     let builders = 0;
     let received: string | null | undefined;
+    let isPipeline = false;
     for (const [at, parameter] of parameters.entries()) {
       const name = parameter.childForFieldName("name");
       if (!name) continue;
@@ -1012,16 +1070,24 @@ class Walk {
       const id = draft && this.ids.get(draft);
       const written = ref ? typeName(ref.name) : "";
       if (isApplication(written)) local.router = null;
-      else if (BUILDER_TYPES.has(written) && id) {
+      else if (written === APP_BUILDER) {
+        // La de otro método es la que le entreguen: cuelga de donde se le llame.
+        const own = id ? `/f${id}` : unknownPipeline(parameter);
+        this.setPipeline(local, isStartup ? null : own);
+      } else if (BUILDER_TYPES.has(written) && id) {
         // La `/` de delante: es de este archivo y no se busca por su nombre.
         local.router = builders === 0 ? `/f${id}` : `/f${id}/${builders}`;
         builders += 1;
       }
-      if (at === 0) received = local.router;
+      if (at === 0) {
+        isPipeline = local.pipeline !== undefined;
+        received = isPipeline ? local.pipeline : local.router;
+      }
       declareLocal(scope, nameOf(this.source, name), local);
     }
     const symbol = draft && this.ids.get(draft);
-    inner.returning = symbol && received !== undefined ? { symbol, received } : undefined;
+    inner.returning =
+      symbol && received !== undefined ? { symbol, received, isPipeline } : undefined;
     if (node.type === "method_declaration" && draft) this.method(inner, draft, parameters);
     const body = node.childForFieldName("body");
     if (body?.type === "arrow_expression_clause") {
@@ -1236,8 +1302,14 @@ class Walk {
   }
 }
 
-/** `WebApplication` o quien monta su tubería: es la aplicación, sin prefijos. */
-const isApplication = (type: string): boolean => type === "WebApplication" || type === APP_BUILDER;
+/** Es la aplicación, sin prefijos. */
+const isApplication = (type: string): boolean => type === "WebApplication";
+
+/**
+ * Una tubería de la que no se sabe cuál es: un enrutador que no se monta en ningún sitio, así que
+ * sus rutas salen sin prefijo y como probables.
+ */
+const unknownPipeline = (at: SyntaxNode): string => `/p${at.startIndex}`;
 
 /** Sin valor, o uno de relleno: el de verdad se le da después. */
 const isEmpty = (value: SyntaxNode | null): boolean =>

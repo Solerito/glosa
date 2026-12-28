@@ -63,11 +63,15 @@ export class Context {
     return trimSignature(oneLine(this.source, start, end, this.scan.cuts));
   }
 
-  /** Un tipo o un valor tal como está escrito; con comentarios dentro, sin ellos y en una línea. */
+  /**
+   * Un tipo o un valor tal como está escrito; con comentarios dentro, sin ellos y en una línea. Lo
+   * de dentro de sus textos no se toca.
+   */
   written(start: number, end: number): string {
-    const { cuts } = this.scan;
+    const { cuts, strings } = this.scan;
     const next = cuts[firstIndex(cuts, (cut) => cut.end > start)];
-    return next && next.start < end ? this.line(start, end) : this.source.slice(start, end);
+    if (!next || next.start >= end) return this.source.slice(start, end);
+    return trimSignature(oneLine(this.source, start, end, cuts, strings));
   }
 
   spanBetween(range: Range) {

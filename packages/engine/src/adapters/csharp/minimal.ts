@@ -68,7 +68,10 @@ export const BUILDER_TYPES: ReadonlySet<string> = new Set([
   "RouteGroupBuilder",
 ]);
 
-/** El tipo de quien monta la tubería, que es la aplicación: ahí están las de `UseEndpoints`. */
+/**
+ * El tipo de quien monta la tubería. No es un sitio de rutas: solo su `UseEndpoints` da uno, y es la
+ * aplicación nada más si se sabe que la tubería es la suya.
+ */
 export const APP_BUILDER = "IApplicationBuilder";
 
 /** El último tramo de un tipo escrito, con su espacio de nombres o sin él. */
@@ -104,6 +107,7 @@ export class Minimal {
   /** El símbolo que se está leyendo. */
   from: ModuleId | SymbolId = "m:";
   private readonly known = new Map<number, Router>();
+  private readonly pipelines = new Map<number, SyntaxNode | null>();
   private readonly origins = new Map<string, Origin>();
   private readonly source: string;
 
@@ -214,16 +218,26 @@ export class Minimal {
   }
 
   /**
-   * Sin los `UseX` de delante, que devuelven la misma tubería. Solo para llegar a `UseEndpoints`:
-   * delante de un verbo no pueden ser los de ASP.NET, y se mira qué devuelven.
+   * Sin los `UseX` de delante, que devuelven la misma tubería, ni lo que envuelve a un valor. Solo
+   * para una tubería: delante de un verbo no pueden ser los de ASP.NET, y se mira qué devuelven.
+   * Cada nodo se recorre una vez: en una cadena de miles, hacerlo en cada eslabón es cuadrático.
    */
   pipelineOf(expression: SyntaxNode): SyntaxNode | null {
+    const passed: number[] = [];
     let node = unwrap(expression);
     while (node) {
-      const call = this.callOf(node);
-      if (!call || !/^Use\p{Lu}/u.test(call.name)) break;
-      node = unwrap(call.target);
+      const known = this.pipelines.get(node.id);
+      if (known !== undefined) {
+        node = known;
+        break;
+      }
+      const inner = INSIDE.get(node.type);
+      const call = inner ? null : this.callOf(node);
+      if (!inner && (!call || !/^Use\p{Lu}/u.test(call.name))) break;
+      passed.push(node.id);
+      node = unwrap(call ? call.target : node.childForFieldName(inner as string));
     }
+    for (const id of passed) this.pipelines.set(id, node);
     return node;
   }
 

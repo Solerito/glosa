@@ -14,7 +14,12 @@ export interface Local {
   isReassigned: boolean;
   /** Se declaran rutas en él: `null` es la aplicación y un texto, el enrutador. */
   router?: string | null;
-  /** Declarado con un tipo de sitio de rutas y aún sin valor: cuál. */
+  /**
+   * Monta la tubería (`IApplicationBuilder`): de qué enrutador es. Sobre ella no se declara nada;
+   * solo su `UseEndpoints` da un sitio, y es ese.
+   */
+  pipeline?: string | null;
+  /** Declarado con un tipo de sitio de rutas o de tubería y aún sin valor: cuál. */
   pending?: string | undefined;
   /** `WebApplication.CreateBuilder(…)`. */
   isHostBuilder?: boolean;
