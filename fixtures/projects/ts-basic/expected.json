@@ -2378,6 +2378,7 @@
     "mounts": [],
     "routers": [],
     "constants": [],
+    "made": [{ "name": "Memo", "maker": "memo" }],
     "diagnostics": []
   },
   "index.ts": {

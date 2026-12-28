@@ -126,7 +126,15 @@ export type Binding = {
   /** `alias`: es otro nombre de eso, como `const t = app` o `const { Router } = express`. */
   | { kind: "value"; call: Call | null; type: Ref | null; text: Part[] | null; alias?: Ref }
   /** `from`: lo recibe de un `.then()`. `written`: su tipo está en el JSDoc. */
-  | { kind: "param"; type: Ref | null; first: boolean; from?: Source; written?: WrittenType }
+  | {
+      kind: "param";
+      type: Ref | null;
+      first: boolean;
+      from?: Source;
+      written?: WrittenType;
+      /** `n: number`: con ese tipo no puede ser un enrutador. */
+      isPrimitive?: true;
+    }
   | { kind: "function"; key: string }
 );
 
@@ -567,12 +575,17 @@ export class Collector {
     const base = this.base(place, this.text(pattern), pattern.startIndex);
     const type = this.typeRef(annotation);
     const from = this.thens.get(pattern.startIndex);
+    const annotated = annotation && namedChildren(annotation)[0];
+    const isPrimitive =
+      annotated?.type === "predefined_type" &&
+      !["any", "unknown", "object"].includes(this.text(annotated));
     const binding: Binding = {
       kind: "param",
       type,
       first,
       ...(from && { from }),
       ...(written && { written }),
+      ...(isPrimitive && { isPrimitive }),
       ...base,
     };
     this.bind(place, binding);

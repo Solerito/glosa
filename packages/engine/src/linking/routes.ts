@@ -3,16 +3,16 @@
 // adaptador de sus enrutadores y montajes. Nada es recursivo: los montajes pueden cerrarse en
 // círculo.
 
-import { MAX_ALIASES } from "../adapters/shared/names";
-import type {
-  ExtractedEndpoint,
-  ExtractedSymbol,
-  FileExtraction,
-  HintedMount,
-  LinkHints,
-  RawMount,
-  RawPrefix,
-  RawVerbs,
+import {
+  type ExtractedEndpoint,
+  type ExtractedSymbol,
+  type FileExtraction,
+  type HintedMount,
+  type LinkHints,
+  MAX_ALIASES,
+  type RawMount,
+  type RawPrefix,
+  type RawVerbs,
 } from "../adapters/types";
 import type { Endpoint, Span, SymbolId } from "../model/project";
 import type { Names } from "./names";

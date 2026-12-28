@@ -3139,6 +3139,7 @@
     "mounts": [],
     "routers": [],
     "constants": [],
+    "made": [{ "name": "Sku", "maker": "NewType" }, { "name": "T", "maker": "TypeVar" }],
     "diagnostics": [],
     "open": { "passesStars": true, "seesStatic": true, "mayConstruct": true, "bindsSubmodules": true }
   },
@@ -4147,6 +4148,7 @@
     "mounts": [],
     "routers": [],
     "constants": [],
+    "made": [{ "name": "logger", "maker": "logging.getLogger" }, { "name": "total", "maker": "len" }],
     "diagnostics": [],
     "open": { "passesStars": false, "seesStatic": true, "mayConstruct": true, "bindsSubmodules": true }
   },

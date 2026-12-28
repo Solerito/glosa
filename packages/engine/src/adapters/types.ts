@@ -306,6 +306,12 @@ export interface RawMade {
   isExport?: boolean;
 }
 
+/**
+ * Nombres de nombres que se siguen: en círculo no llevan a nada. Está aquí porque es lo único que ven
+ * a la vez los adaptadores y el enlazador.
+ */
+export const MAX_ALIASES = 16;
+
 /** Lo que un montaje dice además, sin cambiar el contrato. */
 export type HintedMount = RawMount & {
   /** Solo cuenta si nada dice qué prefijo se pone. */

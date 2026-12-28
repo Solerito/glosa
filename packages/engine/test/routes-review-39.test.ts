@@ -755,9 +755,12 @@ app.use("/p", api);`;
         "a.ts": `${EXPRESS}import { setup } from "./s";\nconst api = setup(express.Router());\napp.use("/p", api);`,
       },
     ],
-  ])("lo que la función monta en el que recibe y devuelve conserva el prefijo, %s", async (_, files) => {
-    expect(await routes(files)).toEqual(["GET /p/sub/x -"]);
-  });
+  ])(
+    "lo que la función monta en el que recibe y devuelve conserva el prefijo, %s",
+    async (_, files) => {
+      expect(await routes(files)).toEqual(["GET /p/sub/x -"]);
+    },
+  );
 
   it("unas constantes que se llaman en círculo no cuelgan ni dan rutas", async () => {
     const source = `${EXPRESS}const a = b();\nconst b = a();\nconst c = c();

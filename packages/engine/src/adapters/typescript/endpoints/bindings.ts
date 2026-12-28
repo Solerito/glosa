@@ -1,6 +1,5 @@
 // Con el recorrido hecho: qué es cada nombre apuntado y cuáles son enrutadores (R1 y R12 de la 1.5).
-import { MAX_ALIASES } from "../../shared/names";
-import type { RawMade, RawSole } from "../../types";
+import { MAX_ALIASES, type RawMade, type RawSole } from "../../types";
 import type { Binding, Call, Collector, Receiver, Ref, Source } from "./collect";
 
 export type Framework = "express" | "fastify";
@@ -314,9 +313,13 @@ export class Names {
     }
   }
 
-  /** Los enrutadores que su función devuelve a la vista. */
+  /** Los enrutadores que su función devuelve a la vista, o que pueden serlo: los que recibe. */
   *returnedRouters(): Iterable<string> {
-    for (const binding of this.returned) yield this.routerName(binding);
+    for (const binding of this.returned) {
+      const received =
+        binding.kind === "param" && !binding.type && !binding.written && !binding.isPrimitive;
+      if (received || isRouter(this.kindOf(binding))) yield this.routerName(binding);
+    }
   }
 
   /** El de cada función que solo tiene uno y no le da su nombre porque recibe algo. */

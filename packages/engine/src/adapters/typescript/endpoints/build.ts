@@ -385,7 +385,8 @@ class Builder {
     for (const made of this.names.made()) {
       if (this.routes.made.length >= MAX_ROUTES) break;
       if (made.name.includes("/") && !used.has(made.name)) continue;
-      if (made.name.length <= MAX_NAME && made.maker.length <= MAX_NAME) this.routes.made.push(made);
+      if (made.name.length <= MAX_NAME && made.maker.length <= MAX_NAME)
+        this.routes.made.push(made);
     }
     for (const name of this.names.returnedRouters()) {
       if (this.routes.returned.length >= MAX_ROUTES) break;
