@@ -1,4 +1,7 @@
 // @vitest-environment happy-dom
+// El buscador carga el motor al usarlo. Importado aquí antes, la prueba no espera a esa primera
+// carga, que tarda según el equipo.
+import "@glosa/engine";
 import type { StoredProject } from "@glosa/engine";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";

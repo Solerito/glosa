@@ -28,8 +28,14 @@ function loadIndex(project: StoredProject): Promise<SearchIndex> {
   if (!index) {
     // En otra tarea: el panel se pinta antes de recorrer el modelo.
     index = new Promise((resolve) => setTimeout(resolve))
-      // Sin el motor se busca igual, sin los `@fileoverview`.
-      .then(() => loadReference(project).catch(() => null))
+      .then(() =>
+        loadReference(project).catch(() => {
+          // Sin el motor se busca igual, sin los `@fileoverview`. No se guarda: la próxima vez
+          // se vuelve a probar.
+          indexes.delete(project);
+          return null;
+        }),
+      )
       .then((data) =>
         buildSearchIndex(
           searchDocuments(

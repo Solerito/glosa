@@ -26,7 +26,7 @@ import { Notice } from "../notice";
 import { formatNumber } from "../screens/format";
 import { ScreenTitle } from "../screens/screen-title";
 import { CopyMarkdown } from "./copy";
-import { SymbolRow } from "./module";
+import { InheritedDoc, SymbolRow } from "./module";
 import {
   Breadcrumb,
   GitHubLink,
@@ -349,8 +349,8 @@ export function SymbolView({
   const { path } = module;
   const found = stretches(declarations);
   const total = lineTotal(declarations);
-  const deprecated = written.filter((each) => each.doc.deprecated !== null);
-  const described = written.filter((each) => descriptionOf(each.doc) !== "" || inherits(each.doc));
+  const described = ({ doc }: (typeof written)[number]) =>
+    descriptionOf(doc) !== "" || inherits(doc);
   const examples = [
     ...new Set(declarations.flatMap((declaration) => declaration.doc?.examples ?? [])),
   ];
@@ -437,32 +437,40 @@ export function SymbolView({
             {decorators.join(" ")}
           </p>
         )}
-        {deprecated.map(({ declaration, doc: { deprecated: reason } }) => (
-          <div key={declaration.id} className="space-y-1">
-            {overloads && written.length > 1 && <Signature declaration={declaration} />}
-            <Notice kind="warning">
-              {texts.deprecated}
-              {reason && (
-                <>
-                  {": "}
-                  <InlineText text={reason} resolve={resolve} />
-                </>
-              )}
-            </Notice>
-          </div>
-        ))}
         {/* Aquí irá la explicación con IA (tarea 4.3). */}
-        {described.map(({ declaration, doc: each }) => (
-          <div key={declaration.id} className="space-y-1 text-lg leading-7">
-            {overloads && written.length > 1 && <Signature declaration={declaration} />}
-            {descriptionOf(each) ? (
-              <Comment text={descriptionOf(each)} resolve={resolve} />
-            ) : (
-              <p>{texts.inheritedDoc(each.format === "xml")}</p>
-            )}
-          </div>
-        ))}
-        {described.length === 0 && <p className="text-faded text-lg">{texts.undocumented}</p>}
+        {written.map((each) => {
+          const { declaration, doc: comment } = each;
+          const reason = comment.deprecated;
+          if (reason === null && !described(each)) return null;
+          return (
+            <div key={declaration.id} className="space-y-1">
+              {overloads && written.length > 1 && <Signature declaration={declaration} />}
+              {reason !== null && (
+                <Notice kind="warning">
+                  {texts.deprecated}
+                  {reason && (
+                    <>
+                      {": "}
+                      <InlineText text={reason} resolve={resolve} />
+                    </>
+                  )}
+                </Notice>
+              )}
+              {described(each) && (
+                <div className="text-lg leading-7">
+                  {descriptionOf(comment) ? (
+                    <Comment text={descriptionOf(comment)} resolve={resolve} />
+                  ) : (
+                    <p>
+                      <InheritedDoc format={comment.format} />
+                    </p>
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        })}
+        {!written.some(described) && <p className="text-faded text-lg">{texts.undocumented}</p>}
       </Passage>
 
       {callable && (

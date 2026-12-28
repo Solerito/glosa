@@ -221,6 +221,7 @@ export const limitTexts = {
   depth: "Hay declaraciones demasiado anidadas: faltan las de más adentro.",
   references: "Demasiadas referencias en un archivo: faltan algunas.",
   endpoints: "Demasiadas rutas: faltan algunos endpoints.",
+  "unread-routes": "Puede faltar algún endpoint: hay rutas que no se han podido leer.",
   entities: "Demasiadas tablas: faltan algunas.",
   "entity-fields": "Hay tablas con demasiados campos: faltan algunos.",
   relations: "Demasiadas relaciones: faltan algunas.",

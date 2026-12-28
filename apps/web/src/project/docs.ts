@@ -1,6 +1,8 @@
 /**
- * Lo que la web lee de los comentarios y de las sobrecargas: las mismas reglas que el zip, que el
- * motor no exporta. Sin React ni textos: lo usan también el buscador y el resumen.
+ * Lo que la web lee de los comentarios y de las sobrecargas. Qué sobrecargas son un símbolo, qué
+ * comentarios son distintos, la descripción y los ejemplos siguen las reglas del zip, que el motor no
+ * exporta; el recorte y la línea de las listas son solo de la web. Sin React ni textos: lo usan
+ * también el buscador y el resumen.
  */
 import type { DocComment, SymbolNode } from "@glosa/engine";
 
@@ -45,11 +47,37 @@ export function commentsOf(declarations: readonly SymbolNode[]) {
   return [...found.values()];
 }
 
-/** La línea que acompaña a un nombre en una lista: el primer resumen de sus sobrecargas. */
+/** Lo más largo que se toma de una descripción. */
+const MAX_LEAD = 200;
+
+/**
+ * El primer párrafo, sin los bloques de código y recortado. Si solo hay código, su primera línea.
+ */
+function lead(description: string): string {
+  const prose: string[] = [];
+  let code = "";
+  let fenced = false;
+  for (const line of description.split(/\r\n?|\n/)) {
+    const said = line.trim();
+    if (said.startsWith("```")) {
+      if (prose.length > 0) break;
+      fenced = !fenced;
+    } else if (fenced) code ||= said;
+    else if (said) prose.push(said);
+    else if (prose.length > 0) break;
+  }
+  const text = prose.join(" ") || code;
+  return text.length > MAX_LEAD ? `${cut(text, MAX_LEAD).trimEnd()}…` : text;
+}
+
+/**
+ * La línea que acompaña a un nombre en una lista: el primer resumen de sus sobrecargas o, sin
+ * ninguno, el principio de la primera descripción.
+ */
 export function summaryOf(declarations: readonly SymbolNode[]): string {
   const docs = declarations.flatMap(({ doc }) => doc ?? []);
   const summary = docs.find((doc) => doc.summary !== "")?.summary;
-  return summary ?? docs.map(descriptionOf).find(Boolean) ?? "";
+  return summary ?? lead(docs.map(descriptionOf).find(Boolean) ?? "");
 }
 
 /** Un ejemplo que ya viene entre vallas se enseña sin ellas. */

@@ -9,7 +9,7 @@ import {
   type SortKey,
   sortModules,
 } from "../../project/coverage";
-import { unreadFiles, unreadText } from "../../project/summary";
+import { isTruncated, unreadFiles, unreadText } from "../../project/summary";
 import { coverageTexts, someUnread, summaryTexts } from "../../texts/es-project";
 import { referenceTexts } from "../../texts/es-reference";
 import { Button } from "../button";
@@ -92,6 +92,7 @@ export function Coverage({ project }: { project: StoredProject }) {
   const percent = percentOf(documented, total);
   const unread = unreadText(model);
   const failed = unreadFiles(model);
+  const truncated = isTruncated(model);
   usePageTitle(texts.metaTitle);
 
   return (
@@ -102,6 +103,7 @@ export function Coverage({ project }: { project: StoredProject }) {
           {model.name}
         </p>
       </header>
+      {truncated && <Notice kind="warning">{summaryTexts.truncated}</Notice>}
       {!unread && failed > 0 && <Notice kind="warning">{someUnread(failed)}</Notice>}
       {unread ? (
         <Notice kind="error">{unread}</Notice>
@@ -122,7 +124,7 @@ export function Coverage({ project }: { project: StoredProject }) {
           <section className="max-w-2xl space-y-3">
             <h2 className="font-semibold text-lg leading-7">{texts.missing}</h2>
             {rows.missing.length === 0 ? (
-              <p>{failed > 0 ? texts.completeRead : texts.complete}</p>
+              <p>{failed > 0 || truncated ? texts.completeRead : texts.complete}</p>
             ) : (
               <>
                 <p className="text-faded">{texts.missingNote}</p>

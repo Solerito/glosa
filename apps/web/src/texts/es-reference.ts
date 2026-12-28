@@ -77,8 +77,9 @@ export const referenceTexts = {
   codeStretch: (name: string, start: number, end: number) =>
     `Código de ${name}, líneas ${start} a ${end}`,
   noSource: "El código de este archivo no está disponible.",
-  inheritedDoc: (xml: boolean) =>
-    `Hereda la documentación (${xml ? "<inheritdoc/>" : "@inheritDoc"}).`,
+  /** La etiqueta va aparte: no se traduce. */
+  inheritedDoc: ["Hereda la documentación (", ")."],
+  inheritTag: (xml: boolean) => (xml ? "<inheritdoc/>" : "@inheritDoc"),
   githubLines: (start: number, end: number) =>
     start === end ? `, línea ${start}` : `, líneas ${start} a ${end}`,
   seeInCode: (start: number, end: number) =>
@@ -121,11 +122,11 @@ export const referenceTexts = {
   instantiatedBy: "Quién instancia la clase",
   members: "Miembros",
   inherits: "Hereda de",
-  inheritedBy: "Lo heredan",
+  inheritedBy: "Heredan de aquí",
   notesLabel:
     "Las notas señalan la primera llamada a cada parte del proyecto y dónde lanza errores.",
   notesCut: (count: number) =>
-    `Solo se anotan ${count} sitios: puede haber más llamadas o errores sin nota.`,
+    `Solo se anotan ${count} sitios: hay más llamadas o errores sin nota.`,
   noteCalls: "Llama a",
   noteMayCall: "Puede llamar a",
   noteThrows: "Lanza",

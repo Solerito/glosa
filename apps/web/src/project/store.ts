@@ -127,10 +127,11 @@ export function createProjectStore(
   /** El proyecto que había al empezar a descargar: vuelve si la descarga no sale. */
   let kept: ProjectState | null = null;
   /**
-   * El último que se ha dejado y que lo guardado no devolvería entero: con sus archivos o sin
-   * guardar. Solo en memoria, y vuelve cuando el historial pide su entrada.
+   * Los que se han dejado y que lo guardado no devolvería enteros: con sus archivos o sin guardar.
+   * Solo en memoria, y vuelven cuando el historial pide su entrada. De los que ya se sabe cómo han
+   * acabado queda uno; los que se están guardando esperan a saberlo. Del más viejo al más nuevo.
    */
-  let held: Aside | null = null;
+  let held: Aside[] = [];
   /** El que se deja al abrir otro: no desplaza a `held` hasta que se sabe cómo acaba. */
   let left: Aside | null = null;
   let save: SaveState = null;
@@ -170,7 +171,7 @@ export function createProjectStore(
     // Lo apartado por una descarga vale mientras dura.
     if (next.status !== "opening") kept = null;
     // El que estaba en memoria ha vuelto a la vista.
-    if (held && ownerOf(held.state) === ownerOf(next)) held = null;
+    held = held.filter((one) => ownerOf(one.state) !== ownerOf(next));
     // Con otro proyecto a la vista, el zip del anterior no sigue.
     if (exportOf && (!("project" in next) || next.project !== exportOf)) {
       exportOf = null;
@@ -199,9 +200,23 @@ export function createProjectStore(
   const unsaved = ({ state: of, save: saving }: Aside) =>
     saving === "removed" ? "project" in of : of.status === "done" && saving !== "saved";
 
-  /** Solo cabe uno: a uno sin guardar no le quita el sitio algo que se puede volver a abrir. */
+  const pending = ({ state: of, save: saving }: Aside) =>
+    of.status === "done" && saving === "saving";
+
+  /**
+   * Solo cabe uno: a uno sin guardar no le quita el sitio algo que se puede volver a abrir. Los que
+   * se están guardando no cuentan hasta que se sabe.
+   */
+  function prune() {
+    const known = held.filter((one) => !pending(one));
+    const staying = known.findLast(unsaved) ?? known.at(-1);
+    held = held.filter((one) => pending(one) || one === staying);
+  }
+
   function putAside(one: Aside | null) {
-    if (one && (!held || !unsaved(held) || unsaved(one))) held = one;
+    if (!one) return;
+    held.push(one);
+    prune();
   }
 
   /** La apertura ha acabado. `back`: el de antes vuelve a la vista y no hay que apartarlo. */
@@ -226,15 +241,16 @@ export function createProjectStore(
     // Aunque ya se vea otro proyecto: la lista de guardados ha podido cambiar.
     for (const listener of saveListeners) listener(id, project, result.ok);
     if (!result.ok) orphaned.set(project, id);
-    const ended = (one: Aside | null): Aside | null =>
-      one?.state.status === "done" && one.state.id === id
+    const ended = (one: Aside): Aside =>
+      one.state.status === "done" && one.state.id === id
         ? {
             state: result.ok ? one.state : { ...one.state, id: null },
             save: one.save === "removed" ? one.save : result.ok ? "saved" : result.reason,
           }
         : one;
-    held = ended(held);
-    left = ended(left);
+    held = held.map(ended);
+    left = left && ended(left);
+    prune();
     // Mientras tanto se puede haber abierto otro, o estar este apartado por una descarga.
     const shown = state.status === "done" && state.id === id;
     const aside = kept?.status === "done" && kept.id === id;
@@ -282,10 +298,10 @@ export function createProjectStore(
     getOwner: () => ownerOf(state),
     /** Si el proyecto de ese número está apartado en memoria. */
     holds: (owner: number) =>
-      [left, held].some((one) => one !== null && ownerOf(one.state) === owner),
+      [left, ...held].some((one) => one !== null && ownerOf(one.state) === owner),
     /** Si el proyecto sigue en memoria, a la vista o apartado. */
     keeps: (project: StoredProject) =>
-      [state, left?.state, held?.state].some(
+      [state, left?.state, ...held.map((one) => one.state)].some(
         (one) => one && "project" in one && one.project === project,
       ),
     getServerState: () => EMPTY,
@@ -357,13 +373,13 @@ export function createProjectStore(
      * archivos, o el guardado.
      */
     follow(id: string | null, owner: number | null) {
-      const back = [left, held].find((one) => one && isAsked(one.state, id, owner));
+      const back = [left, ...held].find((one) => one && isAsked(one.state, id, owner));
       if (!back) {
         if (id !== null) void this.openSaved(id);
         return;
       }
-      if (back === held) held = null;
-      else left = null;
+      if (back === left) left = null;
+      else held = held.filter((one) => one !== back);
       settle();
       putAside(leaving());
       if (repo.arrived) setRepo({ arrived: false });
@@ -419,7 +435,7 @@ export function createProjectStore(
       const gone = (other: ProjectState) =>
         "id" in other && other.id !== null && (id === null || other.id === id);
       // Lo borrado desde aquí no vuelve de la memoria.
-      if (held && gone(held.state)) held = null;
+      held = held.filter((one) => !gone(one.state));
       if (left && gone(left.state)) left = null;
       // El apartado por una descarga tampoco puede volver con lo borrado.
       if (kept && gone(kept)) {
@@ -443,8 +459,9 @@ export function createProjectStore(
     removedElsewhere(ids: readonly string[]) {
       const gone = (other: ProjectState | null) =>
         other !== null && "id" in other && other.id !== null && ids.includes(other.id);
-      if (held && gone(held.state)) held = { ...held, save: "removed" };
+      held = held.map((one) => (gone(one.state) ? { ...one, save: "removed" as const } : one));
       if (left && gone(left.state)) left = { ...left, save: "removed" };
+      prune();
       if (!gone(state) && !gone(kept)) return;
       save = "removed";
       emit();

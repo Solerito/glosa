@@ -25,7 +25,7 @@ function project(total: number, documented: number): StoredProject {
       .map(({ id }) => ({ symbolId: id, importance: 3, reasons: ["exported", "called"] })),
   };
   const modules = [{ id: "m", path: "a.ts" }];
-  const model = { name: "demo", files: [], modules, symbols, coverage };
+  const model = { name: "demo", files: [], modules, symbols, coverage, diagnostics: [] };
   return { model, sources: [] } as unknown as StoredProject;
 }
 

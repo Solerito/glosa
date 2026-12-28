@@ -189,10 +189,10 @@ test("64: back and forward in a hurry end in the project the address says", asyn
   await page.getByRole("button", { name: "Abrir uno", exact: true }).click();
   await expect(heading(page, "Referencia")).toBeVisible();
 
-  /** Ruta y proyecto de la dirección: lo que distingue un destino. */
+  /** La dirección entera: dos entradas del mismo proyecto no son el mismo destino. */
   const address = () => {
-    const { pathname } = new URL(page.url());
-    return `${pathname} ${projectId(page) ?? ""}`;
+    const { pathname, hash } = new URL(page.url());
+    return `${pathname}${hash}`;
   };
   // Se recorre una vez, despacio, para saber adónde lleva cada salto.
   const move = (step: number) =>

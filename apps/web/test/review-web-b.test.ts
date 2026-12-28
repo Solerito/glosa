@@ -257,12 +257,13 @@ describe("review 3.9: what is claimed", () => {
     });
     showSymbol(analyzed, "f");
     expect(page()).not.toContain("las primeras 24 líneas");
-    expect(page()).toContain("Solo se anotan 24 sitios");
+    expect(page()).toContain("Solo se anotan 24 sitios: hay más llamadas o errores sin nota.");
   });
 
   it("80: privacy says what stays in the browser history", () => {
     const said = privacyTexts.stays.body.join(" ");
     expect(said).toContain("historial");
+    expect(said).toContain("Si el navegador sincroniza el historial, viajan con él a tu cuenta.");
     expect(said).toContain("«Borrar todo» no las quita");
   });
 
@@ -356,7 +357,8 @@ describe("review 3.9: names and plurals", () => {
     );
     expect(diagramTexts.box("A", "", 1, 1, false)).toBe("A. Entra 1, sale 1.");
     expect(diagramTexts.box("A", "", 0, 2, false)).toBe("A. Entran 0, salen 2.");
-    expect(diagramTexts.hidden(1, 1)).toBe("Se oculta 1 caja y 1 línea.");
+    expect(diagramTexts.hidden(1, 1)).toBe("Se ocultan 1 caja y 1 línea.");
+    expect(diagramTexts.hidden(1, 5)).toBe("Se ocultan 1 caja y 5 líneas.");
     expect(diagramTexts.hidden(1, 0)).toBe("Se oculta 1 caja.");
     expect(diagramTexts.hidden(0, 1)).toBe("Se oculta 1 línea.");
     expect(diagramTexts.hidden(3, 1)).toBe("Se ocultan 3 cajas y 1 línea.");
@@ -646,7 +648,8 @@ describe("review 3.9: what is kept in memory", () => {
         omittedFolders: [],
       },
     });
-    expect(reads).toBeGreaterThan(100);
-    expect(reads).toBeLessThan(400);
+    // Tres con sus 40 lecturas y las 97 siguientes con 14.
+    expect(reads).toBeGreaterThanOrEqual(1400);
+    expect(reads).toBeLessThan(1600);
   });
 });

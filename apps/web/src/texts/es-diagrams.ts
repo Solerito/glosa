@@ -84,7 +84,7 @@ export const diagramTexts = {
       { count: nodes, one: "caja" },
       { count: edges, one: "línea" },
     ].filter(({ count }) => count > 0);
-    const verb = parts[0]?.count === 1 ? "Se oculta" : "Se ocultan";
+    const verb = parts.length === 1 && parts[0]?.count === 1 ? "Se oculta" : "Se ocultan";
     return `${verb} ${parts.map(({ count, one }) => counted(count, one)).join(" y ")}.`;
   },
   seeHidden: "Para verlo, abre un grupo o elige una carpeta.",
@@ -125,7 +125,7 @@ export const diagramTexts = {
     callers: "No se ha visto ninguna llamada directa hacia ella, con estos filtros.",
     callees: "No se ha visto que llame directamente a nada del proyecto, con estos filtros.",
   },
-  directOnly: "Pasarla como valor no cuenta como llamada.",
+  directOnly: "Pasar una función como valor no cuenta como llamada.",
   noSchema: "No hay Prisma ni SQL.",
   noTables:
     "No se ha sacado ninguna tabla de los archivos de Prisma o SQL. Si guardaste este proyecto con una versión anterior de Glosa, vuelve a analizarlo.",

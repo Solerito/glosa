@@ -1,4 +1,4 @@
-import type { ReferenceSymbol, StoredProject } from "@glosa/engine";
+import type { DocComment, ReferenceSymbol, StoredProject } from "@glosa/engine";
 import { commentsOf, descriptionOf, inherits, summaryOf } from "../../project/docs";
 import { firstOf, githubUrl, type IndexFile, type ReferenceData } from "../../project/reference";
 import { failReasonText, languageNames } from "../../texts/es-project";
@@ -22,6 +22,18 @@ import {
 } from "./parts";
 
 const texts = referenceTexts;
+
+/** De dónde sale la documentación de lo que la hereda. */
+export function InheritedDoc({ format }: { format: DocComment["format"] }) {
+  const [before, after] = texts.inheritedDoc;
+  return (
+    <>
+      {before}
+      <span translate="no">{texts.inheritTag(format === "xml")}</span>
+      {after}
+    </>
+  );
+}
 
 /** Una declaración en una lista: nombre, firma, y dónde está en su archivo y en GitHub. */
 export function SymbolRow({
@@ -60,7 +72,7 @@ export function SymbolRow({
         </p>
       ) : (
         <p className="text-faded text-sm">
-          {inherited ? texts.inheritedDoc(inherited.doc.format === "xml") : texts.undocumented}
+          {inherited ? <InheritedDoc format={inherited.doc.format} /> : texts.undocumented}
         </p>
       )}
       <p className="flex flex-wrap gap-x-5 text-sm">

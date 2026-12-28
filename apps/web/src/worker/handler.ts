@@ -62,17 +62,19 @@ const UNREADABLE = { size: 0, arrayBuffer: () => Promise.reject(new Error("unrea
  *
  * En 20 000 lecturas de un archivo así con el WebKit de Playwright falló el 39 %, con rachas de 13
  * como mucho, a un milisegundo por fallo. Las 40 dejan margen y, si el archivo ya no está, se
- * rinden enseguida. Si se rinden varios seguidos, es que faltan de verdad: los demás se leen una
- * sola vez, para no gastar en ellos el tiempo del análisis.
+ * rinden enseguida. Si se rinden varios seguidos, es que seguramente faltan de verdad: los demás se
+ * leen 14 veces, una más que la peor racha, para gastar menos del tiempo del análisis sin dar por
+ * perdido uno que sí está. Un acierto devuelve las 40.
  */
 const READ_TRIES = 40;
+const LATE_TRIES = 14;
 const GIVE_UPS = 3;
 function createRetry() {
   let lost = 0;
   return (source: BinarySource, gaveUp?: () => void): BinarySource => ({
     size: source.size,
     async arrayBuffer() {
-      for (let left = lost < GIVE_UPS ? READ_TRIES : 1; ; left -= 1) {
+      for (let left = lost < GIVE_UPS ? READ_TRIES : LATE_TRIES; ; left -= 1) {
         try {
           const bytes = await source.arrayBuffer();
           lost = 0;
