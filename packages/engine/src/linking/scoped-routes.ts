@@ -292,8 +292,7 @@ export class ScopedRoutes {
       // Solo por el nombre del método no se sabe que sea ese.
       isSure =
         composed.isSure &&
-        (found.confidence === "exact" ||
-          this.scoped.isExtensionCall(table, reference, target.id));
+        (found.confidence === "exact" || this.scoped.isExtensionCall(table, reference, target.id));
     }
     this.routes.attach(
       this.routes.local(table, written.child.name),
@@ -344,7 +343,11 @@ export class ScopedRoutes {
       }
       const found = this.scoped.call(table, step.call);
       const [target] = found?.targets ?? [];
-      if (found?.targets.length !== 1 || target?.kind !== "symbol" || !this.returns.has(target.id)) {
+      if (
+        found?.targets.length !== 1 ||
+        target?.kind !== "symbol" ||
+        !this.returns.has(target.id)
+      ) {
         return { path: "", isSure: false };
       }
       const isSure =

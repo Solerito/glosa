@@ -219,7 +219,10 @@ type OnlyCsharp =
   | "root"
   | "scoped"
   | "signature"
-  | "through";
+  | "through"
+  // De la 3.9: la tubería del arranque y el método que se pasa a una rama de `app.Map`.
+  | "host"
+  | "isBranch";
 
 export type NoGaps = [
   Expect<Gaps<StoredProject>>,

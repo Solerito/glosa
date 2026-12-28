@@ -428,7 +428,10 @@ describe("122: un `Configure` pasado como rama no sale sin su prefijo y seguro",
       "el método de instancia de un objeto",
       `${APP}var other = new Startup();\napp.Map("/admin", other.Configure);\n${startup}`,
     ],
-    ["el de un objeto recién creado", `${APP}app.Map("/admin", new Startup().Configure);\n${startup}`],
+    [
+      "el de un objeto recién creado",
+      `${APP}app.Map("/admin", new Startup().Configure);\n${startup}`,
+    ],
     [
       "nombrado desde su propia clase",
       `public class Startup {
