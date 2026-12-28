@@ -1,6 +1,7 @@
 // El XML de un comentario de documentación, leído a mano (R13 a R15). Lo que no se entiende se queda
 // como texto: no se pierde nada. Todo en pasadas lineales, porque puede medir 1 MB.
 import type { DocComment } from "../../model/project";
+import { fences } from "../shared/blocks";
 
 export type XmlDoc = Pick<
   DocComment,
@@ -143,13 +144,53 @@ function unmatched(tokens: readonly Token[]): Set<number> {
 /** Sin líneas en blanco de más ni blancos en los extremos. */
 const tidy = (text: string): string => text.replace(/\n{3,}/g, "\n\n").trim();
 const oneLine = (text: string): string => text.replace(/\s+/g, " ").trim();
-/** En una línea, salvo los elementos de una lista de dentro, cada uno en la suya. */
-const itemText = (text: string): string =>
-  text
-    .split(/\n[ \t]*(?=- )/)
-    .map(oneLine)
-    .filter(Boolean)
-    .join("\n  ");
+/**
+ * En una línea, salvo los elementos de una lista de dentro, cada uno en la suya, y el código, que
+ * conserva las suyas.
+ */
+function itemText(text: string): string {
+  const lines = text.split("\n");
+  const blocks = fences(lines);
+  let out = "";
+  let loose: string[] = [];
+  const add = (piece: string) => {
+    out += out === "" ? piece : `\n${piece}`;
+  };
+  const flush = () => {
+    const joined = loose
+      .join("\n")
+      .split(/\n[ \t]*(?=- )/)
+      .map(oneLine)
+      .filter(Boolean)
+      .join("\n  ");
+    loose = [];
+    if (joined) add(out !== "" && joined.startsWith("- ") ? `  ${joined}` : joined);
+  };
+  for (let at = 0; at < lines.length; at += 1) {
+    const close = blocks.get(at);
+    if (close === undefined) loose.push(lines[at] as string);
+    else {
+      flush();
+      add(lines.slice(at, close + 1).join("\n"));
+      at = close;
+    }
+  }
+  flush();
+  return out;
+}
+
+/** Empieza o acaba en un bloque de código: su valla necesita una línea para ella. */
+const opensBlock = (text: string): boolean => text.startsWith("```");
+const closesBlock = (text: string): boolean =>
+  /^`{3,}$/.test(text.slice(text.lastIndexOf("\n") + 1));
+
+/** Los une con `separator`, o en líneas distintas si hay una valla en medio. */
+function joined(first: string, second: string, separator: string, isClosed: boolean): string {
+  if (!first || !second) return first || second;
+  if (isClosed) return `${first}\n${second}`;
+  if (opensBlock(second)) return `${first}${separator.trimEnd()}\n${second}`;
+  return `${first}${separator}${second}`;
+}
 
 /** `T:A.Lista{T}` es `A.Lista<T>`. */
 const reference = (cref: string): string =>
@@ -203,9 +244,10 @@ interface Frame {
   name: string;
   attributes: Attributes;
   text: string;
-  /** Lo de un `item`. */
+  /** Lo de un `item`, y si cada uno acaba en un bloque de código. */
   term: string;
   detail: string;
+  closed: { term: boolean; detail: boolean };
   /** Lo de un `example`. */
   codes: string[];
 }
@@ -216,6 +258,7 @@ const frameOf = (name: string, attributes: Attributes): Frame => ({
   text: "",
   term: "",
   detail: "",
+  closed: { term: false, detail: false },
   codes: [],
 });
 
@@ -319,15 +362,21 @@ class Reader {
         if (parent.name !== "item" && parent.name !== "listheader") return text;
         const value = itemText(text);
         const key = name === "term" ? "term" : "detail";
-        // Sumando y no juntando: un elemento puede llevar miles.
-        parent[key] += parent[key] && value ? ` ${value}` : value;
+        if (!value) return "";
+        // Sumando y no juntando: un elemento puede llevar miles. Por lo mismo, si acaba en una
+        // valla se apunta: mirarlo en lo ya junto sería cuadrático.
+        parent[key] = joined(parent[key], value, " ", parent.closed[key]);
+        parent.closed[key] = closesBlock(value);
         return "";
       }
       case "item":
       case "listheader": {
-        const pair = [frame.term, frame.detail].filter(Boolean).join(": ");
-        const line = [itemText(text), pair].filter(Boolean).join(" ");
-        return line === "" ? "" : `\n- ${line}`;
+        const pair = joined(frame.term, frame.detail, ": ", frame.closed.term);
+        const own = itemText(text);
+        const line = joined(own, pair, " ", closesBlock(own));
+        if (line === "") return "";
+        // Solo código: detrás de una viñeta, la valla no se vería como tal.
+        return opensBlock(line) ? `\n\n${line}` : `\n- ${line}`;
       }
       case "list":
         return `\n\n${text.trim()}\n\n`;

@@ -64,6 +64,14 @@ export class Context {
     return this.source.slice(node.startIndex, node.endIndex);
   }
 
+  /** Un tipo o un valor tal como está escrito; con comentarios dentro, sin ellos y en una línea. */
+  written(node: SyntaxNode): string {
+    const { cuts } = this.scan;
+    const cut = cuts[cutAfter(cuts, node.startIndex)];
+    if (!cut || cut.start >= node.endIndex) return this.text(node);
+    return oneLine(this.source, node.startIndex, node.endIndex, cuts);
+  }
+
   /** El código de `[start, end)` en una línea, sin comentarios. */
   line(start: number, end: number): string {
     return trimSignature(oneLine(this.source, start, end, this.scan.cuts));

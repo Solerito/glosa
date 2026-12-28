@@ -62,11 +62,13 @@ export function docText(source: string, comments: readonly Trivia[]): string {
       continue;
     }
     const isClosed = source.startsWith("*/", end - 2);
-    for (const written of source.slice(start + 3, isClosed ? end - 2 : end).split("\n")) {
+    const body = source.slice(start + 3, isClosed ? end - 2 : end);
+    for (const [at, written] of body.split("\n").entries()) {
       const line = written.trimEnd();
       let first = 0;
       while (line[first] === " " || line[first] === "\t") first += 1;
-      if (line[first] !== "*") lines.push(line);
+      // En la primera, un `*` que no va pegado a `/**` es texto: `/** **Nota:** */`.
+      if (line[first] !== "*" || (at === 0 && first > 0)) lines.push(line);
       else lines.push(line.slice(first + (line[first + 1] === " " ? 2 : 1)));
     }
   }

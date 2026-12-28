@@ -209,6 +209,8 @@ export function extractFile(input: ExtractInput & ProjectFiles): FileExtraction 
     constants: routes.constants,
     ...(routes.made.length > 0 && { made: routes.made }),
     ...(routes.returned.length > 0 && { returned: routes.returned }),
+    ...(routes.sole.length > 0 && { sole: routes.sole }),
+    ...(routes.aliases.length > 0 && { aliases: routes.aliases }),
     // Los identificadores aún no se sabe si saldrán: aquí solo ocupan su sitio.
     ...(routes.verbs.length > 0 && {
       verbs: routes.verbs.map(({ draft, ...written }) => ({

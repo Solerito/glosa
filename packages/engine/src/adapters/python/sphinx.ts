@@ -2,6 +2,7 @@
 // y `:ref:`texto <destino>``, como «texto». Dentro de un ejemplo de código no se toca nada. Se
 // cambian antes de separar las secciones, mientras la sangría todavía dice qué es código. Todo en
 // pasadas lineales: puede medir 1 MB.
+import { fences } from "../shared/blocks";
 import { type DocText, fieldOf, isUnderline } from "./doc-format";
 
 /** Hace de acento grave hasta separar las secciones: así los tipos salen sin él. */
@@ -137,12 +138,6 @@ function indentedEnd(lines: readonly string[], from: number, indent: number): nu
   return at;
 }
 
-function fenceEnd(lines: readonly string[], from: number): number {
-  let at = from + 1;
-  while (at < lines.length && !(lines[at] as string).trimStart().startsWith("```")) at += 1;
-  return Math.min(at + 1, lines.length);
-}
-
 /** Como lo corta quien lee las secciones: en blanco, con menos sangría o en un campo. */
 function doctestEnd(lines: readonly string[], from: number): number {
   const indent = indentOf(lines[from] as string);
@@ -178,10 +173,15 @@ function literalEnd(lines: readonly string[], opener: string, from: number): num
 }
 
 /** Si en `at` empieza código, dónde acaba; si no, `at`. */
-function codeEnd(lines: readonly string[], at: number): number {
+function codeEnd(
+  lines: readonly string[],
+  at: number,
+  blocks: ReadonlyMap<number, number>,
+): number {
+  const close = blocks.get(at);
+  if (close !== undefined) return close + 1;
   const line = lines[at] as string;
   const text = line.trimStart();
-  if (text.startsWith("```")) return fenceEnd(lines, at);
   if (text.startsWith(">>>")) return doctestEnd(lines, at);
   if (CODE_DIRECTIVES.has(DIRECTIVE.exec(text)?.[1] ?? "")) {
     return indentedEnd(lines, at + 1, indentOf(line));
@@ -209,9 +209,10 @@ function mark(lines: readonly string[]): string[] {
     for (const line of convert(paragraph.join("\n")).split("\n")) out.push(line);
     paragraph = [];
   };
+  const blocks = fences(lines);
   let at = 0;
   while (at < lines.length) {
-    let end = codeEnd(lines, at);
+    let end = codeEnd(lines, at, blocks);
     if (end === at) {
       const line = lines[at] as string;
       // Un párrafo o un campo nuevo: una marca sin cerrar no llega hasta él.

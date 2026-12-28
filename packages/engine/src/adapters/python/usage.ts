@@ -20,6 +20,7 @@ import {
   type ClassInfo,
   createScope,
   find,
+  type LocalClass,
   MAX_NAME,
   MAX_SCOPES,
   moduleOf,
@@ -33,6 +34,8 @@ import {
 const MAX_IMPORTED = 10_000;
 /** Usos que se apuntan antes de quitar los repetidos. */
 const MAX_USES = 100_000;
+/** Otros nombres de algo que se apuntan: puede haber una asignación por línea. */
+const MAX_ALIASED = 5_000;
 /** Cada cuántos nodos se mira si se ha cancelado. */
 
 /** Los que declaran una ruta cuando se les da la función: `app.get("/x")(f)`. */
@@ -114,6 +117,23 @@ export interface Made {
   isConditional: boolean;
 }
 
+/** `x = y`: quizá otro nombre del mismo enrutador. */
+export interface Aliased {
+  name: string;
+  /** Donde acaba `name`. */
+  scope: Scope;
+  of: string;
+  /** Desde donde se lee `of`. */
+  from: Scope;
+  at: number;
+}
+
+/** El `methods = …` del cuerpo de una clase, que en una vista de Flask dice sus verbos. */
+export interface ViewMethods {
+  draft: Draft;
+  value: SyntaxNode;
+}
+
 /** `self.x = algo(…)`. */
 export interface Saved extends Pick<Made, "name" | "call" | "at" | "scope"> {
   cls: ClassInfo;
@@ -128,6 +148,8 @@ export interface Usage {
   /** Los decoradores con paréntesis y las llamadas que pueden montar rutas. */
   calls: CallSite[];
   made: Made[];
+  aliases: Aliased[];
+  viewMethods: ViewMethods[];
   saved: Saved[];
   decorators: Decorator[];
   returns: { scope: Scope; name: string }[];
@@ -182,6 +204,8 @@ class Walk {
       uses: [],
       calls: [],
       made: [],
+      aliases: [],
+      viewMethods: [],
       saved: [],
       decorators: [],
       returns: [],
@@ -367,6 +391,7 @@ class Walk {
     if (object?.type !== "identifier" || !name) return null;
     const self = this.text(object);
     const owner = find(scope, self);
+    if (owner?.local?.self === self) owner.local.cls.assigned.add(this.text(name));
     if (owner?.self !== self || !owner.cls) return null;
     return { cls: owner.cls, name: this.text(name) };
   }
@@ -480,7 +505,10 @@ class Walk {
     this.markDefined(frame, name, node);
     const owner = draft ?? frame.owner;
     const cls = scope.kind === "class" ? scope.cls : null;
-    const inner = this.enter("function", scope, cls, scope.kind === "module" ? name : scope.fn);
+    // A un método de una clase del módulo se le llama por `C.crear`.
+    const isOwn = scope.parent?.kind === "module" && cls !== null;
+    const fn = scope.kind === "module" ? name : isOwn ? `${cls.draft.name}.${name}` : scope.fn;
+    const inner = this.enter("function", scope, cls, fn);
     if (!inner) return;
     this.usage.functions.push(inner);
 
@@ -512,7 +540,10 @@ class Walk {
       else if (annotation) {
         bound.annotation = typeOfAnnotation(this.context.source, annotation);
       } else bound.unknown = true;
-      if (at === 0 && cls && !splat && !decorators.includes("staticmethod")) inner.self = own;
+      if (at === 0 && !splat && !decorators.includes("staticmethod")) {
+        if (cls) inner.self = own;
+        else if (scope.kind === "class" && scope.local) inner.local = { ...scope.local, self: own };
+      }
     }
     outside.push(node.childForFieldName("return_type"));
     this.push(outside, { ...frame, owner });
@@ -540,6 +571,10 @@ class Walk {
 
     const bases = node.childForFieldName("superclasses");
     const written = bases ? namedChildren(bases) : [];
+    if (!cls) {
+      const local = this.localClass(this.text(nameNode), written, scope, inner);
+      inner.local = { cls: local, self: null };
+    }
     for (const base of written) {
       if (!draft || base.type === "keyword_argument" || base.type === "comment") continue;
       const named = base.type === "subscript" ? base.childForFieldName("value") : base;
@@ -567,6 +602,19 @@ class Walk {
       owner,
       conditional: false,
     });
+  }
+
+  private localClass(
+    name: string,
+    bases: readonly SyntaxNode[],
+    outer: Scope,
+    body: Scope,
+  ): LocalClass {
+    const first = bases.find((base) => base.type !== "keyword_argument" && base.type !== "comment");
+    const named = first?.type === "subscript" ? first.childForFieldName("value") : first;
+    const chain = named ? chainOf(this.context.source, named) : null;
+    const base = chain?.join(".") === "object" ? null : chain;
+    return { name, base, outer, body, assigned: new Set() };
   }
 
   private decorated(frame: Frame): void {
@@ -648,8 +696,18 @@ class Walk {
         if (scope.kind === "module") this.listed(object, name, args);
       }
     } else if (callee?.type === "call") this.applied(callee, args, scope);
+    routes ||= this.mayDispatch(args);
     if (routes) this.usage.calls.push({ node, scope, decorates });
     this.push([callee, args], frame);
+  }
+
+  /** `f(app, {"/x": otra})`, como el `DispatcherMiddleware` de Werkzeug. */
+  private mayDispatch(args: SyntaxNode | null): boolean {
+    if (args?.type !== "argument_list") return false;
+    const second = args.namedChild(1);
+    if (second?.type === "dictionary") return true;
+    const name = second?.type === "keyword_argument" ? second.childForFieldName("name") : null;
+    return name ? this.text(name) === "mounts" : false;
   }
 
   /** `urlpatterns.append(…)`. */
@@ -676,7 +734,7 @@ class Walk {
   private isOwnSuper(call: SyntaxNode, scope: Scope): boolean {
     const args = call.childForFieldName("arguments");
     const [first] = args ? namedChildren(args) : [];
-    const name = scope.cls?.draft.name;
+    const name = scope.cls?.draft.name ?? scope.local?.cls.name;
     return !first || name === undefined || this.text(first) === name;
   }
 
@@ -710,6 +768,11 @@ class Walk {
     }
     const { source } = this.context;
     let owner: Draft | null = null;
+    // `app = (Flask(__name__))`.
+    let bare = value;
+    while (bare?.type === "parenthesized_expression") bare = firstChildOf(bare);
+    /** El primer nombre de `a = b = algo(…)`: los demás son otros suyos. */
+    let madeAs = bare?.type === "identifier" ? this.text(bare) : null;
     for (const { left, type } of targets) {
       const annotation = type ? typeOfAnnotation(source, type) : undefined;
       const assigned = value ? typeOfValue(source, value) : null;
@@ -730,15 +793,23 @@ class Walk {
         if (scope.kind === "module" || scope.kind === "class") {
           owner ??= this.drafts.get(left.startIndex) ?? null;
         }
-        if (value?.type === "call" && targets.length === 1) {
-          const at = node.startIndex;
+        const at = node.startIndex;
+        if (madeAs !== null) {
+          if (this.usage.aliases.length < MAX_ALIASED) {
+            this.usage.aliases.push({ name, scope: target, of: madeAs, from: scope, at });
+          }
+        } else if (bare?.type === "call") {
+          madeAs = name;
           this.usage.made.push({
             name,
             scope: target,
-            call: value,
+            call: bare,
             at,
             isConditional: conditional,
           });
+        }
+        if (name === "methods" && value && scope.kind === "class" && scope.cls) {
+          this.usage.viewMethods.push({ draft: scope.cls.draft, value });
         }
       } else if (left.type === "attribute") {
         const found = this.attribute(scope, left);
@@ -754,9 +825,9 @@ class Walk {
         } else if (value) {
           this.write(bound, scope, assigned, node.startIndex, frame.fallback);
         }
-        if (value?.type === "call" && targets.length === 1) {
+        if (bare?.type === "call" && targets.length === 1) {
           const at = node.startIndex;
-          this.usage.saved.push({ cls: found.cls, name: found.name, scope, call: value, at });
+          this.usage.saved.push({ cls: found.cls, name: found.name, scope, call: bare, at });
         }
       } else this.unknown(scope, left, frame.fallback);
     }

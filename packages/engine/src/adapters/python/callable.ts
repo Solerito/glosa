@@ -1,21 +1,23 @@
-// Parámetros, decoradores y modificadores, siempre como texto del código.
+// Parámetros, decoradores y modificadores, siempre como texto del código; los tipos y los valores,
+// sin sus comentarios.
 import type { Modifier, Parameter, TypeText } from "../../model/project";
 import { firstChildOf, namedChildren, type SyntaxNode } from "../shared/source";
+import type { Context } from "./context";
 
 const slice = (source: string, node: SyntaxNode) => source.slice(node.startIndex, node.endIndex);
 
-export const typeText = (source: string, node: SyntaxNode | null): TypeText | null =>
-  node ? { text: slice(source, node) } : null;
+export const typeText = (context: Context, node: SyntaxNode | null): TypeText | null =>
+  node ? { text: context.written(node) } : null;
 
-export function typeParameters(source: string, node: SyntaxNode): string[] {
+export function typeParameters(context: Context, node: SyntaxNode): string[] {
   const list = node.childForFieldName("type_parameters");
-  return list ? namedChildren(list).map((parameter) => slice(source, parameter)) : [];
+  return list ? namedChildren(list).map((parameter) => context.written(parameter)) : [];
 }
 
 const SPLATS = new Set(["list_splat_pattern", "dictionary_splat_pattern"]);
 const SEPARATORS = new Set(["keyword_separator", "positional_separator"]);
 
-function parameter(source: string, node: SyntaxNode): Parameter {
+function parameter(context: Context, node: SyntaxNode): Parameter {
   let pattern = node;
   let type: SyntaxNode | null = null;
   let value: SyntaxNode | null = null;
@@ -30,20 +32,20 @@ function parameter(source: string, node: SyntaxNode): Parameter {
   const rest = SPLATS.has(pattern.type);
   if (rest) pattern = firstChildOf(pattern) ?? pattern;
   return {
-    name: slice(source, pattern),
-    type: typeText(source, type),
+    name: context.text(pattern),
+    type: typeText(context, type),
     optional: value !== null,
     rest,
-    defaultValue: value ? slice(source, value) : null,
+    defaultValue: value ? context.written(value) : null,
   };
 }
 
 /** Los separadores `/` y `*` no son parámetros. */
-export function parametersOf(source: string, list: SyntaxNode | null): Parameter[] {
+export function parametersOf(context: Context, list: SyntaxNode | null): Parameter[] {
   if (!list) return [];
   return namedChildren(list)
     .filter((node) => !SEPARATORS.has(node.type))
-    .map((node) => parameter(source, node));
+    .map((node) => parameter(context, node));
 }
 
 export interface Decorator {

@@ -59,8 +59,32 @@ export function isSpace(source: string, at: number): boolean {
 const MAX_SIGNATURE = 1000;
 const WORD = /[\p{L}\p{N}_$]/u;
 
+const QUOTES: ReadonlySet<string> = new Set(['"', "'", "`"]);
+
 /**
- * El texto de `[start, end)` en una línea y sin los trozos de `cuts`, ordenados por `start`.
+ * Dónde acaba el texto entre comillas que empieza en `at`, si se cierra en su línea, o hasta dónde
+ * se ha mirado si no: desde ahí no vale la pena buscar otra vez.
+ */
+function quoted(source: string, at: number): { end: number; isClosed: boolean } {
+  const quote = source.charAt(at);
+  const mark = source.startsWith(quote.repeat(3), at) ? quote.repeat(3) : quote;
+  // En una `@"…"` de C# la barra no escapa.
+  const before = source.slice(Math.max(at - 2, 0), at);
+  const isVerbatim = before.endsWith("@") || before === "@$";
+  const limit = Math.min(source.length, at + 2 * MAX_SIGNATURE);
+  let next = at + mark.length;
+  for (; next < limit; next += 1) {
+    const char = source.charAt(next);
+    if (char === "\n" || char === "\r") break;
+    if (char === "\\" && !isVerbatim) next += 1;
+    else if (source.startsWith(mark, next)) return { end: next + mark.length, isClosed: true };
+  }
+  return { end: next, isClosed: false };
+}
+
+/**
+ * El texto de `[start, end)` en una línea y sin los trozos de `cuts`, ordenados por `start`. Los
+ * espacios de dentro de un texto entre comillas son suyos y no se juntan.
  * Recortado a 1.000 caracteres: no se lee más de lo que hace falta.
  */
 export function oneLine(
@@ -77,6 +101,8 @@ export function oneLine(
   let next = firstIndex(cuts, (cut) => cut.end > start);
   let keeping = firstIndex(kept, (range) => range.end > start);
   let at = start;
+  let quotedUntil = start;
+  const unclosed = new Map<string, number>();
   while (at < end && out.length <= MAX_SIGNATURE) {
     const cut = cuts[next];
     if (cut && cut.start <= at) {
@@ -88,7 +114,13 @@ export function oneLine(
       continue;
     }
     while ((kept[keeping]?.end ?? Number.POSITIVE_INFINITY) <= at) keeping += 1;
-    const isKept = (kept[keeping]?.start ?? Number.POSITIVE_INFINITY) <= at;
+    const mark = source.charAt(at);
+    if (at >= quotedUntil && QUOTES.has(mark) && at >= (unclosed.get(mark) ?? 0)) {
+      const found = quoted(source, at);
+      if (found.isClosed) quotedUntil = found.end;
+      else unclosed.set(mark, found.end);
+    }
+    const isKept = at < quotedUntil || (kept[keeping]?.start ?? Number.POSITIVE_INFINITY) <= at;
     if (!isKept && isSpace(source, at)) {
       // El hueco que deja un corte se va con él: `(@a x)` queda `(x)`.
       space ||= !afterCut;

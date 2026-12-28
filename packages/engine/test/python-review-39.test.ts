@@ -1,0 +1,465 @@
+// Fallos del repaso (3.9) en el adaptador de Python. El número es el de la fila.
+import * as fc from "fast-check";
+import { describe, expect, it } from "vitest";
+import { extract, find, names } from "./adapter-helpers";
+import { routes } from "./endpoints-helpers";
+import { relations } from "./linking-helpers";
+
+const py = (source: string) => extract(source, "a.py");
+const codes = async (source: string) => (await py(source)).diagnostics.map(({ code }) => code);
+
+/** Sin el archivo ni el nombre de quien atiende. */
+const paths = async (files: Record<string, string>) =>
+  (await routes(files)).map((line) => line.replace(/ [\w/]+\.py#\S+| -/, "")).sort();
+
+describe("fallo 23: un archivo con finales de línea solo `\\r`", () => {
+  it.each([
+    ["con un comentario delante", "# uno\rdef f():\r    pass\r"],
+    ["con un comentario en medio", "def f():\r    pass\r# dos\rdef g():\r    pass\r"],
+    ["sin comentarios", "def f():\r    pass\rdef g():\r    pass\r"],
+    ["uno suelto dentro de un comentario", "x = 1  # a\ry = 2\n"],
+  ])("%s: `syntax-error`", async (_, source) => {
+    expect(await codes(source)).toContain("syntax-error");
+  });
+
+  it.each([
+    ["con `\\r\\n`", "# uno\r\ndef f():  # dos\r\n    pass\r\n"],
+    ["un `\\r` al final de un comentario", "# uno\r"],
+    ["un `\\r` dentro de un texto", 'def f():\n    """a\rb"""\n'],
+  ])("%s, sin aviso", async (_, source) => {
+    expect(await codes(source)).toEqual([]);
+  });
+});
+
+describe("fallo 66: `self.f()` en una clase local", () => {
+  const OTHER = "class Other:\n    def f(self):\n        pass\n\n";
+  const inside = (body: string) => `${OTHER}def make():\n${body}`;
+  const toOther = async (source: string) =>
+    (await relations({ "a.py": source })).filter((line) => line.includes("Other"));
+
+  it.each([
+    ["self.f()", "    class Local:\n        def g(self):\n            self.f()\n"],
+    [
+      "en una función de dentro",
+      "    class Local:\n        def g(self):\n            return lambda: self.f()\n",
+    ],
+    [
+      "cls.f()",
+      "    class Local:\n        @classmethod\n        def g(cls):\n            cls.f()\n",
+    ],
+    ["super().f()", "    class Local(Base):\n        def g(self):\n            super().f()\n"],
+    [
+      "super(Local, self).f()",
+      "    class Local(Base):\n        def g(self):\n            super(Local, self).f()\n",
+    ],
+    [
+      "con una base que no se sabe cuál es",
+      "    class Local(make()):\n        def g(self):\n            self.f()\n",
+    ],
+  ])("%s: ninguna relación hacia la otra clase", async (_, body) => {
+    expect(await toOther(inside(body))).toEqual([]);
+  });
+
+  const BASE = "class Base:\n    def f(self):\n        pass\n\n";
+
+  it.each(["self.f()", "super().f()"])("`%s`, con su base", async (call) => {
+    const local = `    class Local(Base):\n        def run(self):\n            ${call}\n`;
+    const found = await relations({ "a.py": BASE + inside(local) });
+    expect(found).toContain("a.py#make calls a.py#Base.f");
+    expect(found.filter((line) => line.includes("Other"))).toEqual([]);
+  });
+
+  it.each([
+    ["un método", "        def f(self):\n            pass\n"],
+    ["un atributo", "        f = None\n"],
+    ["asignado en `self`", "        def init(self):\n            self.f = other\n"],
+  ])("lo que ella define con %s no es lo de la base", async (_, member) => {
+    const local = `    class Local(Base):\n${member}        def run(self):\n            self.f()\n`;
+    const found = await relations({ "a.py": BASE + inside(local) });
+    expect(found.filter((line) => line.endsWith(".f") || line.includes(".f "))).toEqual([]);
+  });
+
+  it("lo que cuelga de `self` sigue buscándose por el nombre", async () => {
+    const local = "    class Local:\n        def g(self):\n            self.dep.f()\n";
+    expect(await toOther(inside(local))).toEqual(["a.py#make calls a.py#Other.f inferred"]);
+  });
+});
+
+const FAST = "from fastapi import APIRouter, FastAPI\napp = FastAPI()\n";
+const FLASK = "from flask import Blueprint, Flask\napp = Flask(__name__)\n";
+const ROUTE = '@app.get("/x")\ndef f():\n    pass\n';
+
+describe("fallo 87: `methods` en una clase `View` de Flask", () => {
+  const view = (body: string, base = "View") =>
+    `${FLASK}from flask.views import View\n\nclass V(${base}):\n${body}\napp.add_url_rule("/x", view_func=V.as_view("v"))\n`;
+  const request = "    def dispatch_request(self):\n        pass\n";
+
+  it("da los métodos que dice", async () => {
+    const source = view(`    methods = ["GET", "POST"]\n\n${request}`);
+    expect(await paths({ "a.py": source })).toEqual(["GET /x", "POST /x"]);
+  });
+
+  it("con una base del proyecto, también", async () => {
+    const files = {
+      "b.py": "from flask.views import View\n\nclass Base(View):\n    pass\n",
+      "a.py": `${FLASK}from b import Base\n\nclass V(Base):\n    methods = ("POST",)\n\napp.add_url_rule("/x", view_func=V.as_view("v"))\n`,
+    };
+    expect(await paths(files)).toEqual(["POST /x"]);
+  });
+
+  it("mandan sobre los de sus métodos", async () => {
+    const body = `    methods = ["POST"]\n\n    def get(self):\n        pass\n\n    def post(self):\n        pass\n`;
+    const source = view(body, "MethodView").replace("import View", "import MethodView");
+    expect(await paths({ "a.py": source })).toEqual(["POST /x"]);
+  });
+
+  it("si la lista no se lee, probable", async () => {
+    const source = view(`    methods = ALLOWED\n\n${request}`);
+    expect(await paths({ "a.py": source })).toEqual(["ANY /x ?"]);
+  });
+
+  it("otra cosa llamada `methods` no cambia una vista de Django", async () => {
+    const source = `from django.urls import path
+from django.views import View
+
+class V(View):
+    methods = ["GET"]
+
+    def post(self, request):
+        pass
+
+urlpatterns = [path("x", V.as_view())]
+`;
+    expect(await paths({ "a.py": source })).toEqual(["POST /x ?"]);
+  });
+});
+
+describe("fallo 150: una aplicación envuelta y montada", () => {
+  const WEB = `from flask import Flask\nflask_app = Flask(__name__)\n\n@flask_app.get("/x")\ndef f():\n    pass\n\n`;
+  const WSGI = "from fastapi.middleware.wsgi import WSGIMiddleware\n";
+
+  it.each([
+    ["en el mismo archivo", "WSGIMiddleware(flask_app)"],
+    ["con su `wsgi_app`", "WSGIMiddleware(flask_app.wsgi_app)"],
+  ])("`WSGIMiddleware`, %s", async (_, mounted) => {
+    const files = { "a.py": `${FAST}${WSGI}${WEB}app.mount("/v1", ${mounted})\n` };
+    expect(await paths(files)).toEqual(["GET /v1/x ?"]);
+  });
+
+  it("`WSGIMiddleware` de una aplicación de otro archivo", async () => {
+    const files = {
+      "web.py": WEB,
+      "a.py": `${FAST}${WSGI}from web import flask_app\napp.mount("/v1", WSGIMiddleware(flask_app))\n`,
+    };
+    expect(await paths(files)).toEqual(["GET /v1/x ?"]);
+  });
+
+  it("lo que da una función, envuelto", async () => {
+    const make = `from flask import Flask\n\ndef create():\n    web = Flask(__name__)\n\n    @web.get("/x")\n    def f():\n        pass\n\n    return web\n`;
+    const files = {
+      "web.py": make,
+      "a.py": `${FAST}${WSGI}from web import create\napp.mount("/v1", WSGIMiddleware(create()))\n`,
+    };
+    expect(await paths(files)).toEqual(["GET /v1/x ?"]);
+  });
+
+  it.each([
+    ["en una variable", "application = DispatcherMiddleware(front, {'/backend': backend})"],
+    [
+      "en `wsgi_app`",
+      "front.wsgi_app = DispatcherMiddleware(front.wsgi_app, {'/backend': backend})",
+    ],
+    [
+      "al llamar a `run_simple`",
+      "run_simple('h', 1, DispatcherMiddleware(front, {'/backend': backend}))",
+    ],
+  ])("`DispatcherMiddleware` %s", async (_, line) => {
+    const app = (name: string, path: string) =>
+      `from flask import Flask\n${name} = Flask(__name__)\n\n@${name}.get("${path}")\ndef f():\n    pass\n`;
+    const files = {
+      "f.py": app("front", "/x"),
+      "b.py": app("backend", "/y"),
+      "w.py": `from werkzeug.middleware.dispatcher import DispatcherMiddleware
+from werkzeug.serving import run_simple
+from f import front
+from b import backend
+${line}
+`,
+    };
+    expect(await paths(files)).toEqual(["GET /backend/y", "GET /x"]);
+  });
+
+  it("`app.mount` de una subaplicación sigue segura", async () => {
+    const source = `${FAST}sub = FastAPI()\n${ROUTE.replace("app", "sub")}app.mount("/v1", sub)\n`;
+    expect(await paths({ "a.py": source })).toEqual(["GET /v1/x"]);
+  });
+
+  it("y `StaticFiles` no monta nada", async () => {
+    const source = `${FAST}from fastapi.staticfiles import StaticFiles\n${ROUTE}app.mount("/s", StaticFiles(directory="s"))\n`;
+    expect(await paths({ "a.py": source })).toEqual(["GET /x"]);
+  });
+});
+
+const CRUD = `from fastapi import APIRouter
+
+def crud():
+    router = APIRouter()
+
+    @router.get("/todo")
+    def listar():
+        pass
+
+    return router
+`;
+const main = (names: string, body: string) =>
+  `from fastapi import FastAPI\nfrom lib import ${names}\n\napp = FastAPI()\n${body}\n`;
+const LIBROS = 'app.include_router(libros, prefix="/libros")';
+
+describe("fallo 108: un enrutador creado por una función, en Python", () => {
+  it("`return wrap(router)`: con su prefijo, y probable", async () => {
+    const files = {
+      "c.py": CRUD.replace("return router", "return wrap(router)"),
+      "lib.py": "from c import crud\n\nlibros = crud()\n",
+      "main.py": main("libros", LIBROS),
+    };
+    expect(await paths(files)).toEqual(["GET /libros/todo ?"]);
+  });
+
+  it.each(["staticmethod", "classmethod"])("`C.crud()` con `@%s`", async (kind) => {
+    const first = kind === "classmethod" ? "cls" : "";
+    const files = {
+      "c.py": `from fastapi import APIRouter
+
+class C:
+    @${kind}
+    def crud(${first}):
+        router = APIRouter()
+
+        @router.get("/todo")
+        def listar():
+            pass
+
+        return router
+`,
+      "lib.py": "from c import C\n\nlibros = C.crud()\n",
+      "main.py": main("libros", LIBROS),
+    };
+    expect(await paths(files)).toEqual(["GET /libros/todo"]);
+  });
+
+  it("lo que una constante creada por una función importada declara con `@libros.get`", async () => {
+    const files = {
+      "c.py": CRUD,
+      "lib.py": `from c import crud\n\nlibros = crud()\n\n@libros.get("/mas")\ndef mas():\n    pass\n`,
+      "main.py": main("libros", LIBROS),
+    };
+    expect(await paths(files)).toEqual(["GET /libros/mas", "GET /libros/todo"]);
+  });
+});
+
+describe("fallo 110: un enrutador creado por una asignación que no es la corriente", () => {
+  it.each([
+    ["encadenada", "app = application = Flask(__name__)", "app"],
+    ["encadenada, por el otro nombre", "app = application = Flask(__name__)", "application"],
+    ["entre paréntesis", "app = (Flask(__name__))", "app"],
+    ["después de declararlo", "app = None\napp = Flask(__name__)", "app"],
+  ])("%s", async (_, line, name) => {
+    const source = `from flask import Flask\n${line}\n${ROUTE.replace("@app", `@${name}`)}`;
+    expect(await paths({ "a.py": source })).toEqual(["GET /x"]);
+  });
+
+  it("`router = (APIRouter())`, montado", async () => {
+    const source = `${FAST}router = (APIRouter())\n${ROUTE.replace("app", "router")}app.include_router(router, prefix="/p")\n`;
+    expect(await paths({ "a.py": source })).toEqual(["GET /p/x"]);
+  });
+
+  it("los dos nombres de una encadenada son el mismo enrutador, también desde otro archivo", async () => {
+    const files = {
+      "lib.py": `from fastapi import APIRouter\nrouter = otro = APIRouter()\n${ROUTE.replace("app", "router")}`,
+      "main.py": main("otro", 'app.include_router(otro, prefix="/p")'),
+    };
+    expect(await paths(files)).toEqual(["GET /p/x"]);
+  });
+});
+
+describe("fallo 111: otro nombre del mismo enrutador, en Python", () => {
+  const ROUTER = `${FAST}r0 = APIRouter()\n`;
+
+  it.each([
+    ["una copia", "r = r0"],
+    ["una copia de la copia", "s = r0\nr = s"],
+    ["con su tipo", "r: APIRouter = r0"],
+  ])("%s", async (_, alias) => {
+    const source = `${ROUTER}${alias}\n${ROUTE.replace("app", "r")}app.include_router(r0, prefix="/p")\n`;
+    expect(await paths({ "a.py": source })).toEqual(["GET /p/x"]);
+  });
+
+  it("montando la copia", async () => {
+    const source = `${ROUTER}api = r0\n${ROUTE.replace("app", "r0")}app.include_router(api, prefix="/p")\n`;
+    expect(await paths({ "a.py": source })).toEqual(["GET /p/x"]);
+  });
+
+  it("de la aplicación", async () => {
+    const source = `${FAST}s = app\n${ROUTE.replace("app", "s")}`;
+    expect(await paths({ "a.py": source })).toEqual(["GET /x"]);
+  });
+
+  it("de un parámetro, dentro de una función", async () => {
+    const source = `from fastapi import APIRouter\n\ndef register(router: APIRouter):\n    r = router\n\n    @r.get("/x")\n    def f():\n        pass\n`;
+    expect(await paths({ "a.py": source })).toEqual(["GET /x ?"]);
+  });
+
+  it("exportada con otro nombre y montada desde otro archivo", async () => {
+    const files = {
+      "lib.py": `from fastapi import APIRouter\nrouter = APIRouter()\n${ROUTE.replace("app", "router")}api = router\n`,
+      "main.py": main("api", 'app.include_router(api, prefix="/p")'),
+    };
+    expect(await paths(files)).toEqual(["GET /p/x"]);
+  });
+
+  it("de algo importado", async () => {
+    const files = {
+      "lib.py": `from fastapi import APIRouter\nrouter = APIRouter()\n`,
+      "v.py": `from lib import router\n\nr = router\n${ROUTE.replace("app", "r")}`,
+      "main.py": main("router", 'app.include_router(router, prefix="/p")'),
+    };
+    expect(await paths(files)).toEqual(["GET /p/x"]);
+  });
+
+  it("1.001 copias de algo importado no avisan", async () => {
+    const many = Array.from({ length: 1001 }, (_, at) => `a${at} = base`).join("\n");
+    expect(await codes(`from b import base\n${many}\n`)).toEqual([]);
+  });
+
+  it("y no dejan sin sitio a la de un enrutador", async () => {
+    const many = Array.from({ length: 1001 }, (_, at) => `a${at} = base`).join("\n");
+    const files = {
+      "b.py": "base = 1\n",
+      "lib.py": `from b import base\n${many}\n${FAST}router = APIRouter()\n${ROUTE.replace("app", "router")}api = router\n`,
+      "main.py": main("api", 'app.include_router(api, prefix="/p")'),
+    };
+    expect(await paths(files)).toEqual(["GET /p/x"]);
+  });
+
+  it("5.000 copias en cadena no cuelgan", async () => {
+    const chain = Array.from({ length: 5000 }, (_, at) => `a${at + 1} = a${at}`).join("\n");
+    const started = performance.now();
+    await py(`${FAST}a0 = APIRouter()\n${chain}\n`);
+    expect(performance.now() - started).toBeLessThan(5_000);
+  });
+});
+
+describe("fallo 134: comentarios dentro de un tipo", () => {
+  const source = `def f(
+    options: dict[
+        str,  # el nombre
+        int,  # la edad
+    ],
+    size=(
+        10  # grande
+    ),
+) -> tuple[
+    bool,  # si ha ido bien
+]:
+    pass
+
+class A:
+    box: dict[
+        str,  # c
+        int,
+    ] = {}
+    url = "#no"
+
+    @property
+    def p(self) -> list[  # c
+        int
+    ]:
+        return []
+`;
+
+  it("parámetros, valores por defecto, retorno y tipos salen sin ellos", async () => {
+    const result = await py(source);
+    expect(names(result)).toContain("f");
+    const { callable } = find(result, "f");
+    expect(
+      callable?.parameters.map(({ type, defaultValue }) => [type?.text, defaultValue]),
+    ).toEqual([
+      ["dict[ str, int, ]", null],
+      [undefined, "( 10 )"],
+    ]);
+    expect(callable?.returnType?.text).toBe("tuple[ bool, ]");
+    expect(find(result, "A.box").valueType?.text).toBe("dict[ str, int, ]");
+    expect(find(result, "A.p").valueType?.text).toBe("list[ int ]");
+  });
+
+  it("sin comentarios se quedan como están escritos, y un `#` de un texto no es uno", async () => {
+    const result = await py('def f(a: dict[\n    str, int\n] = None, b="#    x"):\n    pass\n');
+    const { parameters } = find(result, "f").callable ?? { parameters: [] };
+    expect(parameters[0]?.type?.text).toBe("dict[\n    str, int\n]");
+    expect(parameters[1]?.defaultValue).toBe('"#    x"');
+  });
+
+  it("con un comentario y un texto, sus espacios se quedan", async () => {
+    const result = await py('def f(a=(  # c\n    "x    y"\n)):\n    pass\n');
+    expect(find(result, "f").callable?.parameters[0]?.defaultValue).toBe('( "x    y" )');
+  });
+});
+
+describe("enrutadores hostiles", () => {
+  it("100 KB de copias, montajes y envoltorios, sin crecer con el cuadrado", async () => {
+    const line = 'r = r0 = APIRouter()\ns = r\napp.mount("/a", w(r, s, {"/b": r0}))\n';
+    const source = `${FAST}${line.repeat(Math.ceil(100_000 / line.length))}`;
+    const started = performance.now();
+    await routes({ "a.py": source });
+    expect(performance.now() - started).toBeLessThan(10_000);
+  });
+
+  it("código al azar con estas formas no lanza", async () => {
+    const pieces = [
+      "a = b",
+      "b = a",
+      "a = b = APIRouter()",
+      "app.mount('/x', a)",
+      "app.mount('/x', W(a))",
+      "class V(View):\n    methods = ['GET']",
+      "def make():\n    class L(V):\n        def f(self):\n            self.g()\n    return wrap(a)",
+      "a = make()",
+      "DispatcherMiddleware(a, {'/b': b, **c})",
+    ];
+    await fc.assert(
+      fc.asyncProperty(fc.array(fc.constantFrom(...pieces), { maxLength: 8 }), async (lines) => {
+        await routes({ "a.py": `${FAST}${lines.join("\n")}\n` });
+      }),
+      { numRuns: 100 },
+    );
+  });
+});
+
+describe("fallos 108 y 150: lo que no hay que seguir", () => {
+  it("fallo 108: lo que devuelve una función de dentro no es lo que da la de fuera", async () => {
+    const files = {
+      "c.py": `from fastapi import APIRouter
+
+def outer():
+    def inner():
+        router = APIRouter()
+
+        @router.get("/todo")
+        def listar():
+            pass
+
+        return router
+
+    return 1
+`,
+      "lib.py": "from c import outer\n\nlibros = outer()\n",
+      "main.py": main("libros", LIBROS),
+    };
+    expect(await paths(files)).toEqual(["GET /todo ?"]);
+  });
+
+  it("fallo 150: la propia aplicación entre lo envuelto no la deja sin sitio", async () => {
+    const source = `${FAST}import socketio\nsio = socketio.AsyncServer()\n${ROUTE}app.mount("/ws", socketio.ASGIApp(sio, app))\n`;
+    expect(await paths({ "a.py": source })).toEqual(["GET /x"]);
+  });
+});

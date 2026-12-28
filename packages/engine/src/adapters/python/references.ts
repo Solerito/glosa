@@ -8,6 +8,7 @@ import {
   find,
   fullName,
   isShadowed,
+  type LocalClass,
   meaningOf,
   moduleOf,
   type Scope,
@@ -121,9 +122,33 @@ function onSelf({ scope }: Use, parts: readonly string[]): Receiver | undefined 
   return type === null ? EXPRESSION : typed(type);
 }
 
+/**
+ * `self.f()` y `super().f()` de una clase local son de ella o de su base: nunca de otra clase que
+ * tenga un `f`.
+ */
+function inherited({ name }: Use, cls: LocalClass, isSuper: boolean): Receiver | null {
+  if (!isSuper && (cls.body.names.has(name) || cls.assigned.has(name))) return null;
+  const { base, outer } = cls;
+  return base && !isShadowed(base[0] as string, outer) ? typed(base.join(".")) : null;
+}
+
+/** La clase local de cuyo método es `super()`, también desde una función de dentro. */
+function localOf(scope: Scope): LocalClass | null {
+  for (let at: Scope | null = scope; at; at = at.parent) {
+    if (at.local) return at.local.cls;
+    if (at.kind === "class") return null;
+  }
+  return null;
+}
+
 /** `a.b.f()`. */
 function dotted(use: Use, parts: string[]): Receiver | null {
   const { kind, scope } = use;
+  const [first = ""] = parts;
+  const own = kind === "calls" && parts.length === 1 ? find(scope, first) : null;
+  if (own?.local?.self === first && (own.names.get(first)?.writes ?? 0) === 0) {
+    return inherited(use, own.local.cls, false);
+  }
   const self = kind === "calls" ? onSelf(use, parts) : undefined;
   if (self !== undefined) return self;
   const [root = "", ...rest] = parts;
@@ -169,8 +194,10 @@ function receiverOf(use: Use): Receiver | null {
     }
     case "built":
       return isShadowed(base.type, scope) ? EXPRESSION : typed(base.type);
-    case "super":
-      return { kind: "super" };
+    case "super": {
+      const local = localOf(scope);
+      return local ? inherited(use, local, true) : { kind: "super" };
+    }
     default:
       return EXPRESSION;
   }

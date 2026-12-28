@@ -6,11 +6,13 @@ import { type Chunk, codeOf, type Part, type PathValue, pathOf, Texts } from "..
 import { firstChildOf, namedChildren, type Range, type SyntaxNode } from "../shared/source";
 import type {
   ExtractedEndpoint,
+  RawAlias,
   RawConstant,
   RawMade,
   RawMount,
   RawPrefix,
   RawRouter,
+  RawSole,
   RawVerbs,
 } from "../types";
 import { chainOf } from "./annotations";
@@ -80,6 +82,16 @@ const DJANGO: ReadonlyMap<string, "path" | "regex" | "include" | "admin"> = new 
   ["django.urls.include", "include"],
   ["django.conf.urls.include", "include"],
   ["django.contrib.admin.site.urls", "admin"],
+]);
+
+/** De qué marco es la base de una vista. */
+const DJANGO_BASE = /^(?:django|rest_framework)\./;
+const FLASK_BASE = /^flask(?:_[a-z]{1,30})?\./;
+
+/** Los que montan otras aplicaciones de Werkzeug bajo sus prefijos. */
+const DISPATCHERS: ReadonlySet<string> = new Set([
+  "werkzeug.middleware.dispatcher.DispatcherMiddleware",
+  "werkzeug.wsgi.DispatcherMiddleware",
 ]);
 
 const HTTP_DECORATORS = "django.views.decorators.http.";
@@ -192,6 +204,8 @@ export interface Routes {
   verbs: ({ draft: Draft } & Omit<RawVerbs, "symbol">)[];
   made: RawMade[];
   returned: string[];
+  sole: RawSole[];
+  aliases: RawAlias[];
   complete: boolean;
 }
 
@@ -225,12 +239,15 @@ class Builder {
     verbs: [],
     made: [],
     returned: [],
+    sole: [],
+    aliases: [],
     complete: true,
   };
   /** Los enrutadores de cada ámbito, por el nombre de su variable. */
   private readonly declared = new Map<Scope, Map<string, Declared>>();
   /** Los que cada clase guarda en `self`, por el nombre del atributo. */
   private readonly saved = new Map<ClassInfo, Map<string, Referred>>();
+  private madeNames: Set<string> | undefined;
   /** Cuántos llevan ya cada nombre: dos de sitios distintos no pueden compartirlo. */
   private readonly taken = new Map<string, number>();
   private readonly routers = new Map<string, RawRouter>();
@@ -458,24 +475,68 @@ class Builder {
     /** Las funciones del archivo que devuelven un enrutador. */
     const creators = new Map<string, Target>();
     for (const [scope, names] of this.creations()) {
+      // A las de primer nivel y a los métodos de sus clases se les puede llamar desde fuera.
+      const { parent } = scope;
+      const isMethod = parent?.kind === "class" && parent.parent?.kind === "module";
+      const isCallable =
+        scope.kind === "function" && scope.fn !== "" && (parent?.kind === "module" || isMethod);
+      let sole: string | null = null;
       for (const [name, list] of names) {
-        // El que devuelve una función de primer nivel se conoce fuera por el nombre de esta.
-        const isCreated =
-          scope.kind === "function" &&
-          scope.parent?.kind === "module" &&
-          returned.get(scope)?.has(name) === true;
+        // El que devuelve una de ellas se conoce fuera por el nombre de esta.
+        const isCreated = isCallable && returned.get(scope)?.has(name) === true;
         const plain = isCreated ? scope.fn : this.localName(scope, name);
         const target = this.declareName(scope, name, plain, list);
         if (isCreated) {
           creators.set(scope.fn, target);
           this.routes.returned.push(target.router);
-        }
+        } else if (isCallable && names.size === 1) sole = target.router;
+      }
+      // El único de una función que no se ve que lo devuelva: lo que dé llamarla puede ser él.
+      if (sole !== null && this.routes.sole.length < MAX_ROUTES) {
+        this.routes.sole.push({ maker: scope.fn, name: sole });
       }
     }
     this.declareMade(creators);
     this.declareParameters();
-    this.settle();
+    this.declareAliases();
     this.declareSaved();
+  }
+
+  /** `r = r0` y `app = application = Flask(…)`: otro nombre del mismo enrutador. */
+  private declareAliases(): void {
+    this.settle();
+    const doubtful: Declared[] = [];
+    // Los de algo que no se sabe si es un enrutador no quitan el sitio a los que sí.
+    let sure = 0;
+    let others = 0;
+    for (const { name, scope, of, from, at } of this.usage.aliases) {
+      if (name === of || name.length > MAX_NAME) continue;
+      const source = find(from, of);
+      const known = source && this.declaredAt(from, source, of, at);
+      const isImported = !known && meaningOf(from, of).kind === "import";
+      // Puede ser lo que dé una función de otro archivo: lo sabe el enlazador.
+      const isMade = !known && !isImported && source === this.module && this.isMade(of);
+      if (known) {
+        const { framework, router, isRoot } = known;
+        this.record(scope, name, at, { framework, router, isRoot });
+      } else if (isImported) {
+        this.record(scope, name, at, { framework: null, router: of, isRoot: false });
+      } else if (!isMade) continue;
+      if (scope === this.module && (known ? ++sure : ++others) <= MAX_ROUTES) {
+        this.routes.aliases.push({ name, of: known?.router ?? of });
+      }
+      const declared = this.declared.get(scope)?.get(name);
+      if (!declared) continue;
+      declared.list.sort((a, b) => a.at - b.at);
+      if (known?.isDoubtful) doubtful.push(declared);
+    }
+    this.settle();
+    for (const declared of doubtful) declared.isDoubtful = true;
+  }
+
+  private isMade(name: string): boolean {
+    this.madeNames ??= new Set(this.routes.made.map((made) => made.name));
+    return this.madeNames.has(name);
   }
 
   /**
@@ -770,7 +831,7 @@ class Builder {
   }
 
   private addMount(
-    router: string,
+    router: string | null,
     child: RawMount["child"],
     prefix: RawPrefix,
     call: SyntaxNode,
@@ -937,6 +998,58 @@ class Builder {
     return { child: { kind: "name", name }, isDoubtful: false };
   }
 
+  /** `x.wsgi_app` es `x`. */
+  private application(node: SyntaxNode): SyntaxNode {
+    const attribute = node.type === "attribute" ? node.childForFieldName("attribute") : null;
+    const object = attribute && node.childForFieldName("object");
+    return object && this.text(attribute as SyntaxNode) === "wsgi_app" ? object : node;
+  }
+
+  /** Lo que se le da a la llamada que se monta, o a las que lleva dentro. */
+  private wrapped(written: SyntaxNode, scope: Scope) {
+    const found: { child: RawMount["child"]; isDoubtful: boolean }[] = [];
+    const pending = [{ node: written, depth: 0 }];
+    let looked = 0;
+    for (let item = pending.pop(); item; item = pending.pop()) {
+      const { node, depth } = item;
+      if (node.type !== "call") continue;
+      for (const argument of this.argumentsOf(node).positional) {
+        looked += 1;
+        if (looked > MAX_NODES) return found;
+        const value = this.application(argument);
+        if (!["identifier", "attribute", "call"].includes(value.type)) continue;
+        const child = this.child(value, scope);
+        if (child) found.push(child);
+        if (depth < MAX_WRAPPERS) pending.push({ node: value, depth: depth + 1 });
+      }
+    }
+    return found;
+  }
+
+  /** `DispatcherMiddleware(app, {"/x": otra})`. `false` si la llamada no es esa. */
+  private dispatch({ node, scope }: CallSite, callee: SyntaxNode | null): boolean {
+    const full = this.fullName(scope, callee);
+    if (full === null || !DISPATCHERS.has(full)) return false;
+    const { positional, named } = this.argumentsOf(node);
+    const mounts = positional[1] ?? named.get("mounts");
+    if (mounts?.type !== "dictionary") return true;
+    for (const pair of mounts.namedChildren.slice(0, MAX_NODES)) {
+      const key = pair.childForFieldName("key");
+      const value = pair.childForFieldName("value");
+      if (!key || !value) continue;
+      const prefix = this.prefix(key, scope);
+      const child = this.child(this.application(value), scope);
+      if (child) {
+        const isExact = prefix.isExact && !child.isDoubtful;
+        this.addMount(null, child.child, { ...prefix, isExact }, node);
+      }
+      for (const inner of this.wrapped(value, scope)) {
+        this.addMount(null, inner.child, { ...prefix, isExact: false }, node);
+      }
+    }
+    return true;
+  }
+
   private mount(site: CallSite, method: string, target: Referred): void {
     const { node, scope } = site;
     const { positional, named, hasSplat } = this.argumentsOf(node);
@@ -949,9 +1062,16 @@ class Builder {
       // `session.mount("https://", …)` no es de ningún marco.
       if (target.framework === null && literalValue(this.context.source, path)?.[0] !== "/") return;
       const child = this.child(mounted, scope);
-      if (!child) return;
-      const isExact = prefix.isExact && !target.isDoubtful && !child.isDoubtful;
-      this.addMount(target.router, child.child, { ...prefix, isExact }, node);
+      if (child) {
+        const isExact = prefix.isExact && !target.isDoubtful && !child.isDoubtful;
+        this.addMount(target.router, child.child, { ...prefix, isExact }, node);
+      }
+      // `WSGIMiddleware(app)`: lo envuelto queda ahí, sin saber qué hace con ello quien lo envuelve.
+      for (const inner of this.wrapped(mounted, scope)) {
+        // Montarse en sí mismo dejaría sus propias rutas sin saber dónde quedan.
+        if (inner.child.kind === "name" && inner.child.name === target.router) continue;
+        this.addMount(target.router, inner.child, { ...prefix, isExact: false }, node);
+      }
       return;
     }
     const isBlueprint = method === "register_blueprint";
@@ -971,6 +1091,7 @@ class Builder {
       const { node, scope, decorates } = site;
       const callee = node.childForFieldName("function");
       if (decorates) this.decorator(site, callee);
+      if (this.dispatch(site, callee)) continue;
       if (callee?.type !== "attribute") continue;
       const attribute = callee.childForFieldName("attribute");
       if (!attribute) continue;
@@ -1041,8 +1162,38 @@ class Builder {
       }
       methods.add(method);
     }
+    this.viewMethods(classes);
     for (const [draft, methods] of classes) {
       this.routes.verbs.push({ draft, methods: [...methods] });
+    }
+  }
+
+  /**
+   * El `methods = […]` de una vista de Flask manda sobre los nombres de sus métodos. Django no lo
+   * mira.
+   */
+  private viewMethods(classes: Map<Draft, Set<Method>>): void {
+    if (this.usage.viewMethods.length === 0) return;
+    /** Los nombres completos de las bases de cada clase. */
+    const bases = new Map<Draft, string[]>();
+    for (const { kind, base, name, scope, owner } of this.usage.uses) {
+      if (kind !== "extends" || !owner) continue;
+      const full = fullName(scope, base.kind === "chain" ? [...base.parts, name] : [name]);
+      if (full === null) continue;
+      const known = bases.get(owner);
+      if (known) known.push(full);
+      else bases.set(owner, [full]);
+    }
+    for (const { draft, value } of this.usage.viewMethods) {
+      const own = bases.get(draft) ?? [];
+      if (own.some((base) => DJANGO_BASE.test(base))) continue;
+      const methods = this.methods(value);
+      // Una lista sin ningún verbo es de otra cosa, y una que no se lee solo cuenta en Flask.
+      if (methods && methods.length > 0) classes.set(draft, new Set(methods));
+      else if (!methods && own.some((base) => FLASK_BASE.test(base))) {
+        classes.delete(draft);
+        this.routes.verbs.push({ draft, methods: [], isUnknown: true });
+      }
     }
   }
 

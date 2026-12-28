@@ -233,7 +233,8 @@ Una nota.
       params: [
         { name: "a", text: "La a." },
         { name: "b", text: "La b." },
-        { name: "x, y", text: "(float) Dos." },
+        { name: "x", text: "(float) Dos." },
+        { name: "y", text: "(float) Dos." },
       ],
       returns: "El texto.",
       throws: [{ type: "KeyError", text: "Si falta." }],
