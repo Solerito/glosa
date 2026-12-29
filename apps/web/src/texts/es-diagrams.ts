@@ -133,7 +133,7 @@ export const diagramTexts = {
   removeFolder: "Quitar la carpeta",
   includeTests: "Incluir archivos de prueba",
   showAllClasses: "Enseñar todas las clases",
-  includePossible: "Incluir llamadas posibles",
+  includePossible: "Incluir llamadas con varios destinos posibles",
   bothWays: "Ver las dos direcciones",
   asTable: "Ver como tabla",
   asDrawing: "Ver el dibujo",

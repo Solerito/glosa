@@ -13,6 +13,7 @@ import {
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { nodeHost } from "../../../packages/engine/test/node-host";
+import { Comment } from "../src/components/comment";
 import { SymbolView } from "../src/components/reference/symbol";
 import { SafeMarkdown } from "../src/components/safe-markdown";
 import { DiagramsScreen } from "../src/features/diagrams/diagrams-screen";
@@ -230,6 +231,40 @@ describe("R19: what a dashed line is", () => {
   });
 });
 
+describe("R19: what the checkbox of the calls takes away", () => {
+  const LABEL = "Incluir llamadas con varios destinos posibles";
+  const dashed = () => document.querySelector('path[stroke-dasharray="6 4"]');
+  const uncheck = async () => {
+    await screen.findByRole("group", { name: "Diagrama de llamadas" });
+    fireEvent.click(screen.getByRole("checkbox", { name: LABEL }));
+  };
+
+  it("leaves the deduced calls, still dashed", async () => {
+    show(calls, callsFrom("run"));
+    await uncheck();
+    await waitFor(() => expect(screen.getByText("Filtros: 1 puesto")).toBeTruthy());
+    expect(dashed()).toBeTruthy();
+    expect(screen.queryByRole("button", { name: LABEL })).toBeNull();
+  });
+
+  it("takes away the ones with several targets, and offers them back by the same name", async () => {
+    const several = await analyze({
+      "a.ts":
+        "export class A {\n  save() {}\n}\nexport class B {\n  save() {}\n}\n" +
+        "export function run(repo) {\n  repo.save();\n}\n",
+    });
+    show(
+      several,
+      `#vista=diagramas&tipo=llamadas&simbolo=${encodeURIComponent(idOf(several, "run"))}`,
+    );
+    await screen.findByRole("group", { name: "Diagrama de llamadas" });
+    expect(dashed()).toBeTruthy();
+    await uncheck();
+    fireEvent.click(await screen.findByRole("button", { name: LABEL }));
+    await waitFor(() => expect(dashed()).toBeTruthy());
+  });
+});
+
 describe("R19: one box for each `_` function", () => {
   const FILES = {
     "show.py": [
@@ -355,12 +390,65 @@ public class After { }
   });
 });
 
+describe("R13: what follows a sub-bullet", () => {
+  const listed = (below: string) => `- a\n\`\`\`\n  x\n\`\`\`\n  - sub\n${below}\n- b`;
+  /** El texto del primer elemento de fuera y el de su subviñeta. */
+  const card = (below: string) => {
+    const { container } = render(<Comment text={listed(below)} format="xml" />);
+    const outer = container.querySelector("li") as HTMLElement;
+    return {
+      sub: outer.querySelector("ul li")?.textContent,
+      after: outer.querySelector("ul")?.nextSibling?.textContent ?? null,
+      code: outer.querySelector("pre")?.textContent,
+      items: container.querySelector("ul")?.children.length,
+    };
+  };
+
+  it.each([
+    ["pegada", "    sigue sub", "sub sigue sub"],
+    ["pegada, una columna más", "   sigue sub", "sub sigue sub"],
+    ["tras una línea en blanco", "\n    sigue sub", "sub\n\nsigue sub"],
+    ["varias", "    sigue\n    sub", "sub sigue sub"],
+  ])("more indented, stays inside it: %s", (_, below, sub) => {
+    expect(card(below)).toEqual({ sub, after: null, code: "  x", items: 2 });
+  });
+
+  it("a deeper number in a numbered list stays inside it too, on its own line", () => {
+    const [list] = parseComment("1. a\n```\nx\n```\n   - sub\n     7. cosa\n2. b", true);
+    const sublist = list?.kind === "list" ? list.items[0]?.at(-1) : undefined;
+    expect(sublist).toMatchObject({
+      kind: "sublist",
+      items: [[{ text: "sub" }, { text: "\n" }, { text: "7. cosa" }]],
+    });
+  });
+
+  it.each([
+    ["a la altura de la viñeta", "  cola", "\ncola"],
+    ["sin sangrar", "cola", "\ncola"],
+    ["tras una línea en blanco, a su altura", "\n  cola", "\n\ncola"],
+  ])("not more indented, stays in the outer item, as before: %s", (_, below, after) => {
+    const found = card(below);
+    expect(found.sub).toBe("sub");
+    expect(found.after).toContain(after.trim());
+    expect(found.items).toBe(2);
+  });
+});
+
 describe("R13: hostile list items with code", () => {
   it("a thousand fences and many deeper lines in one item do not stall", () => {
     const text = `- a\n${"```\nx\n```\n".repeat(20_000)}${"  - b\n  c\n".repeat(50_000)}`;
     const start = performance.now();
     parseComment(text, true);
     expect(performance.now() - start).toBeLessThan(2000);
+  });
+
+  it("a hundred thousand lines under one sub-bullet do not stall", () => {
+    for (const below of ["    y\n", "\n    y\n"]) {
+      const text = `- a\n\`\`\`\nx\n\`\`\`\n  - sub\n${below.repeat(100_000)}`;
+      const start = performance.now();
+      parseComment(text, true);
+      expect(performance.now() - start).toBeLessThan(2000);
+    }
   });
 });
 

@@ -364,7 +364,7 @@ export function DiagramsScreen({ project }: { project: StoredProject }) {
         {nothing && nothing.actions.length > 0 && (
           <div className="flex flex-wrap gap-2">
             {nothing.actions.map((action) => (
-              <Button key={action.label} onClick={() => apply(action)}>
+              <Button key={action.label} className="py-1" onClick={() => apply(action)}>
                 {action.label}
               </Button>
             ))}

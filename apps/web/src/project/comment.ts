@@ -97,7 +97,8 @@ const itemParts = (pieces: Piece[]): Inline[] =>
  * en ese elemento, en su línea.
  *
  * `isGlued`, como en el zip, es para los comentarios XML: un bloque de código pegado a un elemento es
- * suyo, y una lista más sangrada detrás de él, también.
+ * suyo, y una lista más sangrada detrás de él, también. Lo que va más sangrado que una viñeta de
+ * esa lista es de ella.
  */
 export function parseComment(text: string, isGlued = false): Block[] {
   const blocks: Block[] = [];
@@ -105,6 +106,8 @@ export function parseComment(text: string, isGlued = false): Block[] {
   let list: List | null = null;
   /** Una línea en blanco dentro de una lista: aún puede seguir. */
   let isLoose = false;
+  /** La sangría de la última viñeta que ha entrado en una sublista. */
+  let subIndent = 0;
   let fence: { mark: string; lines: string[]; item: Piece[] | undefined } | null = null;
 
   /** Los elementos con código. Se apuntan: buscarlo en sus trozos a cada línea sería cuadrático. */
@@ -140,7 +143,7 @@ export function parseComment(text: string, isGlued = false): Block[] {
     const trimmed = line.trim();
     if (fence) {
       if (closesFence(trimmed, fence.mark)) endFence(fence);
-      // Dentro de un elemento, sin su sangría de fuera: la del código se conserva.
+      // Tal cual, con su sangría, esté o no dentro de un elemento.
       else fence.lines.push(line);
       continue;
     }
@@ -165,6 +168,7 @@ export function parseComment(text: string, isGlued = false): Block[] {
         const sublist = tail?.items ? tail : { gap: "\n" as const, lines: [], items: [] };
         if (sublist !== tail) last.push(sublist);
         sublist.items?.push([{ gap: "\n", lines: [(nested[3] ?? "").trim()] }]);
+        subIndent = indentOf(line);
         isLoose = false;
         continue;
       }
@@ -182,7 +186,9 @@ export function parseComment(text: string, isGlued = false): Block[] {
       const said = (bullet[3] ?? "").trim();
       list.items.push(said ? [{ gap: "\n", lines: [said] }] : []);
     } else if (list && (!wasLoose || /^\s/.test(line))) {
-      const item = list.items.at(-1) as Piece[];
+      let item = list.items.at(-1) as Piece[];
+      const sub = item.at(-1)?.items;
+      if (sub && indentOf(line) > subIndent) item = sub.at(-1) as Piece[];
       const tail = item.at(-1);
       const gap = wasLoose ? "\n\n" : "\n";
       const isText = tail && tail.code === undefined && !tail.items;
