@@ -333,9 +333,7 @@ function write(text: string, context: TextContext, prefixes: readonly string[] |
       while ((paths[path]?.end ?? Number.POSITIVE_INFINITY) <= at) path += 1;
       const isPath = (paths[path]?.start ?? Number.POSITIVE_INFINITY) <= at;
       const isGlob =
-        isWord(charBefore(text, at)) &&
-        text.charAt(at + 2) === "." &&
-        isWord(charAt(text, at + 3));
+        isWord(charBefore(text, at)) && text.charAt(at + 2) === "." && isWord(charAt(text, at + 3));
       // `\*` y `\_` son el signo, como en Markdown; en una ruta, la barra es de verdad.
       if ((sign === "*" || sign === "_") && !isPath && !isGlob) {
         parts.push(`\\${sign}`);
@@ -517,9 +515,7 @@ interface TextBlock {
   prefixes: string[];
 }
 type Block =
-  | TextBlock
-  | { kind: "code"; body: string; info: string; isFence: boolean }
-  | { kind: "blank" };
+  TextBlock | { kind: "code"; body: string; info: string; isFence: boolean } | { kind: "blank" };
 
 /** Lo que se espera debajo de un `::` o de una directiva de código. */
 interface Literal {
@@ -536,7 +532,8 @@ function parse(text: string, info = ""): Block[] {
   /** Las sangrías desde las que se mide, dentro de una nota o de una sección. */
   const bases: number[] = [];
   let open: TextBlock | null = null;
-  let literal: Literal | null = null;
+  // Con `as`: se asigna dentro de `announce`, y el compilador no lo ve.
+  let literal = null as Literal | null;
   let inList = false;
   let afterBlank = true;
 
@@ -593,7 +590,7 @@ function parse(text: string, info = ""): Block[] {
       afterBlank = true;
       continue;
     }
-    const expected: Literal | null = literal;
+    const expected = literal;
     if (expected) {
       const isDeeper = indent > expected.indent;
       // Las opciones van pegadas a su directiva, antes del código.

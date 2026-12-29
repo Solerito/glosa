@@ -19,8 +19,9 @@ export const arityOf = ({ kind, typeParameters }: SymbolNode): number =>
 
 /**
  * La identidad de cada símbolo: las declaraciones con la misma son uno. Juntas van las sobrecargas y
- * los tipos declarados en partes; `Result` y `Result<T>` son dos, con sus miembros. Una función
- * decorada que se llama `_` es siempre la suya: el nombre dice que no importa.
+ * los tipos declarados en partes; `Result` y `Result<T>` son dos, con sus miembros. `static`
+ * distingue miembros, no tipos: basta con que una parte del tipo lo lleve. Una función decorada que
+ * se llama `_` es siempre la suya: el nombre dice que no importa.
  */
 export function symbolKeys(symbols: readonly SymbolNode[]): Map<SymbolId, string> {
   const byId = new Map(symbols.map((symbol) => [symbol.id, symbol]));
@@ -51,7 +52,7 @@ export function symbolKeys(symbols: readonly SymbolNode[]): Map<SymbolId, string
     symbols.map((symbol) => {
       const { id, moduleId, qualifiedName, kind, modifiers, name, decorators } = symbol;
       const isAnonymous = name === "_" && decorators.length > 0;
-      const isStatic = modifiers.includes("static");
+      const isStatic = !TYPES.has(kind) && modifiers.includes("static");
       const key = [moduleId, qualifiedName, kind, isStatic, nestingOf(symbol)];
       return [id, JSON.stringify(isAnonymous ? [...key, id] : key)];
     }),

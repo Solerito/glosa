@@ -12,13 +12,12 @@ const paint = (markdown: string) => viewer.render(markdown);
 const read = (comment: string) => paint(blocks(comment)).trimEnd();
 
 describe("fallo 128: el código en línea llega entero", () => {
-  it.each([
-    'f(indent="    ")',
-    'sep="\t"',
-    "a  =  1",
-  ])("conserva los espacios de dentro: %j", (text) => {
-    expect(codeSpan(text)).toBe(`\`${text}\``);
-  });
+  it.each(['f(indent="    ")', 'sep="\t"', "a  =  1"])(
+    "conserva los espacios de dentro: %j",
+    (text) => {
+      expect(codeSpan(text)).toBe(`\`${text}\``);
+    },
+  );
 
   it("varias líneas siguen en una", () => {
     expect(codeSpan("Dict[str,\n    int]")).toBe("`Dict[str, int]`");
@@ -26,7 +25,7 @@ describe("fallo 128: el código en línea llega entero", () => {
 
   it("en una celda también", () => {
     const html = paint(table(["a"], [[codeSpan('x="  |  "', true)]]));
-    expect(html).toContain('<code>x=&quot;  |  &quot;</code>');
+    expect(html).toContain("<code>x=&quot;  |  &quot;</code>");
   });
 });
 
@@ -52,7 +51,10 @@ describe("fallo 156: los signos de la prosa no se pierden", () => {
     ["*texto* y **texto**", "<em>texto</em> y <strong>texto</strong>"],
     ["**Nota:** *muy* importante.", "<strong>Nota:</strong> <em>muy</em> importante."],
     ["_así_ y (**también**)", "<em>así</em> y (<strong>también</strong>)"],
-    ["**`foo`** y ***ambos***", "<strong><code>foo</code></strong> y <em><strong>ambos</strong></em>"],
+    [
+      "**`foo`** y ***ambos***",
+      "<strong><code>foo</code></strong> y <em><strong>ambos</strong></em>",
+    ],
     ["**una frase\nlarga** aquí", "<strong>una frase\nlarga</strong> aquí"],
   ])("lo escrito a propósito sigue: %j", (comment, seen) => {
     expect(read(comment)).toBe(`<p>${seen}</p>`);
@@ -69,7 +71,7 @@ describe("fallo 155: lo que cruza un salto de línea", () => {
     const comment =
       "Usa `suma(a,\nb)` o `resta(a,\n b)` y mira [la\nguía](https://example.com/g) ya.";
     expect(read(comment)).toBe(
-      '<p>Usa <code>suma(a, b)</code> o <code>resta(a, b)</code> y mira ' +
+      "<p>Usa <code>suma(a, b)</code> o <code>resta(a, b)</code> y mira " +
         '<a href="https://example.com/g">la guía</a> ya.</p>',
     );
   });
@@ -136,7 +138,8 @@ describe("fallo 151: un ejemplo de Sphinx con poca sangría es código", () => {
 
 describe("fallo 169: las direcciones", () => {
   const url = "https://example.com/a?x=1&y=2";
-  const linked = '<a href="https://example.com/a?x=1&amp;y=2">https://example.com/a?x=1&amp;y=2</a>';
+  const linked =
+    '<a href="https://example.com/a?x=1&amp;y=2">https://example.com/a?x=1&amp;y=2</a>';
 
   it.each([
     [`Mira ${url} ya.`, `<p>Mira ${linked} ya.</p>`],
@@ -170,7 +173,7 @@ describe("lo que no puede colarse sigue escapado", () => {
     "*a <i>b*",
     "_<svg/onload=1>_",
     "https://a.com/<script>",
-    "www.a.com\"><script>",
+    'www.a.com"><script>',
     "Ejemplo::\n\n  ```\n  <script>\n",
   ])("%j", (comment) => {
     const html = markdownIt({ html: true }).render(blocks(comment));

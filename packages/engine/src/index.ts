@@ -1,10 +1,10 @@
 export { languageAdapters, type SymbolAdapter } from "./adapters/registry";
 export type * from "./adapters/types";
+
 import { measureCoverage as measure } from "./analysis/coverage";
 import { IDENTITY } from "./generators/identity";
 
 export const measureCoverage = (model: Parameters<typeof measure>[0]) => measure(model, IDENTITY);
-export { shownDeclarations, symbolKeys } from "./generators/identity";
 export {
   type AnalyzeProgress,
   type AnalyzeRequest,
@@ -35,6 +35,7 @@ export {
 } from "./generators/diagrams/types";
 export { type ExportResult, exportProject } from "./generators/export/export";
 export { createSectionRenderer, type MarkdownSection } from "./generators/export/section";
+export { shownDeclarations, symbolKeys } from "./generators/identity";
 export { buildReadme, renderReadme } from "./generators/readme/build";
 export { mergeReadme, renderMerge } from "./generators/readme/merge";
 export type {

@@ -212,11 +212,7 @@ function about(doc: DocComment, anchors: ReadonlySet<string>): (string | null)[]
   const deprecated =
     doc.deprecated === null
       ? null
-      : labelled(
-          (lead) => `**${TEXTS.deprecated}.** ${lead}`.trimEnd(),
-          doc.deprecated,
-          anchors,
-        );
+      : labelled((lead) => `**${TEXTS.deprecated}.** ${lead}`.trimEnd(), doc.deprecated, anchors);
   // Se dice como está escrito en el código.
   const inheritsText = doc.format === "xml" ? TEXTS.inheritsXmlDoc : TEXTS.inheritsDoc;
   const inherited = tagText(doc, "inheritdoc").length > 0 ? inheritsText : null;
@@ -272,10 +268,7 @@ function documentation(
 ): (string | null)[] {
   if (shown.filter(({ callable }) => callable !== null).length > 1) {
     const written = new Set(documented.flatMap(({ doc }) => doc?.examples ?? []));
-    return [
-      ...overloads(shown, documented, anchors),
-      ...examples([...written], language, anchors),
-    ];
+    return [...overloads(shown, documented, anchors), ...examples([...written], language, anchors)];
   }
   return (documented.length > 0 ? documented : shown.slice(0, 1)).flatMap((declaration) => {
     const { doc } = declaration;

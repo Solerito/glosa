@@ -125,7 +125,9 @@ describe("fallo 127: mismo nombre y distinto número de genéricos", () => {
     ]);
     expect(count(page, "### `f`")).toBe(1);
     expect(count(page, "### `Opts`")).toBe(1);
-    const reference = buildReference((await analyze({ "a.ts": "export class A { m() {} }" })).model);
+    const reference = buildReference(
+      (await analyze({ "a.ts": "export class A { m() {} }" })).model,
+    );
     expect(reference.modules[0]?.symbols[0]?.title).toBeUndefined();
   });
 });
@@ -196,7 +198,9 @@ describe("fallo 129: los parámetros y el retorno de cada sobrecarga", () => {
     ]);
     const get = section(page, "`Repo.Get`");
     const second = get.indexOf("**`public int Get(string key)`**");
-    expect(get.indexOf("Por número.")).toBeGreaterThan(get.indexOf("**`public string Get(int id)`**"));
+    expect(get.indexOf("Por número.")).toBeGreaterThan(
+      get.indexOf("**`public string Get(int id)`**"),
+    );
     expect(get.indexOf("Por número.")).toBeLessThan(second);
     expect(get.indexOf("Por clave.")).toBeGreaterThan(second);
   });
@@ -408,5 +412,23 @@ describe("fallos 131, 151, 155 y 156 de principio a fin", () => {
     const index = files.get("indice.md") ?? "";
     expect(index).toContain("- [`a.ts`](modulos/a.ts.md)\n");
     expect(paint(index)).toContain("Usa <strong>esto</strong> y <code>a b</code>.");
+  });
+});
+
+describe("fallo 142: `static` distingue miembros, no tipos", () => {
+  it("fallo 142: las dos partes de una `partial class` son una entrada, con los dos miembros", async () => {
+    const { project, files } = await zipOf({
+      "S.cs":
+        "static partial class S { public static void A() {} }\npartial class S { public static void B() {} }\n",
+    });
+    const reference = buildReference(project.model);
+    const names = reference.modules.flatMap((module) =>
+      module.symbols.map(({ declarations }) => declarations[0]?.qualifiedName),
+    );
+    expect(names.filter((name) => name === "S")).toEqual(["S"]);
+    const page = files.get("modulos/S.cs.md") ?? "";
+    expect(count(page, "\n### `S`\n")).toBe(1);
+    expect(page).toContain("S.A");
+    expect(page).toContain("S.B");
   });
 });
