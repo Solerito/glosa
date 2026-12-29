@@ -8,6 +8,15 @@ const SHOWCASE_FOLDERS = new Set([
 /** `node:fs` es el módulo `fs`: el prefijo solo dice quién lo pone. */
 export const withoutNodePrefix = (name: string): string => name.replace(/^node:/, "");
 
+/** El espacio de nombres de la plataforma de un lenguaje: no es de ningún paquete. */
+const PLATFORM_NAMESPACES: ReadonlyMap<string, string> = new Map([["csharp", "System"]]);
+
+/** `System.Linq`, desde C#, es `System`; `null` si no es de la plataforma de ese lenguaje. */
+export function platformNamespace(name: string, language: string): string | null {
+  const root = PLATFORM_NAMESPACES.get(language);
+  return root !== undefined && name.startsWith(`${root}.`) ? root : null;
+}
+
 const foldersIn = (path: string): string[] => path.toLowerCase().split("/").slice(0, -1);
 const isHidden = (folder: string) => folder.startsWith(".");
 

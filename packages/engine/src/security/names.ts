@@ -1,4 +1,5 @@
 // Cómo se llama una clave y cómo se llama un campo. Lo usan todas las reglas.
+import { aliased } from "./aliases";
 
 /** El nombre de una contraseña, un secreto, un token o una clave de API, en singular. */
 export const KEY_NAME =
@@ -32,9 +33,17 @@ const NAME_PART = /^[A-Za-z]+\d{0,2}$/;
 const LOWER_CAMEL = /^[a-z]+(?:[A-Z][a-z]*)+\d{0,2}$/;
 const HOLDS_KEY = /pass|pwd|secret|token/i;
 
-/** ¿Lleva dentro el nombre de una clave, como `DB_PASS`, `--requirepass` o `x-api-key`? */
-export const holdsKey = (name: string): boolean =>
-  name.length > MAX_NAME || HOLDS_KEY.test(name) || endsAsKey(name);
+const ANY_KEY = new RegExp(KEY_NAME, "i");
+
+/**
+ * ¿Lleva dentro el nombre de una clave, como `DB_PASS`, `--requirepass`, `x-api-key` o
+ * `ENCRYPTION_KEY`? Los nombres que no son los de siempre se cambian como los cambia el tapado.
+ */
+export function holdsKey(name: string): boolean {
+  if (name.length > MAX_NAME) return true;
+  const known = aliased(name)?.text ?? name;
+  return HOLDS_KEY.test(known) || ANY_KEY.test(known);
+}
 
 /** El nombre de lo que lee una variable de entorno, como `os.getenv` o `os.environ.get`. */
 export const ENV_READER =

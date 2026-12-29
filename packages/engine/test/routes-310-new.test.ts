@@ -406,3 +406,23 @@ describe("NestJS: un método `static` de la hija", () => {
     expect(await routes({ "a.ts": source })).toEqual([]);
   });
 });
+
+describe("NestJS: un método `static` no atiende ninguna ruta", () => {
+  const NEST = 'import { Controller, Get } from "@nestjs/common";\n';
+
+  it("ni el de la propia clase", async () => {
+    const source = `${NEST}@Controller("c") export class C { @Get("s") static s() {} @Get("i") i() {} }`;
+    expect(await routes({ "a.ts": source })).toEqual(["GET /c/i a.ts#C.i"]);
+  });
+
+  it("ni el heredado", async () => {
+    const source = `${NEST}export class Base { @Get("s") static s() {} @Get("i") i() {} }
+@Controller("c") export class C extends Base {}`;
+    expect(await routes({ "a.ts": source })).toEqual(["GET /c/i a.ts#Base.i"]);
+  });
+
+  it("ni con `public` delante", async () => {
+    const source = `${NEST}@Controller("c") export class C { @Get("s") public static async s() {} }`;
+    expect(await routes({ "a.ts": source })).toEqual([]);
+  });
+});

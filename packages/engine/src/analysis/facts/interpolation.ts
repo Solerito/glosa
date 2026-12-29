@@ -97,6 +97,74 @@ function keyedFrom(holdsKey: KeyJudge, field: string): number {
   return field.length;
 }
 
+/** Lo que en una orden puede ir delante de un valor: `--opción=` o `NOMBRE=`. */
+const PREFIX = /^-{0,2}[A-Za-z_][\w.-]{0,80}=/;
+/** Tras estas opciones va una clave: `mysql -p`, `redis-cli -a`, `curl -u`. */
+const PASSES_KEY = new Set(["-p", "-a", "-u"]);
+
+/** De un argumento de una orden: solo si la variable no va pegada a otro texto. */
+function ofArgument(word: string): string | null {
+  let end = word.length;
+  while (end > 0 && ";&|)".includes(word.charAt(end - 1))) end -= 1;
+  const text = word.slice(0, end);
+  return ofKey(text.slice(PREFIX.exec(text)?.[0].length ?? 0));
+}
+
+/** Un trozo entre comillas, que puede quedar sin cerrar, o una palabra. */
+const TOKEN = /"[^"]*"?|'[^']*'?|[^\s"']+/g;
+
+/**
+ * ¿Es parte de un argumento más largo, como `ab"$X"` o `"$X"ab`? El shell junta lo que va pegado.
+ * Delante de unas comillas solo vale `-p` o `clave=`, y detrás, lo que cierra la orden.
+ */
+function isPiece(text: string, start: number, token: string, last: string): boolean {
+  const after = text.charAt(start + token.length);
+  if (after !== "" && !/[\s;&|)]/.test(after)) return true;
+  // Un espacio escapado junta lo de antes con lo de después.
+  if (/\\[ \t]$/.test(text.slice(Math.max(start - 2, 0), start))) return true;
+  if (start === 0 || /\s/.test(text.charAt(start - 1))) return false;
+  return !isQuotedToken(token) || !(PASSES_KEY.has(last) || last.endsWith("="));
+}
+
+const isQuotedToken = (token: string) => token.startsWith('"') || token.startsWith("'");
+
+/** Lo de dentro de unas comillas. */
+function unquoted(token: string): string {
+  const quote = token.charAt(0);
+  return token.slice(1, token.length > 1 && token.endsWith(quote) ? -1 : token.length);
+}
+
+interface Line {
+  holdsKey: KeyJudge;
+  /** Se ejecuta: `command`, `entrypoint` o `test`. */
+  isCommand: boolean;
+  found: Set<string>;
+}
+
+/**
+ * Las palabras de un texto, en orden. Lo que sigue a lo que anuncia una clave, entre comillas o no,
+ * es la clave: solo se lee si es una variable entera. Dentro de unas comillas puede haber otra
+ * orden, con las otras comillas: dos niveles como mucho.
+ */
+function readLine(line: Line, text: string): void {
+  const { holdsKey, isCommand, found } = line;
+  let last = "";
+  for (const { 0: token, index } of text.matchAll(TOKEN)) {
+    const isQuoted = isQuotedToken(token);
+    const isKey = announcesKey(holdsKey, last) || (isCommand && PASSES_KEY.has(last));
+    const isCut = isCommand && isPiece(text, index, token, last);
+    const word = isQuoted ? unquoted(token) : token;
+    last = word;
+    if (isCut) continue;
+    if (isQuoted && !isKey) readLine(line, word);
+    else if (!word.includes("$")) continue;
+    else if (isKey || isCommand) {
+      const name = isKey ? ofKey(word) : ofArgument(word);
+      if (name !== null) found.add(name);
+    } else ofWord(holdsKey, word, found);
+  }
+}
+
 /** Los de una palabra, que no lleva blancos ni comillas. */
 function ofWord(holdsKey: KeyJudge, word: string, into: Set<string>): void {
   const scheme = word.indexOf("://");
@@ -128,43 +196,42 @@ function ofWord(holdsKey: KeyJudge, word: string, into: Set<string>): void {
   }
 }
 
+/** Las claves de Compose cuyo valor se ejecuta. */
+export const COMMANDS: ReadonlySet<string> = new Set(["command", "entrypoint", "test"]);
+
+/** Bajo qué está un valor. */
+export interface Place {
+  /** La clave más cercana. */
+  key: string;
+  /** La entrada de delante, en una lista. */
+  before: string;
+  /** Lo repite un alias bajo un nombre de clave. */
+  isKeyed: boolean;
+  /** Lo repite un alias en una orden. */
+  isRun: boolean;
+}
+
 /**
  * De los `$NOMBRE` sin llaves de un valor, los que se leen: en mayúsculas, sueltos o entre texto que
  * se entiende. Bajo un nombre de clave, solo el valor entero o la contraseña entera de una
- * dirección. `key`: la clave bajo la que está; `before`, la entrada de la lista de delante.
+ * dirección; en una orden, solo si no van pegados a otro texto.
  */
-export function readableBare(
-  holdsKey: KeyJudge,
-  value: string,
-  key: string,
-  before: string,
-  isKeyed: boolean,
-): Set<string> {
+export function readableBare(holdsKey: KeyJudge, value: string, place: Place): Set<string> {
+  const { key, before, isKeyed, isRun } = place;
   const found = new Set<string>();
+  const isCommand = isRun || COMMANDS.has(key);
   const assigned = LISTS.has(key) ? ASSIGNED.exec(value.trim()) : null;
-  if (isKeyed || isKeyContext(holdsKey, key, before) || (assigned && holdsKey(assigned[1] ?? ""))) {
+  if (
+    isKeyed ||
+    isKeyContext(holdsKey, key, before) ||
+    (isCommand && PASSES_KEY.has(before)) ||
+    (assigned && holdsKey(assigned[1] ?? ""))
+  ) {
     const name = ofKey((assigned ? (assigned[2] ?? "") : value).trim());
     if (name !== null) found.add(name);
     return found;
   }
   for (const [, whole] of value.matchAll(DEFAULT)) if (whole) found.add(whole.slice(1));
-  const text = masked(value);
-  let last = "";
-  /** Hasta dónde llega la cadena entre comillas que es el valor de una clave. */
-  let quoted = -1;
-  for (const { 0: word, index } of text.matchAll(/[^\s"']+/g)) {
-    const isHidden = index < quoted;
-    if (word.includes("$")) {
-      if (!isHidden && !announcesKey(holdsKey, last)) ofWord(holdsKey, word, found);
-      else if (WHOLE.test(word)) found.add(word.slice(1));
-    }
-    // `--password="a b"`: todo lo de entre las comillas es la clave.
-    const quote = text.charAt(index + word.length);
-    if (!isHidden && (quote === '"' || quote === "'") && announcesKey(holdsKey, word)) {
-      const close = text.indexOf(quote, index + word.length + 1);
-      quoted = close < 0 ? text.length : close;
-    }
-    last = word;
-  }
+  readLine({ holdsKey, isCommand, found }, masked(value));
   return found;
 }

@@ -1241,11 +1241,14 @@ export class Collector {
         pending.push(member);
         continue;
       }
+      // Nest no registra los métodos `static`: no atienden ninguna ruta, ni heredados.
+      const isRoutable =
+        member.type === "method_definition" &&
+        !member.children.some((child) => child.type === "static");
       // En JavaScript los decoradores de un método van dentro de él.
-      const written =
-        member.type === "method_definition"
-          ? [...pending, ...member.children.filter((child) => child.type === "decorator")]
-          : [];
+      const written = isRoutable
+        ? [...pending, ...member.children.filter((child) => child.type === "decorator")]
+        : [];
       if (written.length > 0) {
         if (this.decorated >= MAX_DECORATED) {
           this.cut = true;

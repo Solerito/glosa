@@ -11,6 +11,7 @@ import {
   type StoredProject,
 } from "../src";
 import { analyze } from "./analyze-helpers";
+import { m, moduleOf, project, relation } from "./diagram-helpers";
 
 const scope = { folder: null, tests: false, groups: new Map<string, "open" | "closed">() };
 const dependencies: DiagramRequest = { kind: "dependencies", external: true, ...scope };
@@ -286,5 +287,30 @@ describe("la función de partida se distingue", () => {
     expect(graph.nodes.flatMap(({ rows }) => rows)).toEqual([]);
     const { legend } = diagramScene(graph, layout);
     expect(legend.map(({ text }) => text.text).join(" ")).not.toContain("partida");
+  });
+});
+
+describe("la caja `System` es solo de C#", () => {
+  const boxes = (language: string) => {
+    const model = project({
+      modules: [moduleOf("a.x", language)],
+      relations: [
+        {
+          ...relation("imports", m("a.x"), m("a.x")),
+          targets: [{ kind: "external", name: "System.Linq", packageName: null }],
+        },
+      ],
+    });
+    return buildDiagram(model, dependencies)
+      .nodes.filter(({ type }) => type === "package")
+      .map(({ label }) => label);
+  };
+
+  it.each(["typescript", "javascript", "python"])("en %s, el nombre se conserva", (language) => {
+    expect(boxes(language)).toEqual(["System.Linq"]);
+  });
+
+  it("en C#, es `System`", () => {
+    expect(boxes("csharp")).toEqual(["System"]);
   });
 });

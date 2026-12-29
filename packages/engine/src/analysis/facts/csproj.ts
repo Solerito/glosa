@@ -11,6 +11,10 @@ import { readXml, type XmlElement } from "./xml";
 const EXTENSION = ".csproj";
 const CENTRAL_FILE = "directory.packages.props";
 const CENTRAL_PROPERTY = "ManagePackageVersionsCentrally";
+/** De donde MSBuild también toma la propiedad: solo el más cercano hacia arriba. */
+const BUILD_FILE = "directory.build.props";
+/** Uno más largo no se lee, como los demás manifiestos. */
+const MAX_BUILD_TEXT = 256 * 1024;
 const REFERENCES = new Set(["PackageReference", "FrameworkReference"]);
 
 /** El texto escrito tal cual; `null` si hay que calcularlo. */
@@ -57,7 +61,8 @@ function read({ path, text }: ManifestSource): Claims | null {
   }
 
   const written = writtenIn(elements);
-  const isCentral = !isCentralOff(elements);
+  const managed = managementOf(elements);
+  if (managed !== undefined) claims.centralManagement = [{ value: managed, span: null }];
   for (const element of elements) {
     if (!REFERENCES.has(element.name) || element.parent?.name !== "ItemGroup") continue;
     const id = element.attributes.get("Include")?.toLowerCase() ?? "";
@@ -66,7 +71,7 @@ function read({ path, text }: ManifestSource): Claims | null {
     const version = written(element, "VersionOverride") ?? written(element, "Version");
     addDependency(claims, known, versionValue(literal(version)), at(element));
     const added = claims.stack?.at(-1);
-    if (version === undefined && known && !known.isSatellite && added && isCentral) {
+    if (version === undefined && known && !known.isSatellite && added) {
       // La versión está en otro archivo: se busca al juntarlos.
       added.value = { ...added.value, central: id } as ValueOf<"stack">;
     }
@@ -90,10 +95,20 @@ function writtenIn(elements: readonly XmlElement[]) {
     element.attributes.has(name) ? element.attributes.get(name) : children.get(element)?.get(name);
 }
 
-const isCentralOff = (elements: readonly XmlElement[]): boolean =>
-  elements.some(
-    ({ name, text }) => name === CENTRAL_PROPERTY && text?.trim().toLowerCase() === "false",
-  );
+/**
+ * Lo que dice un archivo de la gestión central: `false` si la apaga, con condición o sin ella, o si
+ * hay que calcularlo; `true` si la pide sin condiciones; `undefined` si no dice nada seguro.
+ */
+function managementOf(elements: readonly XmlElement[]): boolean | undefined {
+  let found: boolean | undefined;
+  for (const element of elements) {
+    if (element.name !== CENTRAL_PROPERTY || element.parent?.name !== "PropertyGroup") continue;
+    const text = element.text?.trim().toLowerCase();
+    if (text === "false") return false;
+    if (!isConditional(element)) found = text === "true";
+  }
+  return found;
+}
 
 function readCentral({ text }: ManifestSource): Claims | null {
   const elements = readXml(text);
@@ -101,7 +116,8 @@ function readCentral({ text }: ManifestSource): Claims | null {
   const spans = spansOf(text);
   const written = writtenIn(elements);
   const claims: Claims = { packageVersions: [] };
-  if (isCentralOff(elements)) return claims;
+  const managed = managementOf(elements);
+  if (managed !== undefined) claims.centralManagement = [{ value: managed, span: null }];
   for (const element of elements) {
     if (element.name !== "PackageVersion" || element.parent?.name !== "ItemGroup") continue;
     const removed = element.attributes.get("Remove");
@@ -147,43 +163,62 @@ function versionsOf(claims: Claims): Map<string, string | null> {
 
 type Referenced = ValueOf<"stack"> & { central?: string };
 
-/**
- * Pone la versión a las referencias que no la escriben, con el `Directory.Packages.props` más
- * cercano hacia arriba, lo diga o no. `paths`: todos los archivos, también los que no se leen.
- */
-export function withCentralVersions(
-  looked: readonly Looked[],
-  paths: readonly FilePath[],
-): Looked[] {
+const managedIn = (claims: Claims | undefined): boolean | undefined =>
+  claims?.centralManagement?.[0]?.value;
+
+/** El archivo de ese nombre más cercano hacia arriba, leído una sola vez. */
+function nearestOf<T>(paths: readonly FilePath[], name: string, read: (path: FilePath) => T) {
   const files = new Map<string, FilePath>();
   for (const path of paths) {
-    const name = path.slice(path.lastIndexOf("/") + 1);
-    if (name.toLowerCase() === CENTRAL_FILE) files.set(folderOf(path), path);
+    const own = path.slice(path.lastIndexOf("/") + 1);
+    if (own.toLowerCase() === name) files.set(folderOf(path), path);
   }
-  const byPath = new Map(looked.map((one) => [one.path, one]));
-  const read = new Map<FilePath, Map<string, string | null>>();
-  const nearest = (folder: string): Map<string, string | null> | undefined => {
+  const done = new Map<FilePath, T>();
+  return (folder: string): T | undefined => {
     for (let at = folder; ; at = folderOf(at)) {
       const path = files.get(at);
       if (path !== undefined) {
-        let found = read.get(path);
-        if (!found) {
-          found = versionsOf(byPath.get(path)?.claims ?? {});
-          read.set(path, found);
-        }
-        return found;
+        if (!done.has(path)) done.set(path, read(path));
+        return done.get(path);
       }
       if (at === "") return undefined;
     }
   };
+}
+
+/**
+ * Pone la versión a las referencias que no la escriben, con el `Directory.Packages.props` más
+ * cercano hacia arriba, si el proyecto pide la gestión central. Manda lo que diga el `.csproj`;
+ * después, ese archivo, y por último el `Directory.Build.props` más cercano. `paths`: todos los
+ * archivos, también los que no se leen.
+ */
+export function withCentralVersions(
+  looked: readonly Looked[],
+  paths: readonly FilePath[],
+  sources: ReadonlyMap<FilePath, string>,
+): Looked[] {
+  const byPath = new Map(looked.map((one) => [one.path, one]));
+  const central = nearestOf(paths, CENTRAL_FILE, (path) => {
+    const claims = byPath.get(path)?.claims ?? {};
+    return { versions: versionsOf(claims), managed: managedIn(claims) };
+  });
+  const build = nearestOf(paths, BUILD_FILE, (path) => {
+    const text = sources.get(path);
+    if (text === undefined || text.length > MAX_BUILD_TEXT) return undefined;
+    const elements = readXml(text);
+    return elements ? managementOf(elements) : undefined;
+  });
   return looked.map((one) => {
     const { stack } = one.claims;
     if (!stack?.some(({ value }) => "central" in value)) return one;
-    const versions = nearest(folderOf(one.path));
+    const folder = folderOf(one.path);
+    const found = central(folder);
+    const isManaged = managedIn(one.claims) ?? found?.managed ?? build(folder) ?? false;
     const claims = stack.map(({ value, span }) => {
-      const { central, ...dependency } = value as Referenced;
-      if (central === undefined) return { value: dependency, span };
-      return { value: { ...dependency, version: versions?.get(central) ?? null }, span };
+      const { central: id, ...dependency } = value as Referenced;
+      if (id === undefined) return { value: dependency, span };
+      const version = isManaged ? (found?.versions.get(id) ?? null) : null;
+      return { value: { ...dependency, version }, span };
     });
     return { ...one, claims: { ...one.claims, stack: claims } };
   });

@@ -118,7 +118,7 @@ export function extractFacts({ files, sources, redact, isKeyName }: FactsInput):
   const entries = manifestEntries(counted);
   const { looked: read, diagnostics } = readAll(entries, sources, isKeyName);
   const paths = files.map(({ path }) => path);
-  const versioned = withCentralVersions(read, paths);
+  const versioned = withCentralVersions(read, paths, sources);
   const looked = withOnDemand(versioned, new Set(entries.map(({ file }) => file.path)));
   // Lo de prueba no habla del proyecto, salvo de con qué se prueba.
   const own = counted.filter((file) => !file.isTest);

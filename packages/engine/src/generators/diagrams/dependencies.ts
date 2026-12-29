@@ -19,8 +19,10 @@ export function dependenciesDiagram(
   const indexes = new KeyMap<number>();
   /** De cada módulo, también los de fuera de la carpeta, su caja o -1. */
   const boxOfModule: number[] = [];
-  for (const { id, name, path } of modulesInScope(model, null, tests)) {
+  const languages: string[] = [];
+  for (const { id, name, path, language } of modulesInScope(model, null, tests)) {
     indexes.set(id, boxOfModule.length);
+    languages.push(language);
     if (!path.startsWith(prefix)) {
       boxOfModule.push(-1);
       continue;
@@ -38,9 +40,9 @@ export function dependenciesDiagram(
   }
 
   const boxOfPackage = new KeyMap<number>();
-  const packageBox = (target: RelationTarget): number => {
+  const packageBox = (target: RelationTarget, language: string): number => {
     if (target.kind !== "external" || !external) return -1;
-    const name = packageOf(target.name, target.packageName);
+    const name = packageOf(target.name, target.packageName, language);
     if (name === null) return -1;
     let box = boxOfPackage.get(name);
     if (box === undefined) {
@@ -65,7 +67,8 @@ export function dependenciesDiagram(
       const module = target.kind === "module" ? indexes.get(target.id) : undefined;
       if (module !== undefined && confidence !== "ambiguous") next[source]?.push(module);
       if (box < 0) continue;
-      const to = module === undefined ? packageBox(target) : (boxOfModule[module] ?? -1);
+      const language = languages[source] ?? "";
+      const to = module === undefined ? packageBox(target, language) : (boxOfModule[module] ?? -1);
       if (to < 0) continue;
       lines.add({ from: box, to, kind, confidence, inCycle: false, weight: 1 });
       if (module !== undefined) ends.push({ from: box, to, source, target: module });

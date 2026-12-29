@@ -11,6 +11,11 @@ export interface TextContext {
   table?: boolean;
   /** Dentro de la etiqueta de un enlace no puede haber otro. */
   isLabel?: boolean;
+  /**
+   * Un visor puede leer lo de la etiqueta como una dirección y seguir más allá del enlace hasta un
+   * acento grave: las de dentro se cortan.
+   */
+  cutsUrls?: boolean;
   /** Ni cursiva ni negrita: el texto no es un comentario escrito en Markdown. */
   isLiteral?: boolean;
   /**
@@ -101,6 +106,8 @@ const LINK = /\[([^[\]]{1,500})\]\(([^()\s]{1,2000})\)/y;
 const AUTOLINK = /<((?:https?:\/\/|mailto:)[^\s<>`\\]*)>/iy;
 /** Una dirección suelta, hasta el primer signo que habría que escapar. */
 const URL_AT = /(?:https?:\/\/|mailto:|www\.)[^\s<>`\\[\]|$*]*/iy;
+/** Blancos y controles: hasta aquí puede llegar lo que un visor con `linkify` toma por dirección. */
+const URL_BREAK = /[\p{Z}\p{Cc}]/gu;
 /** Lo que un visor leería como otro signo: `&copy;`, `&#35;`. */
 const ENTITY = /&(?=(?:#\d{1,7}|#[xX][0-9a-fA-F]{1,6}|[a-zA-Z][a-zA-Z0-9]{1,31});)/g;
 /** Lo que va entre el `&` y el `;` de una entidad. */
@@ -265,6 +272,27 @@ function pathWords(text: string): { start: number; end: number }[] {
   );
 }
 
+/**
+ * Si hay un acento grave entre `at` y el siguiente blanco: un visor que enlaza solo puede
+ * llevárselo con la dirección, y lo que iba como código quedaría suelto. Las preguntas llegan en
+ * orden, así que en total es una pasada.
+ */
+function tickAhead(text: string): (at: number) => boolean {
+  let tick = -1;
+  let gap = -1;
+  return (at) => {
+    if (tick < at) {
+      tick = text.indexOf("`", at);
+      if (tick < 0) tick = Number.POSITIVE_INFINITY;
+    }
+    if (gap < at) {
+      URL_BREAK.lastIndex = at;
+      gap = URL_BREAK.exec(text)?.index ?? Number.POSITIVE_INFINITY;
+    }
+    return tick < gap;
+  };
+}
+
 /** Un enlace cuyo texto es la propia dirección, para la que no se puede escribir suelta. */
 function selfLink(url: string, context: TextContext): string | null {
   const target = safeUrl(url, context.anchors);
@@ -306,6 +334,7 @@ function urlEnd(url: string, isWrapped: boolean): string {
 function write(text: string, context: TextContext, prefixes: readonly string[] | null): string {
   const { runs, closers } = codeRuns(text);
   const paths = pathWords(text);
+  const isGluedAt = tickAhead(text);
   const parts: string[] = [];
   const delimiters: Delimiter[] = [];
   let at = 0;
@@ -387,7 +416,8 @@ function write(text: string, context: TextContext, prefixes: readonly string[] |
       if (found && url !== null) {
         // La etiqueta no lleva corchetes: dentro no puede haber otro enlace.
         const label = (found[1] ?? "").replaceAll("\n", " ");
-        addLink(`[${write(label, { ...context, isLabel: true }, null)}](${url})`);
+        const cutsUrls = isGluedAt(at + 1 + label.length);
+        addLink(`[${write(label, { ...context, isLabel: true, cutsUrls }, null)}](${url})`);
         skip(LINK.lastIndex);
         continue;
       }
@@ -396,7 +426,8 @@ function write(text: string, context: TextContext, prefixes: readonly string[] |
     if (char === "<" && !context.isLabel) {
       AUTOLINK.lastIndex = at;
       const found = AUTOLINK.exec(text);
-      const link = found && selfLink(found[1] ?? "", context);
+      const cutsUrls = !!found && isGluedAt(at);
+      const link = found && selfLink(found[1] ?? "", { ...context, cutsUrls });
       if (link) {
         addLink(link);
         at = AUTOLINK.lastIndex;
@@ -408,16 +439,16 @@ function write(text: string, context: TextContext, prefixes: readonly string[] |
       const found = URL_AT.exec(text)?.[0];
       if (found) {
         const url = urlEnd(found, charBefore(text, at) === "_");
-        // Pegada a un código, quien enlaza solo se llevaría su acento grave y lo dejaría suelto.
-        const isGlued = charAt(text, at + found.length) === "`";
+        const isGlued = isGluedAt(at);
         // Con un `_` suelto, fuera de un enlace podría ser cursiva.
         const link =
           (isGlued || LOOSE_UNDERSCORE.test(url)) && !/^www\./i.test(url)
-            ? selfLink(url, context)
+            ? selfLink(url, { ...context, cutsUrls: isGlued })
             : null;
         const plain = url.replace(ENTITY, "&amp;");
         if (link) addLink(link);
-        else parts.push(isGlued ? plain.replace(/:|\./, encodeEntity) : plain);
+        // Dentro puede haber otra dirección: se cortan todas.
+        else parts.push(isGlued ? plain.replace(/:|(?<=www)\./gi, encodeEntity) : plain);
         at += url.length;
         continue;
       }
@@ -454,8 +485,13 @@ function write(text: string, context: TextContext, prefixes: readonly string[] |
       continue;
     }
     if (/\s/.test(char)) spaces += 1;
-    // GitHub enlaza solas también estas direcciones.
-    const isScheme = char === ":" && /(?:xmpp|ftp)$/i.test(text.slice(Math.max(at - 4, 0), at));
+    // GitHub enlaza solas también estas direcciones. Y la que no se ha reconocido, como la que va
+    // detrás de una letra, se corta si le sigue un acento grave.
+    const isScheme =
+      char === ":" &&
+      (/(?:xmpp|ftp)$/i.test(text.slice(Math.max(at - 4, 0), at)) ||
+        (text.startsWith("//", at + 1) &&
+          (context.cutsUrls === true || (!context.isLabel && isGluedAt(at)))));
     parts.push(isScheme ? "&#58;" : (ESCAPED[char] ?? char));
     at += 1;
   }

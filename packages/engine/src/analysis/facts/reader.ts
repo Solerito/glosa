@@ -23,6 +23,8 @@ export type Claims = { [K in SingleKey]?: Claim<string>[] } & {
   includes?: Claim<true>[];
   /** Las de `Directory.Packages.props`, para quien referencia sin versión. */
   packageVersions?: Claim<{ id: string; version: string | null; conditional?: true }>[];
+  /** Si un `.csproj` o un `Directory.Packages.props` piden o apagan la gestión central. */
+  centralManagement?: Claim<boolean>[];
 };
 
 /** ¿Lleva dentro el nombre de una clave? El juez es de `security`: lo pone quien une las piezas. */

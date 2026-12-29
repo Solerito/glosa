@@ -314,3 +314,74 @@ describe("fallo 156: la virgulilla tampoco tacha", () => {
     expect(blocks("vale a ~ b")).toBe("vale a ~ b");
   });
 });
+
+// Un visor con `linkify` da la dirección por terminada más tarde que nosotros: se lleva corchetes,
+// barras y acentos graves, y lo que iba como código queda suelto.
+describe("una dirección que sigue hasta un acento grave", () => {
+  const TAG = "<img src=x onerror=alert(1)>";
+  const painted = (comment: string, linkify: boolean) =>
+    markdownIt({ html: true, linkify }).render(blocks(comment));
+
+  it.each([
+    "see https://a.com/![`] ",
+    "https://a.com/[`",
+    "https://a.com/]`",
+    "https://a.com/|`",
+    "https://a.com/$`",
+    "https://a.com/*`",
+    "https://a.com/\\`",
+    "https://a.com/<x>`",
+    "éhttps://a.com/`",
+    "éhttps://a.com/[`",
+    "ñftp://a.com/`",
+    "www.a.com/![`] ",
+    "mailto:a@b.com/[`",
+    "(https://a.com/x)[`",
+    "www.a.com,https://a.com/`",
+    "http://a.com,https://b.com/`",
+    "|https://a.com/(>]!/)`",
+    "<https://a.com/(>]!/)`",
+    "[https://a.com/(](https://b.com)!/)`",
+  ])("%j no deja ninguna etiqueta suelta", (start) => {
+    for (const linkify of [true, false]) {
+      expect(painted(`${start}${TAG}\``, linkify)).not.toMatch(/<img/i);
+    }
+  });
+
+  it.each([
+    ["ver https://a.com/x[1] y `<b>`", "ver https://a.com/x\\[1\\] y `<b>`"],
+    ["en https://a.com/x|y fin", "en https://a.com/x\\|y fin"],
+    ["éhttps://a.com/x y `a`", "éhttps://a.com/x y `a`"],
+  ])("sin acento grave pegado, %j se escribe como antes", (comment, expected) => {
+    expect(blocks(comment)).toBe(expected);
+  });
+
+  it("con direcciones, signos y etiquetas al azar no sale ninguna", async () => {
+    const piece = fc.constantFrom(
+      ...["https://a.com/", "http://", "ftp://", "mailto:a@b.com", "www.a.com", "a.com", "://"],
+      ...["[", "]", "(", ")", "|", "$", "*", "_", "\\", "`", "``", "!", "&", "é", "x", " ", "\n"],
+      ...[TAG, "<script>", "<", ">", "#", "~", ".", ":", "/", "\uFEFF", "\u00a0"],
+    );
+    const viewers = [true, false].map((linkify) => markdownIt({ html: true, linkify }));
+    await fc.assert(
+      fc.property(fc.array(piece, { maxLength: 14 }), (parts) => {
+        const comment = parts.join("");
+        for (const written of [blocks(comment), inline(comment), paragraph(comment)]) {
+          for (const viewer of viewers) {
+            expect(viewer.render(written)).not.toMatch(
+              /<(?!\/?(?:p|em|strong|code|pre|ul|ol|li|a|br|s|hr|blockquote|h[1-6])\b)[a-z/!]/i,
+            );
+          }
+        }
+      }),
+      { numRuns: 3000 },
+    );
+  });
+
+  it("muchas direcciones pegadas no cuestan de más", () => {
+    const start = performance.now();
+    blocks(`${"https://[".repeat(20_000)}\``);
+    blocks(`${"a://".repeat(50_000)}\``);
+    expect(performance.now() - start).toBeLessThan(5000);
+  });
+});

@@ -16,7 +16,7 @@ import {
 } from "yaml";
 import { composeRead } from "../../model/conventions";
 import type { FilePath } from "../../model/project";
-import { isKeyContext, readableBare, variables } from "./interpolation";
+import { COMMANDS, isKeyContext, readableBare, variables } from "./interpolation";
 import type { Looked } from "./manifests";
 import { folderOf } from "./merge";
 import type { Claims, KeyJudge, ManifestReader, ManifestSource } from "./reader";
@@ -68,6 +68,8 @@ interface Walked {
   values: Value[];
   /** Los que un alias repite bajo un nombre de clave. */
   keyed: Set<unknown>;
+  /** Y los que repite en una orden. */
+  run: Set<unknown>;
   anchors: Map<string, Node>;
   /** A qué apuntaba cada alias donde está escrito: un ancla se puede volver a definir. */
   targets: Map<unknown, Node>;
@@ -105,11 +107,12 @@ function walk(root: unknown, holdsKey: KeyJudge): Walked | null {
   const walked: Walked = {
     values: [],
     keyed: new Set(),
+    run: new Set(),
     anchors: new Map(),
     targets: new Map(),
     settings: new Map(),
   };
-  const { values, keyed, anchors, targets } = walked;
+  const { values, keyed, run, anchors, targets } = walked;
   const sizes = new Map<string, number>();
   /** El tamaño de cada nodo abierto; el primero es el total. */
   const open = [0];
@@ -136,6 +139,7 @@ function walk(root: unknown, holdsKey: KeyJudge): Walked | null {
       if (size === undefined || !add(size)) return null;
       targets.set(node, anchors.get(node.source) as Node);
       if (isKeyContext(holdsKey, key, before)) keyed.add(anchors.get(node.source));
+      if (COMMANDS.has(key)) run.add(anchors.get(node.source));
     } else if (isScalar(node)) {
       if (node.anchor) {
         anchors.set(node.anchor, node);
@@ -378,8 +382,8 @@ function read({ path, text, isKeyName = () => true }: ManifestSource): Claims | 
       const [start, end] = node.range;
       const written = variables(text.slice(start, end));
       if (written.length === 0) continue;
-      const isKeyed = walked.keyed.has(node);
-      const bare = readableBare(isKeyName, String(node.value), key, before, isKeyed);
+      const place = { key, before, isKeyed: walked.keyed.has(node), isRun: walked.run.has(node) };
+      const bare = readableBare(isKeyName, String(node.value), place);
       for (const variable of written) {
         if (!variable.isBraced && !bare.has(variable.name)) continue;
         claims.environment?.push({

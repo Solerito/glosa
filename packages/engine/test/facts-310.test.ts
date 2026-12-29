@@ -5,6 +5,8 @@ import MarkdownIt from "markdown-it";
 import { describe, expect, it } from "vitest";
 import { buildReadme, type ProjectModel, renderReadme } from "../src";
 import { launchers } from "../src/analysis/facts/launchers";
+import { ALIASES } from "../src/security/aliases";
+import { holdsKey, KEY_NAME } from "../src/security/names";
 import { diagnosticsOf, factsOf, listed, values } from "./facts-helpers";
 
 const readmeOf = (model: ProjectModel) => renderReadme(buildReadme(model, "complete").sections);
@@ -485,7 +487,9 @@ describe("R16: ante la duda, un `$` sin llaves no se lee", () => {
 });
 
 describe("R17: `PackageVersion` con condición", () => {
-  const xml = (items: string) => `<Project><ItemGroup>${items}</ItemGroup></Project>`;
+  const ON =
+    "<PropertyGroup><ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally></PropertyGroup>";
+  const xml = (items: string) => `<Project>${ON}<ItemGroup>${items}</ItemGroup></Project>`;
   const version = (value: string, rest = "") =>
     `<PackageVersion Include="Serilog" Version="${value}" ${rest}/>`;
   const WHEN = "Condition=\"'$(TargetFramework)'=='net8.0'\"";
@@ -501,10 +505,10 @@ describe("R17: `PackageVersion` con condición", () => {
 
   it.each([
     ["en ella", xml(version("3.1.1", WHEN))],
-    ["en su grupo", `<Project><ItemGroup ${WHEN}>${version("3.1.1")}</ItemGroup></Project>`],
+    ["en su grupo", `<Project>${ON}<ItemGroup ${WHEN}>${version("3.1.1")}</ItemGroup></Project>`],
     [
       "en un `Otherwise`",
-      `<Project><Choose><Otherwise><ItemGroup>${version("3.1.1")}</ItemGroup></Otherwise></Choose></Project>`,
+      `<Project>${ON}<Choose><Otherwise><ItemGroup>${version("3.1.1")}</ItemGroup></Otherwise></Choose></Project>`,
     ],
     ["y otra distinta sin ella", xml(version("2.0.0") + version("3.1.1", WHEN))],
   ])("con la condición %s no se sabe", async (_, central) => {
@@ -520,5 +524,231 @@ describe("R17: `PackageVersion` con condición", () => {
     ["no hay condición", xml(version("3.1.1"))],
   ])("si %s, sale", async (_, central) => {
     expect(await found(central)).toBe("3.1.1");
+  });
+});
+
+describe("R16: los nombres de clave son los del tapado", () => {
+  const read = async (lines: string) =>
+    values((await factsOf({ "compose.yaml": `services:\n  web:\n${lines}\n` })).facts.environment)
+      .map(({ name }) => name)
+      .sort();
+  const env = (name: string, value: string) => read(`    environment:\n      ${name}: ${value}`);
+
+  it.each([
+    "encryption_key",
+    "ENCRYPTION-KEY",
+    "encryptionKey",
+    "ENCRYPTIONKEY",
+    "signing_key",
+    "Signing-Key",
+    "signingkey",
+    "private_key",
+    "PrivateKey",
+    "PRIVATE-KEY",
+    "contraseña",
+    "CONTRASEÑA",
+    "ContraseñaAdmin",
+    "db_pass",
+    "DB-PASS",
+    "dbPass",
+    "secret_key_base",
+    "SECRET-KEY-BASE",
+    "secretKeyBase",
+    "api key",
+    "API KEY",
+    "api-key",
+    "apiKey",
+    "API_KEY_PROD",
+    "secretOrKey",
+    "pass_word",
+  ])("bajo `%s`, un `$` pegado no se lee, y entero sí", async (name) => {
+    expect(await env(name, '"abc-$QWERTY"')).toEqual([]);
+    expect(await env(name, "$QWERTY")).toEqual(["QWERTY"]);
+  });
+
+  it.each(["TITLE", "encryption_mode", "keyboard", "public_key_path", "tokenizer_config_dir"])(
+    "`%s` sigue como estaba",
+    async (name) => {
+      const expected = name.startsWith("token") ? [] : ["QWERTY"];
+      expect(await env(name, '"abc-$QWERTY"')).toEqual(expected);
+    },
+  );
+
+  // Cada forma que el tapado cambia por un nombre de siempre, con un ejemplo: una nueva sin el suyo
+  // hace fallar la prueba.
+  const ALIASED: Record<string, string> = {
+    pass_word: "pass_word",
+    "(secret[_-]?key)[_-]?base": "secret_key_base",
+    "(secret)[_-]?or([_-]?key)": "secretOrKey",
+    "(encryption|signing|private)([_-]?key)": "signing_key",
+    "(api)[ \\t](key)": "api key",
+    contraseña: "contraseña",
+    "(?<=_)pass(?=(?:[_-]?\\d{1,4})?(?![\\w$-]))(?![ \\t]{0,2}\\()": "db_pass",
+    "(?<![\\w$-])pass(?![\\w$-])(?![ \\t]{0,2}\\()": "pass",
+  };
+
+  it("conoce todos los que el tapado conoce", () => {
+    expect(ALIASES.map(({ pattern }) => pattern.source).sort()).toEqual(
+      Object.keys(ALIASED).sort(),
+    );
+    for (const name of Object.values(ALIASED)) expect(holdsKey(name), name).toBe(true);
+    const base = ["password", "passwd", "passphrase", "pwd", "secret_access_key", "secret_key"];
+    const names = [...base, "secret", "token", "api_key"];
+    // Las alternativas de `KEY_NAME`, partidas solo fuera de sus paréntesis.
+    const alternatives = KEY_NAME.split(/\|(?![^(]*\))/);
+    for (const one of alternatives) {
+      const found = names.filter((name) => new RegExp(`^(?:${one})$`).test(name));
+      expect(found, one).not.toEqual([]);
+    }
+    for (const name of names) expect(holdsKey(`x_${name}_y`), name).toBe(true);
+  });
+});
+
+describe("R16: en una orden, un `$` pegado a otro texto no se lee", () => {
+  const read = async (lines: string) =>
+    values((await factsOf({ "compose.yaml": `services:\n  web:\n${lines}\n` })).facts.environment)
+      .map(({ name }) => name)
+      .sort();
+  const command = (text: string) => read(`    command: ${text}`);
+
+  it.each([
+    "redis-cli -a ab-$QWERTY",
+    "mysql -p ab-$QWERTY",
+    "mysql -pab-$QWERTY",
+    "sshpass -p ab.$QWERTY ssh host",
+    "curl -u admin:ab-$QWERTY http://web",
+    "curl -u admin:$QWERTY http://web",
+    "docker login -u me -p ab-$QWERTY",
+    'mysql -p "ab $QWERTY"',
+    "redis-cli -a 'ab $QWERTY'",
+    'app --password="ab $QWERTY"',
+    'app --password "ab $QWERTY end"',
+    'sh -c "redis-cli -a ab-$QWERTY"',
+    "sh -c 'mysql -p \"ab $QWERTY\"'",
+    'redis-cli -a ab"$QWERTY"',
+    'redis-cli -a "$QWERTY"ab',
+    "mysql -p'ab'$QWERTY",
+    'app x$QWERTY"ab"',
+    "redis-cli -a ab\\ $QWERTY",
+  ])("`%s`", async (text) => {
+    const quoted = `|\n        ${text}`;
+    expect(await command(quoted)).toEqual([]);
+    expect(await read(`    entrypoint: ${quoted}`)).toEqual([]);
+    expect(await read(`    healthcheck:\n      test: |\n        ${text}`)).toEqual([]);
+  });
+
+  it.each([
+    ['["mysql", "-p", "ab-$QWERTY"]'],
+    ['["redis-cli", "-a", "ab $QWERTY"]'],
+    ['["CMD-SHELL", "redis-cli -a ab-$QWERTY ping"]'],
+  ])("en una lista: %s", async (text) => {
+    expect(await command(text)).toEqual([]);
+  });
+
+  it("también con la orden repetida por un alias", async () => {
+    const text = "x-cmd: &c redis-cli -a ab-$QWERTY\nservices:\n  web:\n    command: *c\n";
+    const found = values((await factsOf({ "compose.yaml": text })).facts.environment);
+    expect(found).toEqual([]);
+  });
+
+  it.each([
+    ["redis-cli -a $REDIS_PW", ["REDIS_PW"]],
+    ['mysql -p"$MYSQL_PW" db', ["MYSQL_PW"]],
+    ['mysql -p "$MYSQL_PW"', ["MYSQL_PW"]],
+    ["app --port=$PORT --host $HOST", ["HOST", "PORT"]],
+    ["PGPASSWORD=$DB_PASS pg_isready -h $DB_HOST;", ["DB_HOST", "DB_PASS"]],
+    ['sh -c "wait-for $DB_HOST && exec app"', ["DB_HOST"]],
+    ["app --url=redis://u:$REDIS_PW@cache", ["REDIS_PW"]],
+    ['app --password="$PW" --token="$TK";', ["PW", "TK"]],
+    ["app '$A' \"$B\";", ["A", "B"]],
+    [`app \${DIR:-$HOME} x-\${NAME}`, ["DIR", "HOME", "NAME"]],
+  ])("`%s` se sigue leyendo", async (text, expected) => {
+    expect(await command(`|\n        ${text}`)).toEqual(expected);
+  });
+
+  it("fuera de una orden no cambia", async () => {
+    const lines = "    image: app:$TAG-alpine\n    volumes:\n      - $DATA/cache:/c";
+    expect(await read(lines)).toEqual(["DATA", "TAG"]);
+  });
+});
+
+describe("R17: sin pedir la gestión central, `Directory.Packages.props` no da versiones", () => {
+  const manage = (value: string, rest = "") =>
+    `<PropertyGroup ${rest}><ManagePackageVersionsCentrally>${value}</ManagePackageVersionsCentrally></PropertyGroup>`;
+  const project = (inside = "") =>
+    `<Project Sdk="Microsoft.NET.Sdk">${inside}<ItemGroup><PackageReference Include="Serilog"/></ItemGroup></Project>`;
+  const central = (inside = "") =>
+    `<Project>${inside}<ItemGroup><PackageVersion Include="Serilog" Version="3.1.1"/></ItemGroup></Project>`;
+  const props = (inside: string) => `<Project>${inside}</Project>`;
+  const WHEN = "Condition=\"'$(CI)'=='true'\"";
+  const found = async (files: Record<string, string>) =>
+    values((await factsOf(files)).facts.stack).find(({ name }) => name === "Serilog")?.version;
+
+  it.each([
+    ["en el propio archivo", { "Directory.Packages.props": central(manage("true")) }],
+    [
+      "en el `Directory.Build.props` de arriba",
+      {
+        "Directory.Packages.props": central(),
+        "Directory.Build.props": props(manage("True")),
+      },
+    ],
+    [
+      "en el de la carpeta del proyecto",
+      { "Directory.Packages.props": central(), "src/Directory.Build.props": props(manage("true")) },
+    ],
+  ])("pedida %s", async (_, files) => {
+    expect(await found({ ...files, "src/A/A.csproj": project() })).toBe("3.1.1");
+  });
+
+  it("pedida en el `.csproj`", async () => {
+    const files = { "Directory.Packages.props": central(), "A.csproj": project(manage("true")) };
+    expect(await found(files)).toBe("3.1.1");
+  });
+
+  it.each([
+    ["nadie la pide", {}],
+    ["solo con una condición", { "Directory.Build.props": props(manage("true", WHEN)) }],
+    [
+      "con la condición en la propiedad",
+      {
+        "Directory.Build.props": props(
+          `<PropertyGroup><ManagePackageVersionsCentrally ${WHEN}>true</ManagePackageVersionsCentrally></PropertyGroup>`,
+        ),
+      },
+    ],
+    [
+      "la apaga otro más cercano",
+      {
+        "Directory.Build.props": props(manage("true")),
+        "src/Directory.Build.props": props(""),
+      },
+    ],
+    ["se calcula", { "Directory.Build.props": props(manage("$(Central)")) }],
+  ])("si %s, no hay versión", async (_, files) => {
+    const all = { ...files, "Directory.Packages.props": central(), "src/A/A.csproj": project() };
+    expect(await found(all)).toBeNull();
+  });
+
+  it("lo que diga el `.csproj` manda sobre los demás", async () => {
+    const files = {
+      "Directory.Packages.props": central(manage("true")),
+      "A.csproj": project(manage("false")),
+    };
+    expect(await found(files)).toBeNull();
+  });
+
+  it("y lo del archivo de versiones, sobre `Directory.Build.props`", async () => {
+    const files = {
+      "Directory.Build.props": props(manage("true")),
+      "Directory.Packages.props": central(manage("false")),
+      "A.csproj": project(),
+    };
+    expect(await found(files)).toBeNull();
+  });
+
+  it("un `Directory.Build.props` roto no añade avisos", async () => {
+    const model = await factsOf({ "Directory.Build.props": "<Project><PropertyGroup>" });
+    expect(diagnosticsOf(model, "manifest-invalid")).toEqual([]);
   });
 });

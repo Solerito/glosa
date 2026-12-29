@@ -47,7 +47,8 @@ function barePass(text: string): (match: RegExpExecArray) => boolean {
   };
 }
 
-const ALIASES: readonly Alias[] = [
+/** Las usan también los nombres bajo los que Compose no lee un `$`: `holdsKey`. */
+export const ALIASES: readonly Alias[] = [
   { pattern: /pass_word/gi, write: ([found]) => cased(found.slice(0, 4), "password") },
   // `SECRET_KEY_BASE`, de Rails.
   { pattern: /(secret[_-]?key)[_-]?base/gi, write: ([, stem = ""]) => stem },
