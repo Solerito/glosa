@@ -211,6 +211,7 @@ export function extractFile(input: ExtractInput & ProjectFiles): FileExtraction 
     ...(routes.returned.length > 0 && { returned: routes.returned }),
     ...(routes.unsure.length > 0 && { unsure: routes.unsure }),
     ...(routes.sole.length > 0 && { sole: routes.sole }),
+    ...(routes.forwards.length > 0 && { forwards: routes.forwards }),
     ...(routes.aliases.length > 0 && { aliases: routes.aliases }),
     // Los identificadores aún no se sabe si saldrán: aquí solo ocupan su sitio.
     ...(routes.verbs.length > 0 && {

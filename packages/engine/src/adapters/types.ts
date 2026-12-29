@@ -324,6 +324,51 @@ export interface LinkHints {
    * y lo que dé llamarla puede ser él.
    */
   sole?: RawSole[];
+  /** Las funciones que devuelven lo que da llamar a otra: su enrutador es el de esa. */
+  forwards?: RawForward[];
+  /** Nombres que son una función envuelta por un ayudante de plugins. */
+  plugins?: RawPlugin[];
+  /** Las clases con rutas propias o heredables. */
+  classes?: RawClass[];
+  /** Hay rutas escritas que no se han podido colocar. */
+  unread?: boolean;
+}
+
+export interface RawForward {
+  /** La función que devuelve. */
+  name: string;
+  /** A quién llama, como se escribe. */
+  maker: string;
+  /** Puede devolver otra cosa: lo que dé no es seguro. */
+  isUnsure?: boolean;
+}
+
+export interface RawPlugin {
+  /** El nombre del enrutador o con el que sale del módulo. */
+  name: string;
+  /** La función que envuelve: montar `name` es montarla. */
+  of: string;
+  /** El prefijo de quien la registra le vale. Si no, se ignora. */
+  keepsPrefix?: boolean;
+  /** No se sabe si le vale. */
+  isOpen?: boolean;
+}
+
+export interface RawClass {
+  symbol: SymbolId;
+  /** El enrutador de sus rutas, si es un controlador que hereda. */
+  router: string | null;
+  /** Sus prefijos, uno por cada ruta de la clase. */
+  bases: { path: string; isExact: boolean }[];
+  /** Sus rutas, sin prefijo. */
+  routes: {
+    member: SymbolId;
+    method: Endpoint["method"];
+    path: string;
+    rawPath: string;
+    isExact: boolean;
+    span: Span;
+  }[];
 }
 
 export interface RawSole {
@@ -354,6 +399,10 @@ export type HintedMount = RawMount & {
   isGuess?: boolean;
   /** Lo que se monta es lo que da una llamada. */
   isResult?: boolean;
+  /** `f(app)`: solo cuenta si `f` no dice ya qué recibe. */
+  isHanded?: boolean;
+  /** Va envuelto en otra cosa: solo cuenta si no está montado en otro sitio. */
+  isWrapped?: boolean;
 };
 
 export interface RawAlias {
@@ -419,6 +468,12 @@ export type ExtractedEndpoint = Omit<Endpoint, "framework"> & {
   methodsFromHandler?: boolean;
   /** Solo es una ruta si el enrutador resulta ser de este marco: en los demás, eso no la declara. */
   requiredFramework?: string;
+};
+
+/** Lo que un endpoint dice además, sin cambiar el contrato. */
+export type HintedEndpoint = ExtractedEndpoint & {
+  /** Se declara en lo que recibe una función: sin saber de qué es, se avisa de que puede faltar. */
+  isReceived?: boolean;
 };
 
 /** `export`: lo que el propio módulo exporta con ese nombre, como `export { GET } from "./x"`. */

@@ -7,11 +7,14 @@ import {
   type ExtractedEndpoint,
   type ExtractedSymbol,
   type FileExtraction,
+  type HintedEndpoint,
   type HintedMount,
   type HintedVerbs,
   type LinkHints,
   MAX_ALIASES,
-  type RawMount,
+  type RawClass,
+  type RawForward,
+  type RawPlugin,
   type RawPrefix,
 } from "../adapters/types";
 import type { Endpoint, Span, SymbolId } from "../model/project";
@@ -27,6 +30,12 @@ const MAX_ENDPOINTS = 20_000;
 const MAX_PREFIXES = 100;
 /** Lo que mide como mucho una ruta con sus prefijos. */
 const MAX_PATH = 1_000;
+/** Dónde está una función. */
+interface Located {
+  home: ModuleTable;
+  key: string;
+}
+
 interface Prefix {
   path: string;
   /** Se conoce todo hasta la aplicación. */
@@ -57,6 +66,10 @@ interface Router {
   source: Router | null;
   /** No es seguro que sea lo que se le supone: ninguna de sus rutas lo es. */
   isGuessed: boolean;
+  /** Es una función envuelta: montarlo es montar aquella, y en qué módulo se busca. */
+  plugin: (RawPlugin & { table: ModuleTable }) | null;
+  /** Se le entrega un enrutador en una llamada: lo suyo puede no ser lo que da llamarla. */
+  isHandedTo: boolean;
   prefixes: Prefix[] | null;
   visiting: boolean;
   /** El siguiente montaje por mirar. */
@@ -134,6 +147,8 @@ export class Routes {
   private readonly returned = new Map<ModuleTable, Set<string>>();
   /** Los nombres de cada módulo cuyo valor no es seguro. */
   private readonly unsure = new Map<ModuleTable, Set<string>>();
+  /** A quién llama cada función de cada módulo para lo que devuelve. */
+  private readonly forwards = new Map<ModuleTable, Map<string, RawForward[]>>();
   /** El único de cada función que no le da su nombre. */
   private readonly sole = new Map<ModuleTable, Map<string, string>>();
   /** Lo que guarda una función sin serlo. */
@@ -159,12 +174,24 @@ export class Routes {
 
   link(): Endpoint[] {
     this.addRouters();
+    /** Lo envuelto se monta al final: antes hay que saber qué está montado en otro sitio. */
+    const wrapped: [ModuleTable, HintedMount][] = [];
     for (const table of this.tables.modules) {
       // Si a un archivo se le quedaron rutas fuera, a esta lista también le faltan.
       this.truncated ||= table.extraction.diagnostics.some(
         ({ code, params }) => code === "limit-reached" && params.limit === "endpoints",
       );
-      for (const mount of table.extraction.mounts) this.mount(table, mount);
+      for (const mount of table.extraction.mounts as HintedMount[]) {
+        if (mount.isWrapped) wrapped.push([table, mount]);
+        else this.mount(table, mount);
+      }
+    }
+    if (wrapped.length > 0) {
+      const mounted = new Set<Router>();
+      for (const names of this.routers.values()) {
+        for (const router of names.values()) if (router.mounts.length > 0) mounted.add(router);
+      }
+      for (const [table, mount] of wrapped) this.mount(table, mount, mounted);
     }
     this.adopt();
     return this.endpoints();
@@ -187,6 +214,8 @@ export class Routes {
         isSure: this.returnedBy(table).has(name) && !this.unsureIn(table).has(name),
         source: null,
         isGuessed: false,
+        plugin: null,
+        isHandedTo: false,
         prefixes: null,
         visiting: false,
         next: 0,
@@ -247,13 +276,14 @@ export class Routes {
 
   /** `libros = crear()`: `libros` es el enrutador que haya en `crear`, en el archivo que sea (R8). */
   private inherit(table: ModuleTable, name: string, { maker, isUnsure }: Made): void {
-    const source = this.maker(table, maker);
-    if (!source) return;
+    const found = this.maker(table, maker);
+    if (!found) return;
+    const { router: source } = found;
     const router = this.own(table, name);
     if (router === source) return;
     router.source = source;
     router.own ??= source.own;
-    router.isGuessed ||= isUnsure;
+    router.isGuessed ||= isUnsure || found.isUnsure;
     // Con su tipo escrito ya se sabe que es un enrutador.
     if (router.framework) return;
     router.framework = source.framework;
@@ -261,26 +291,65 @@ export class Routes {
     router.isGuessed ||= !source.isSure;
   }
 
-  /** El enrutador de la función que se llama. */
-  private maker(table: ModuleTable, name: string): Router | null {
-    let home = table;
-    let key = name;
+  /** Dónde está una función y cómo se llama en su módulo. */
+  private locate(table: ModuleTable, name: string): Located | null {
     // Con una `/` es de dentro de una función: está en este archivo.
-    if (!name.includes("/")) {
-      const symbol = this.symbol(table, name);
-      const module = symbol && this.tables.module(symbol.moduleId);
-      if (!module) return null;
-      home = module;
-      key = symbol.qualifiedName;
+    if (name.includes("/")) return { home: table, key: name };
+    const symbol = this.symbol(table, name);
+    const home = symbol && this.tables.module(symbol.moduleId);
+    return home ? { home, key: symbol.qualifiedName } : null;
+  }
+
+  private forwardsIn(table: ModuleTable): Map<string, RawForward[]> {
+    let found = this.forwards.get(table);
+    if (!found) {
+      found = new Map();
+      for (const forward of hintsOf(table).forwards ?? []) {
+        const same = found.get(forward.name);
+        if (same) same.push(forward);
+        else found.set(forward.name, [forward]);
+      }
+      this.forwards.set(table, found);
     }
+    return found;
+  }
+
+  /** El enrutador de la función que se llama, o de aquella cuyo resultado devuelve. */
+  private maker(table: ModuleTable, name: string): { router: Router; isUnsure: boolean } | null {
+    const first = this.locate(table, name);
+    if (!first) return null;
+    let place: Located = first;
+    let isUnsure = false;
+    /** En círculo no llevan a nada. */
+    const seen = new Set<string>();
+    for (let step = 0; step < MAX_ALIASES; step += 1) {
+      const mark = `${place.home.id} ${place.key}`;
+      if (seen.has(mark)) return null;
+      seen.add(mark);
+      const forwards = this.forwardsIn(place.home).get(place.key);
+      if (!forwards) break;
+      let next: Located | null = null;
+      for (const forward of forwards) {
+        next = this.locate(place.home, forward.maker);
+        if (!next) continue;
+        isUnsure ||= forward.isUnsure === true;
+        break;
+      }
+      if (!next) break;
+      place = next;
+    }
+    const { home, key } = place;
     const names = this.routers.get(home);
     const isReturned = this.returnedBy(home).has(key);
     let found = names?.get(key);
     // Sin ver qué devuelve, el único enrutador que crea: el último recurso.
-    if (!found?.framework && !isReturned) found = names?.get(this.soleIn(home).get(key) ?? key);
-    if (found?.framework) return found;
+    const sole = this.soleIn(home).get(key);
+    if (!isReturned && (!found?.framework || (found.isHandedTo && sole !== undefined))) {
+      found = names?.get(sole ?? key);
+    }
+    if (found?.framework) return { router: found, isUnsure };
     // Devuelve el que recibe, sin saber aún qué es: lo que le monte dentro es de ahí.
-    return isReturned ? this.own(home, key) : null;
+    return isReturned ? { router: this.own(home, key), isUnsure } : null;
   }
 
   private soleIn(table: ModuleTable): Map<string, string> {
@@ -295,7 +364,10 @@ export class Routes {
   /** `exports.libros = crear()` no declara ningún símbolo: se llega por el nombre con que sale. */
   private exported(table: ModuleTable, name: string): Router | undefined {
     const key = this.madeIn(table).exported.get(name);
-    return key === undefined ? undefined : this.known(table, key);
+    const found = key === undefined ? undefined : this.known(table, key);
+    if (found) return found;
+    const plugin = this.routers.get(table)?.get(name);
+    return plugin?.plugin ? plugin : undefined;
   }
 
   /** Uno de esos, importado: `{ libros }` o `l.libros`. */
@@ -317,6 +389,9 @@ export class Routes {
         router.framework ??= framework;
         router.isRoot ||= isRoot;
         if (own) router.own ??= { table, prefix: own };
+      }
+      for (const plugin of hintsOf(table).plugins ?? []) {
+        this.own(table, plugin.name).plugin = { ...plugin, table };
       }
     }
   }
@@ -450,9 +525,10 @@ export class Routes {
     return member === null ? this.own(target, "default") : null;
   }
 
-  private mount(table: ModuleTable, mount: RawMount): void {
+  /** `mounted`: solo al montar lo envuelto, los que ya están montados en otro sitio. */
+  private mount(table: ModuleTable, mount: HintedMount, mounted?: ReadonlySet<Router>): void {
     if (!this.steps.spend()) return;
-    const { child, prefix, isExact, isGuess, isResult }: HintedMount = mount;
+    const { child, prefix, isExact, isGuess, isResult, isHanded } = mount;
     if (child.kind === "framework") {
       const into = isGuess ? this.guesses : this.globals;
       let prefixes = into.get(child.framework);
@@ -463,11 +539,40 @@ export class Routes {
       prefixes.set(`${isExact} ${prefix}`, { path: prefix, isComplete: isExact });
       return;
     }
-    const target =
-      child.kind === "name"
+    /** Lo que da una función es su enrutador, o el de aquella cuyo resultado devuelve. */
+    const made = isResult && child.kind === "name" ? this.maker(table, child.name) : null;
+    let target =
+      made?.router ??
+      (child.kind === "name"
         ? this.router(table, child.name)
-        : this.moduleRouter(table, child.specifier, child.member);
+        : this.moduleRouter(table, child.specifier, child.member));
     if (!target) return;
+    /** Una función envuelta sin encapsular: el prefijo de quien la registra no le vale. */
+    let isDropped = false;
+    let isOpen = false;
+    const passed = new Set<Router>();
+    while (target.plugin && !passed.has(target) && passed.size < MAX_ALIASES) {
+      passed.add(target);
+      const {
+        table: home,
+        of,
+        keepsPrefix,
+        isOpen: unknown,
+      }: NonNullable<Router["plugin"]> = target.plugin;
+      if (mount.passes && !keepsPrefix) {
+        isDropped = true;
+        isOpen ||= unknown === true;
+      }
+      const next: Router | null = this.router(home, of);
+      if (!next) return;
+      target = next;
+    }
+    if (mounted?.has(target)) return;
+    if (isHanded) {
+      // Si la función ya dice qué recibe, ya se sabe dónde quedan sus rutas.
+      if (target.framework !== null) return;
+      target.isHandedTo = true;
+    }
     let parent: Router | null = null;
     if (mount.router !== null) {
       parent = this.router(table, mount.router);
@@ -475,14 +580,21 @@ export class Routes {
       if (mount.passes) parent.passes.push(target);
     }
     const replaces = mount.replaces === true;
-    const edge = { parent, replaces, ...this.prefixOf(table, mount) };
+    const written = isDropped ? { path: "/", isExact: !isOpen } : this.prefixOf(table, mount);
+    const edge = { parent, replaces, ...written };
     // Montado al llamar a la función: sin ver que devuelva siempre su enrutador, no es seguro.
-    if (isResult && !target.isSure) edge.isExact = false;
+    if (isResult && (!target.isSure || made?.isUnsure)) edge.isExact = false;
     target.mounts.push(edge);
-    // Montar lo que da una función es montar también su enrutador.
-    const { source } = target;
-    const isStill = edge.isExact && source?.isSure === true && !target.isGuessed;
-    source?.mounts.push({ ...edge, isExact: isStill });
+    // Montar lo que da una función es montar también su enrutador, por todos los niveles.
+    let link = target;
+    let isStill = edge.isExact;
+    const seen = new Set([link]);
+    while (link.source && !seen.has(link.source) && seen.size <= MAX_ALIASES) {
+      isStill &&= link.source.isSure && !link.isGuessed;
+      link = link.source;
+      seen.add(link);
+      link.mounts.push({ ...edge, isExact: isStill });
+    }
   }
 
   /** Lo que se registra en algo de un marco es de ese marco. */
@@ -497,6 +609,86 @@ export class Routes {
         pending.push(child);
       }
     }
+  }
+
+  /**
+   * Las rutas que un controlador hereda de sus clases base, con su prefijo. Las de un método que se
+   * vuelve a declarar más cerca no cuentan: valen las de este.
+   */
+  private inherited(): Map<ModuleTable, ExtractedEndpoint[]> {
+    const found = new Map<ModuleTable, ExtractedEndpoint[]>();
+    const classes = new Map<SymbolId, { table: ModuleTable; written: RawClass }>();
+    for (const table of this.tables.modules) {
+      for (const written of hintsOf(table).classes ?? []) {
+        classes.set(written.symbol, { table, written });
+      }
+    }
+    let count = 0;
+    for (const { table, written: child } of classes.values()) {
+      const { router, bases } = child;
+      const own = router === null ? null : this.tables.groupOf(child.symbol);
+      if (router === null || !own) continue;
+      const taken = new Set(own.members.keys());
+      const seen = new Set<Group>([own]);
+      let level: Group[] = [own];
+      for (let depth = 0; level.length > 0 && depth < MAX_ALIASES; depth += 1) {
+        const next: Group[] = [];
+        for (const group of level) {
+          for (const base of group.bases) {
+            if (seen.has(base)) continue;
+            seen.add(base);
+            next.push(base);
+          }
+        }
+        for (const group of next) {
+          for (const symbol of group.symbols) {
+            const base = classes.get(symbol.id);
+            if (!base) continue;
+            // También las que se saltan por estar redefinidas cuestan.
+            if (!this.steps.spend(1 + base.written.routes.length)) {
+              this.truncated = true;
+              return found;
+            }
+            for (const route of base.written.routes) {
+              const member = this.tables.symbol(route.member);
+              if (!member || taken.has(member.name)) continue;
+              for (const prefix of bases) {
+                if (!this.steps.spend() || count >= MAX_ENDPOINTS) {
+                  this.truncated = true;
+                  return found;
+                }
+                count += 1;
+                const { path, isWhole } = join(prefix.path, route.path);
+                const isExact = prefix.isExact && route.isExact && isWhole;
+                let list = found.get(table);
+                if (!list) {
+                  list = [];
+                  found.set(table, list);
+                }
+                list.push({
+                  method: route.method,
+                  path,
+                  rawPath: route.rawPath,
+                  // El del controlador, que es el de la clase que hereda.
+                  framework: null,
+                  handlerId: route.member,
+                  confidence: isExact ? "exact" : "inferred",
+                  at: { path: base.table.path, span: route.span },
+                  router,
+                  handler: null,
+                });
+              }
+            }
+          }
+        }
+        for (const group of next) {
+          if (!this.steps.spend(group.members.size)) return found;
+          for (const name of group.members.keys()) taken.add(name);
+        }
+        level = next;
+      }
+    }
+    return found;
   }
 
   /** Los de un enrutador. Antes, los de aquellos donde se monta, con una pila. */
@@ -601,22 +793,26 @@ export class Routes {
       endpoints.push(endpoint);
       return true;
     };
+    const inherited = this.inherited();
     for (const table of this.tables.modules) {
       if (scoped && table.extraction.scoped) {
         this.scopedEndpoints(table, scoped, add);
         this.truncated ||= scoped.missing;
-        this.unread ||= scoped.unread;
+        this.unread ||= scoped.unread || hintsOf(table).unread === true;
         continue;
       }
       const written = [...table.extraction.endpoints].sort(
         (a, b) => a.at.span.startOffset - b.at.span.startOffset,
       );
-      for (const extracted of written) {
+      for (const extracted of written.concat(inherited.get(table) ?? [])) {
         const { router: name, method, rawPath, at } = extracted;
         const router = name === null ? null : this.router(table, name);
         if (name !== null && !router) continue;
         const framework = extracted.framework ?? router?.framework ?? null;
         const { requiredFramework = framework } = extracted;
+        // Nada dice qué recibe la función: la ruta no sale, y se avisa.
+        const { isReceived }: HintedEndpoint = extracted;
+        this.unread ||= framework === null && isReceived === true;
         if (framework === null || framework !== requiredFramework) continue;
         const global = this.global(framework);
         let handlerId: SymbolId | null | undefined;

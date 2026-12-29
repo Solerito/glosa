@@ -337,6 +337,12 @@ const decision: Handler = (walk) => {
   return true;
 };
 
+const ifStatement: Handler = (walk) => {
+  walk.decide();
+  walk.routes.branches(walk.cursor.currentNode);
+  return true;
+};
+
 /** El `this` de una flecha es el de fuera; el de un método, el de su clase. */
 function enterFunction(walk: Walk, node: SyntaxNode, self: boolean): Frame {
   const frame = walk.enterScope("function");
@@ -388,6 +394,10 @@ const arrow: Handler = (walk) => {
   if (single) {
     const written = walk.documented?.before(single.startIndex)?.get(walk.context.text(single));
     walk.routes.parameter(single, null, walk.place, true, false, written);
+  }
+  const body = node.childForFieldName("body");
+  if (body && body.type !== "statement_block") {
+    walk.routes.returnedByArrow(body, walk.top.fnName);
   }
   return true;
 };
@@ -707,6 +717,7 @@ const call: Handler = (walk) => {
       const names = walk.required.get(node.id) ?? [];
       walk.addImport("static", { specifier, typeOnly: false, names }, node);
     }
+    if (specifier === null) walk.routes.given(node, callee, walk.place);
   }
   return true;
 };
@@ -893,7 +904,7 @@ const HANDLERS = new Map<string, Handler>([
   ["using_declaration", variables],
   ["variable_declaration", variables],
 
-  ["if_statement", decision],
+  ["if_statement", ifStatement],
   ["ternary_expression", decision],
   ["while_statement", decision],
   ["do_statement", decision],

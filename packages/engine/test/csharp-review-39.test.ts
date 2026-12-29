@@ -77,11 +77,15 @@ describe("39: un grupo con llamadas encadenadas", () => {
 
   it.each([
     ["`app.Map`", `app.Map("/x", b => { }).MapGet("/a", () => 1);`],
-    ["`NewVersionedApi`", `app.NewVersionedApi().MapGroup("/x").MapGet("/a", () => 1);`],
     ["lo que da `MapGet`", `app.MapGet("/a", () => 1).MapGet("/b", () => 1);`],
   ])("tras %s no sale nada más", async (_, source) => {
     const expected = source.startsWith('app.MapGet("/a"') ? ["GET /a exact -"] : [];
     expect(await lines(APP + source)).toEqual(expected);
+  });
+
+  it("tras `NewVersionedApi` salen las rutas de sus grupos", async () => {
+    const source = `app.NewVersionedApi().MapGroup("/x").MapGet("/a", () => 1);`;
+    expect(await lines(APP + source)).toEqual(["GET /x/a exact -"]);
   });
 });
 

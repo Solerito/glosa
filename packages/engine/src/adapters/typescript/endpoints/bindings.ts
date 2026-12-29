@@ -1,6 +1,6 @@
 // Con el recorrido hecho: qué es cada nombre apuntado y cuáles son enrutadores (R1 y R12 de la 1.5).
-import { MAX_ALIASES, type RawMade, type RawSole } from "../../types";
-import type { Binding, Call, Collector, Receiver, Ref, Source } from "./collect";
+import { MAX_ALIASES, type RawForward, type RawMade, type RawSole } from "../../types";
+import type { Binding, Call, Collector, Receiver, Ref, Source, Wrapped } from "./collect";
 
 export type Framework = "express" | "fastify";
 
@@ -13,6 +13,8 @@ export type Target =
 
 /** Un nombre más largo se repetiría en cada ruta y en cada montaje. */
 export const MAX_NAME = 500;
+/** Funciones distintas cuyo resultado puede devolver otra. */
+const MAX_FORWARDS = 4;
 type Value = Extract<Binding, { kind: "value" }>;
 
 /** ¿Está escrito como otro nombre de algo? */
@@ -66,6 +68,10 @@ export class Names {
   private readonly doubtful = new Set<string>();
   /** A los que se les da más de un valor. */
   private readonly several = new Set<Binding>();
+  /** A quién llama cada función para lo que devuelve. */
+  private readonly forwards = new Map<string, Set<string>>();
+  /** Las que devuelven también algo que no es lo que da una llamada. */
+  private readonly mixed = new Set<string>();
   /** Cuántos enrutadores hay en cada función. */
   private readonly count = new Map<string, number>();
   /** Las que reciben algo: un enrutador suyo que no devuelven no puede llamarse como ellas. */
@@ -128,8 +134,12 @@ export class Names {
 
   /** Qué enrutador da cada función, y si es seguro que da ese. */
   private readReturns(): void {
-    for (const { fn, ref } of this.collector.returns) {
+    for (const { fn, ref, call, isBare } of this.collector.returns) {
       const binding = ref && this.lookup(ref);
+      const given = call ?? (binding?.kind === "value" ? binding.call : null);
+      // En un archivo que no nombra ningún marco, `return slugify(x)` no es crear un enrutador.
+      const isPlain = !this.collector.mayRoute && !(isBare && given && this.isReachable(given));
+      this.forward(fn, isPlain && call ? null : given, binding);
       if (!binding || !(isRouter(this.kindOf(binding)) || isReceived(binding))) {
         this.doubtful.add(fn);
         continue;
@@ -147,6 +157,64 @@ export class Names {
       own.add(binding);
       this.returned.add(binding);
       if (this.isSeveral(binding)) this.doubtful.add(fn);
+    }
+  }
+
+  /** Una función del archivo, o algo traído: `prices.clear` no lo es. */
+  private isReachable(call: Call): boolean {
+    if (call.kind !== "ref" || call.ref.rest.length === 0) return true;
+    return this.lookup({ ...call.ref, rest: [] })?.kind === "import";
+  }
+
+  /** `return crear()`, o `const r = crear(); return r`: se apunta a quién se llama. */
+  private forward(fn: string, call: Call | null, binding: Binding | null): void {
+    const maker = call && this.makerName(call);
+    if (!maker || (binding && this.isSeveral(binding))) {
+      this.mixed.add(fn);
+      return;
+    }
+    let found = this.forwards.get(fn);
+    if (!found) {
+      found = new Set();
+      this.forwards.set(fn, found);
+    }
+    if (found.size < MAX_FORWARDS) found.add(maker);
+  }
+
+  /** Las funciones que no tienen enrutador propio y devuelven lo que da otra. */
+  *forwarded(): Iterable<RawForward> {
+    for (const [name, makers] of this.forwards) {
+      // Las de dentro de otra no se buscan por su nombre, salvo en este archivo.
+      if (name === "" || name.length > MAX_NAME || this.gives.has(name)) continue;
+      const isUnsure = makers.size > 1 || this.mixed.has(name) || this.collector.overflow;
+      for (const maker of makers) {
+        if (maker.length <= MAX_NAME) yield { name, maker, ...(isUnsure && { isUnsure }) };
+      }
+    }
+  }
+
+  /** Si la llamada es la de `fastify-plugin`, lo que envuelve. */
+  wrapperOf(call: Call): Wrapped | null {
+    if (!call.wrapped) return null;
+    if (call.kind === "required") {
+      return call.specifier === "fastify-plugin" ? call.wrapped : null;
+    }
+    const found = this.imported(call.ref);
+    if (found?.specifier !== "fastify-plugin") return null;
+    const named = found.name === "default" || found.name === "*" || found.name === "fastifyPlugin";
+    return named ? call.wrapped : null;
+  }
+
+  /** `const a = fp(x)` y `export default fp(x)`: con qué nombre se monta lo envuelto. */
+  *wrapped(): Iterable<{ name: string; wrapped: Wrapped }> {
+    for (const binding of this.all()) {
+      if (binding.kind !== "value" || !binding.call) continue;
+      const wrapped = this.wrapperOf(binding.call);
+      if (wrapped) yield { name: this.madeName(binding), wrapped };
+    }
+    for (const [name, { call }] of this.collector.exported) {
+      const wrapped = call && this.wrapperOf(call);
+      if (wrapped) yield { name, wrapped };
     }
   }
 
@@ -328,6 +396,11 @@ export class Names {
         if (!target) continue;
         if (isRouter(this.kindOf(target))) {
           yield { name, of: this.routerName(target), isRouter: true };
+        } else if (target.kind === "value" && target.module && alias.rest.length === 0) {
+          // `const api = made`, con `made` lo que da una llamada.
+          if (target.call && this.makerName(target.call)) {
+            yield { name, of: target.name, isRouter: false };
+          }
         } else if (target.kind === "import" && alias.rest.length === 0) {
           // Lo que sale de Express o de Fastify no es un enrutador hasta que se llama.
           const fromFramework = ["express", "fastify"].includes(target.specifier);
@@ -345,6 +418,8 @@ export class Names {
 
   /** `const a = crear()`, con `crear` algo que se puede buscar. */
   madeRouter(binding: Value): string | null {
+    // Lo que envuelve `fastify-plugin` se monta por el nombre de quien lo guarda.
+    if (binding.call && this.wrapperOf(binding.call)) return this.madeName(binding);
     const found = binding.call && this.creator(binding.call);
     return found !== null && found.length <= MAX_NAME ? this.madeName(binding) : null;
   }

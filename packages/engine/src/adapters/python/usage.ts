@@ -43,6 +43,9 @@ const ROUTE_DECORATORS: ReadonlySet<string> = new Set(
   "get post put patch delete head options route api_route websocket".split(" "),
 );
 
+/** Llamadas con un nombre como primer argumento que se guardan de un archivo. */
+const MAX_HANDED = 20_000;
+
 /** Los que meten rutas en `urlpatterns`, y en qué argumento van. */
 const LIST_METHODS: ReadonlyMap<string, number> = new Map([
   ["append", 0],
@@ -115,6 +118,8 @@ export interface Made {
   at: number;
   /** Dentro de un `if`, un `try` o un bucle. */
   isConditional: boolean;
+  /** Puede no correr: no cuenta un `with`, que sí corre lo de dentro. */
+  isSkippable?: boolean;
 }
 
 /** `x = y`: quizá otro nombre del mismo enrutador. */
@@ -159,8 +164,15 @@ export interface Usage {
   viewMethods: ViewMethods[];
   saved: Saved[];
   decorators: Decorator[];
-  /** Cada `return` con valor que no es `None`. `name: null`: no es un nombre suelto. */
-  returns: { scope: Scope; name: string | null }[];
+  /**
+   * Cada `return` con valor que no es `None`. `name: null`: no es un nombre suelto; si es lo que da
+   * una llamada, va en `call`.
+   */
+  returns: { scope: Scope; name: string | null; call?: SyntaxNode }[];
+  /** `f(app)`: llamadas a las que se les da un nombre como primer argumento. */
+  handed: { node: SyntaxNode; scope: Scope }[];
+  /** Los parámetros de cada función, en orden. */
+  params: Map<Scope, string[]>;
   /** Lo que se asigna o se suma a `urlpatterns` en el módulo. */
   urlpatterns: SyntaxNode[];
   /** Todos los ámbitos de función, para los parámetros que son una aplicación. */
@@ -177,6 +189,8 @@ interface Frame {
   fallback: boolean;
   typeOnly: boolean;
   decorates: Decorates | null;
+  /** Condicional por algo más que un `with`. */
+  skippable?: boolean;
 }
 
 /** Lo que un nodo hereda del de encima. */
@@ -217,6 +231,8 @@ class Walk {
       saved: [],
       decorators: [],
       returns: [],
+      handed: [],
+      params: new Map(),
       urlpatterns: [],
       functions: [],
       complete: true,
@@ -247,11 +263,12 @@ class Walk {
     at: At,
     decorates: Decorates | null = null,
   ): void {
-    const { scope, owner, conditional, fallback, typeOnly } = at;
+    const { scope, owner, conditional, fallback, typeOnly, skippable } = at;
     for (let at = nodes.length - 1; at >= 0; at -= 1) {
       const node = nodes[at];
       if (!node) continue;
-      this.stack.push({ node, scope, owner, conditional, fallback, typeOnly, decorates });
+      const frame = { node, scope, owner, conditional, fallback, typeOnly, decorates };
+      this.stack.push(skippable ? { ...frame, skippable } : frame);
     }
   }
 
@@ -322,7 +339,7 @@ class Walk {
         const left = node.childForFieldName("left");
         if (left) this.unknown(scope, left, frame.fallback);
         if (type === "for_statement") {
-          this.push(node.namedChildren, { ...frame, conditional: true });
+          this.push(node.namedChildren, { ...frame, conditional: true, skippable: true });
           return;
         }
         break;
@@ -336,21 +353,25 @@ class Walk {
         this.pattern(node, scope, frame.fallback);
         break;
       case "except_clause":
-      case "except_group_clause":
-        this.push(node.namedChildren, { ...frame, conditional: true, fallback: true });
+      case "except_group_clause": {
+        const inside = { ...frame, conditional: true, skippable: true, fallback: true };
+        this.push(node.namedChildren, inside);
         return;
+      }
       case "return_statement": {
         let value = firstChildOf(node);
         while (value?.type === "parenthesized_expression") value = firstChildOf(value);
         if (value && value.type !== "none" && scope.kind === "function") {
           const name = value.type === "identifier" ? this.text(value) : null;
-          this.usage.returns.push({ scope, name });
+          const call = value.type === "call" ? value : undefined;
+          this.usage.returns.push({ scope, name, ...(call && { call }) });
         }
         break;
       }
     }
     const conditional = frame.conditional || CONDITIONAL.has(type);
-    this.push(node.namedChildren, { ...frame, conditional });
+    const skippable = frame.skippable || (CONDITIONAL.has(type) && type !== "with_statement");
+    this.push(node.namedChildren, { ...frame, conditional, skippable });
   }
 
   /** `null`: hay demasiados ámbitos unos dentro de otros, y lo de dentro no se mira. */
@@ -542,6 +563,11 @@ class Walk {
       outside.push(annotation, parameter.childForFieldName("value"));
       if (pattern?.type !== "identifier") continue;
       const own = this.text(pattern);
+      if (own.length <= MAX_NAME && !splat) {
+        const known = this.usage.params.get(inner);
+        if (known) known.push(own);
+        else this.usage.params.set(inner, [own]);
+      }
       const bound = boundIn(inner.names, own);
       bound.isAssigned = true;
       // La anotación de un método se lee también en el cuerpo de su clase.
@@ -562,6 +588,7 @@ class Walk {
       scope: inner,
       owner,
       conditional: false,
+      skippable: false,
     });
   }
 
@@ -611,6 +638,7 @@ class Walk {
       scope: inner,
       owner,
       conditional: false,
+      skippable: false,
     });
   }
 
@@ -708,6 +736,10 @@ class Walk {
     } else if (callee?.type === "call") this.applied(callee, args, scope);
     routes ||= this.mayDispatch(callee, args);
     if (routes) this.usage.calls.push({ node, scope, decorates });
+    if (args?.type === "argument_list" && this.usage.handed.length < MAX_HANDED) {
+      const type = args.namedChild(0)?.type;
+      if (type === "identifier") this.usage.handed.push({ node, scope });
+    }
     this.push([callee, args], frame);
   }
 
@@ -823,6 +855,7 @@ class Walk {
             call: bare,
             at,
             isConditional: conditional,
+            isSkippable: frame.skippable === true,
           });
         }
         if (name === "methods" && value && scope.kind === "class" && scope.cls) {
@@ -882,7 +915,7 @@ class Walk {
     while (condition?.type === "parenthesized_expression") condition = firstChildOf(condition);
     const chain = condition && chainOf(this.context.source, condition);
     const isTyping = chain?.at(-1) === "TYPE_CHECKING";
-    const inside = { ...frame, conditional: true };
+    const inside = { ...frame, conditional: true, skippable: true };
     this.push(
       [condition, node.childForFieldName("consequence")],
       isTyping ? { ...inside, typeOnly: true } : inside,

@@ -43,15 +43,17 @@ const FLUENT = words(
     "RequireAuthorization RequireCors RequireHost RequireRateLimiting ShortCircuit " +
     "WithApiVersionSet WithDescription WithDisplayName WithFormOptions WithGroupName " +
     "WithHttpLogging WithMetadata WithName WithOpenApi WithOrder WithRequestTimeout WithSummary " +
-    "WithTags",
+    "WithTags " +
+    // De `Asp.Versioning`: agrupa versiones y no pone nada en la ruta.
+    "NewVersionedApi",
 );
 
 /**
- * Lo que de ASP.NET o de `object` no devuelve un sitio de rutas. `Map` y `NewVersionedApi` sí lo
- * devuelven, y no se entienden.
+ * Lo que de ASP.NET o de `object` no devuelve un sitio de rutas. `Map` sí lo devuelve, y no se
+ * entiende.
  */
 const NOT_ROUTERS = words(
-  "Map MapWhen New NewVersionedApi CreateApplicationBuilder CreateScope CreateAsyncScope Run " +
+  "Map MapWhen New CreateApplicationBuilder CreateScope CreateAsyncScope Run " +
     "RunAsync Start StartAsync StopAsync Equals GetHashCode GetType ToString " +
     "MapGet MapPost MapPut MapDelete MapPatch MapMethods MapFallback MapFallbackToAreaController " +
     "MapFallbackToAreaPage MapFallbackToController MapFallbackToFile MapFallbackToPage " +
@@ -66,6 +68,7 @@ export const BUILDER_TYPES: ReadonlySet<string> = new Set([
   "WebApplication",
   "IEndpointRouteBuilder",
   "RouteGroupBuilder",
+  "IVersionedEndpointRouteBuilder",
 ]);
 
 /**

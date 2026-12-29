@@ -52,6 +52,8 @@ import { templateOf } from "./strings";
 
 /** Imports y referencias de un archivo, entre todos, y tipos nombrados (R28 de la 1.4). */
 export const MAX_REFERENCES = 10_000;
+/** Lo que mide como mucho una lambda que se lee buscando rutas. */
+const MAX_BRANCH = 20_000;
 
 export interface Usage {
   imports: RawImport[];
@@ -59,6 +61,8 @@ export interface Usage {
   scoped: ScopedModule;
   complete: boolean;
   routesComplete: boolean;
+  /** Hay rutas escritas que no se han podido colocar. */
+  unread?: boolean;
 }
 
 interface Frame {
@@ -198,6 +202,8 @@ class Walk {
   /** Los tipos que pueden atender rutas, o heredar de uno que las atienda. */
   private readonly routable = new Set<Draft>();
   private complete = true;
+  /** Hay rutas escritas que no se han podido colocar. */
+  private unread = false;
 
   constructor(
     context: Context,
@@ -265,6 +271,7 @@ class Walk {
       },
       complete: this.complete,
       routesComplete: this.minimal.complete,
+      ...(this.unread && { unread: true }),
     };
   }
 
@@ -785,6 +792,28 @@ class Walk {
     );
   }
 
+  /**
+   * `x.Map("/a", …)` y `x.MapWhen(…, …)` abren una rama aunque no se sepa qué es `x`: un campo, lo
+   * que da `Use` o `New`. El `Map` de un conversor no lleva una ruta delante.
+   */
+  private isBranching(name: string, args: readonly SyntaxNode[]): boolean {
+    const [first] = args;
+    if (!first || args.length < 2) return false;
+    if (name === "MapWhen") return true;
+    return /^@?"\//.test(this.source.slice(first.startIndex, first.startIndex + 3));
+  }
+
+  private isInBranch(frame: Frame, target: SyntaxNode): boolean {
+    return this.isBranch(frame, target) || this.localOf(frame, target)?.isConditional === true;
+  }
+
+  /** ¿Lleva dentro rutas escritas, y no solo las de los controladores? */
+  private declaresRoutes(value: SyntaxNode): boolean {
+    if (value.endIndex - value.startIndex > MAX_BRANCH) return true;
+    const written = this.source.slice(value.startIndex, value.endIndex);
+    return /\.Map(?:Get|Post|Put|Delete|Patch|Methods|Group)\b/.test(written);
+  }
+
   /** `UseStartup<T>()` y `UseStartup(typeof(T))`: esa clase arranca la aplicación. */
   private startupOf(frame: Frame, called: SyntaxNode, args: readonly SyntaxNode[]): void {
     const name = called.childForFieldName("name");
@@ -852,9 +881,13 @@ class Walk {
     if (call?.name === "UseWhen" && this.isPipeline(frame, call.target, router)) {
       for (const value of args.slice(0, 16)) this.conditionalLambdas.add(value.id);
     }
-    // `Map` se llaman muchas cosas: solo abre una rama sobre una tubería o un sitio de rutas.
+    // `Map` se llaman muchas cosas: solo abre una rama sobre una tubería o un sitio de rutas, o si
+    // lo escrito es lo de una rama.
     const isMap = call && (call.name === "Map" || call.name === "MapWhen");
-    if (isMap && this.isPipeline(frame, call.target, router)) {
+    if (
+      isMap &&
+      (this.isPipeline(frame, call.target, router) || this.isBranching(call.name, args))
+    ) {
       for (const value of args.slice(0, 16)) {
         this.branchLambdas.add(value.id);
         // `app.Map("/x", other.Configure)`: a ese método no le llama la aplicación.
@@ -875,6 +908,10 @@ class Walk {
     const isEndpoints = call?.name === "UseEndpoints";
     const isSought = isEndpoints || (router === undefined && this.hasPipelines);
     const pipeline = call && isSought ? this.pipelineRouter(frame, call.target) : undefined;
+    // En una rama escrita como lambda no se sabe de qué tubería son sus rutas: se avisa.
+    if (isEndpoints && pipeline === undefined && this.isInBranch(frame, call.target)) {
+      this.unread ||= args.slice(0, 16).some((value) => this.declaresRoutes(value));
+    }
     // Lo que recibe la lambda de `UseEndpoints` es el sitio de rutas de su tubería.
     if (isEndpoints && pipeline !== undefined) {
       for (const value of args.slice(0, 16)) this.endpointLambdas.set(value.id, pipeline);

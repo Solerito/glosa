@@ -6,8 +6,10 @@ import type {
   HintedMount,
   RawAlias,
   RawConstant,
+  RawForward,
   RawMade,
   RawMount,
+  RawPlugin,
   RawRouter,
   RawSole,
 } from "../../types";
@@ -17,6 +19,8 @@ import { exportedName, MAX_NAME, Names, type Target } from "./bindings";
 import {
   type ChildSource,
   type Collector,
+  type Decorated,
+  type Decorator,
   type HandlerSource,
   MAX_SPECIFIER,
   type PathArg,
@@ -43,7 +47,27 @@ export interface Routes {
   returned: string[];
   unsure: string[];
   sole: RawSole[];
+  forwards: RawForward[];
+  plugins: RawPlugin[];
+  /** Las clases con rutas de NestJS o que pueden heredarlas. */
+  classes: RoutedClass[];
   complete: boolean;
+}
+
+/** Una clase con sus rutas sin prefijo, y los prefijos si es un controlador. */
+export interface RoutedClass {
+  draft: Draft;
+  /** El de sus rutas, si es un controlador. */
+  router: string | null;
+  bases: { path: string; isExact: boolean }[];
+  routes: {
+    draft: Draft;
+    method: ExtractedEndpoint["method"];
+    path: string;
+    rawPath: string;
+    isExact: boolean;
+    span: Span;
+  }[];
 }
 
 /** Un nombre con el que una constante de fuera se entiende que es una ruta y no un middleware. */
@@ -81,6 +105,9 @@ class Builder {
     returned: [],
     unsure: [],
     sole: [],
+    forwards: [],
+    plugins: [],
+    classes: [],
     complete: true,
   };
   /** Los hijos que son lo que da una llamada: `app.use("/x", crear())`. */
@@ -251,9 +278,14 @@ class Builder {
       if (rest.length > 0) {
         // `r.crear()`, con `r` un módulo entero.
         const binding = this.names.lookup(call.ref);
-        if (binding?.kind !== "import" || rest.length > 1) return null;
+        if (rest.length > 1) return null;
+        const method = named(dottedName(call.ref));
+        // `C.crear()`, con `C` una clase del archivo o una traída del proyecto por su nombre.
+        if (!binding) return this.names.isModuleName(call.ref.key) ? method : null;
+        if (binding.kind !== "import") return null;
         const whole = binding.imported === "*" || binding.imported === "default";
-        return whole ? inModule(binding.specifier, rest[0] as string) : null;
+        if (whole) return inModule(binding.specifier, rest[0] as string);
+        return binding.module && binding.specifier.startsWith(".") ? method : null;
       }
       const creator = this.names.creator(call);
       return creator === null ? null : named(creator);
@@ -413,6 +445,10 @@ class Builder {
     for (const sole of this.names.soleRouters()) {
       if (used.has(sole.name)) this.routes.sole.push(sole);
     }
+    for (const forward of this.names.forwarded()) {
+      if (this.routes.forwards.length >= 2 * MAX_SYMBOLS) break;
+      this.routes.forwards.push(forward);
+    }
   }
 
   /** Las constantes del módulo que son una ruta. */
@@ -454,10 +490,71 @@ class Builder {
     } else if (call.kind === "verb") this.verb(call, target);
     else if (call.kind === "use") this.use(call, target.router);
     else {
-      const prefix = call.prefix ? this.value(call.prefix) : pathOf([]);
-      const exact = { ...prefix, isExact: prefix.isExact && call.isExact };
-      const child = this.child(call.child);
-      if (child) this.mount(target.router, child, exact, true, this.span(call));
+      let prefix = call.prefix ? this.value(call.prefix) : pathOf([]);
+      let isExact = prefix.isExact && call.isExact;
+      let source = call.child;
+      // `register(fp(x))`: se registra `x`, y sin encapsular su `prefix` no vale.
+      const wrapped = source.kind === "call" ? this.names.wrapperOf(source.call) : null;
+      if (wrapped) {
+        source = wrapped.inner;
+        if (wrapped.encapsulate !== "yes") {
+          prefix = pathOf([]);
+          isExact = wrapped.encapsulate === "no";
+        }
+      }
+      const child = this.child(source);
+      if (child) {
+        this.mount(target.router, child, { ...prefix, isExact }, true, this.span(call));
+      }
+    }
+  }
+
+  /**
+   * `setup(app)`: lo que `setup` declare en lo que recibe puede quedar en `app`. No se sabe qué hace
+   * con ella, así que nunca es seguro, y al enlazar solo cuenta si no se sabe ya qué recibe.
+   */
+  handed(): void {
+    const seen = new Set<string>();
+    for (const { child: source, receiver, start, end } of this.collector.handed) {
+      // Llenar la lista con estas no quita ninguna ruta: no se avisa.
+      if (this.routes.mounts.length >= MAX_ROUTES) return;
+      const target = this.names.target(receiver);
+      if (target === null || target === "nest" || target.router === null) continue;
+      // Lo de un paquete no declara rutas del proyecto.
+      const found = this.childOf(source);
+      if (!found || (found.kind === "module" && !found.specifier.startsWith("."))) continue;
+      const child = this.child(source);
+      if (!child) continue;
+      const key = JSON.stringify([target.router, child]);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const mount: HintedMount = {
+        router: target.router,
+        child,
+        prefix: "/",
+        prefixFrom: null,
+        isExact: false,
+        passes: true,
+        span: this.span({ start, end }),
+        isHanded: true,
+      };
+      this.routes.mounts.push(mount);
+    }
+  }
+
+  /** Con qué nombre se monta lo que envuelve `fastify-plugin`. */
+  plugins(): void {
+    for (const { name, wrapped } of this.names.wrapped()) {
+      if (this.routes.plugins.length >= MAX_ROUTES) return;
+      const of = this.childOf(wrapped.inner);
+      if (of?.kind !== "name" || name.length > MAX_NAME || of.name.length > MAX_NAME) continue;
+      const { encapsulate } = wrapped;
+      this.routes.plugins.push({
+        name,
+        of: of.name,
+        ...(encapsulate === "yes" && { keepsPrefix: true }),
+        ...(encapsulate === "unknown" && { isOpen: true }),
+      });
     }
   }
 
@@ -467,17 +564,69 @@ class Builder {
     return exportedName(binding.imported, ref.rest);
   }
 
+  /** `isOpen`: está declarada, pero no se sabe con qué método. */
+  private nestMethod({ ref, method }: Decorator): { method: Method; isOpen: boolean } | null {
+    const verb = this.fromNest(ref)?.toLowerCase();
+    if (!verb) return null;
+    if (verb !== "sse") {
+      const found = VERBS.get(verb as "get");
+      return found ? { method: found, isOpen: false } : null;
+    }
+    // `@Sse` es un `GET` que no se cierra, salvo que sus opciones digan otro.
+    if (method === undefined) return { method: "GET", isOpen: false };
+    const given = method === null ? undefined : VERBS.get(method.toLowerCase() as "get");
+    return given ? { method: given, isOpen: false } : { method: "ANY", isOpen: true };
+  }
+
+  /** Lo que una clase aporta a quien la herede, o hereda de otra. */
+  private routed(
+    { draft, methods }: Decorated,
+    router: string | null,
+    bases: readonly Chunk[][],
+  ): void {
+    if (!draft || this.routes.classes.length >= MAX_ROUTES) return;
+    const found: RoutedClass = {
+      draft,
+      router,
+      bases: bases.map((chunks) => {
+        const { path, isExact } = pathOf(chunks);
+        return { path, isExact };
+      }),
+      routes: [],
+    };
+    for (const method of methods) {
+      for (const decorator of method.decorators) {
+        const verb = this.nestMethod(decorator);
+        if (!verb || !method.draft) continue;
+        const span = this.span(decorator);
+        for (const written of decorator.paths) {
+          if (found.routes.length >= MAX_ROUTES) break;
+          const { path, rawPath, isExact } = this.value(written);
+          const isSure = isExact && !verb.isOpen;
+          const route = { method: verb.method, path, rawPath, isExact: isSure, span };
+          found.routes.push({ draft: method.draft, ...route });
+        }
+      }
+    }
+    if (router !== null || found.routes.length > 0) this.routes.classes.push(found);
+  }
+
   nest(collector: Collector, seen: Map<string, RawRouter>): void {
-    for (const { name, decorators, methods } of collector.classes) {
+    for (const found of collector.classes) {
+      const { name, decorators, methods, isDerived } = found;
       const controller = decorators.find(({ ref }) => this.fromNest(ref) === "Controller");
-      if (!controller) continue;
+      if (!controller) {
+        this.routed(found, null, []);
+        continue;
+      }
       this.addRouter({ name, framework: "nestjs", isRoot: true }, seen);
       const bases = controller.paths.map((written) => this.chunks(written));
+      this.routed(found, isDerived ? name : null, isDerived ? bases : []);
       for (const { draft, decorators } of methods) {
         for (const decorator of decorators) {
-          const verb = this.fromNest(decorator.ref)?.toLowerCase();
-          const method = verb && VERBS.get(verb as "get");
-          if (!method) continue;
+          const verb = this.nestMethod(decorator);
+          if (!verb) continue;
+          const { method, isOpen } = verb;
           const at = { path: this.path, span: this.span(decorator) };
           for (const base of bases) {
             for (const written of decorator.paths) {
@@ -489,7 +638,7 @@ class Builder {
                 rawPath: own.rawPath,
                 framework: "nestjs",
                 handlerId: null,
-                confidence: full.isExact ? "exact" : "inferred",
+                confidence: full.isExact && !isOpen ? "exact" : "inferred",
                 at,
                 router: name,
                 handler: null,
@@ -526,6 +675,8 @@ export function readRoutes(
   builder.nest(collector, seen);
   builder.next(exported);
   builder.constants();
+  builder.plugins();
+  builder.handed();
   builder.hints();
   const { routes } = builder;
   // El tope no es más estrecho que el de símbolos, que ya avisa. Se avisa además si no caben los de

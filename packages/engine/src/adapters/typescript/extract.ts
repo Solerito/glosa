@@ -3,7 +3,7 @@ import { createSymbolIds, moduleId } from "../../model/ids";
 import type { Diagnostic, DocComment, ExportEntry, FilePath, SymbolId } from "../../model/project";
 import { fillSymbols, limitWarning, lineCount, syntaxWarning } from "../shared/result";
 import { whatFits } from "../shared/size";
-import type { ExtractedSymbol, ExtractInput, FileExtraction, LinkHints } from "../types";
+import type { ExtractedSymbol, ExtractInput, FileExtraction, LinkHints, RawClass } from "../types";
 import { type Comment, collectComments } from "./comments";
 import { Context, type Draft, type Item, type LanguageRules } from "./context";
 import { declare, isClass, isFunction, queue, type Statement } from "./declarations";
@@ -257,6 +257,29 @@ function heldFunctions(
   });
 }
 
+/** Las clases de rutas, con los identificadores de los símbolos que han cabido. */
+function routedClasses(
+  result: FileExtraction,
+  routes: Routes,
+  ids: ReadonlyMap<Draft, SymbolId>,
+): RawClass[] {
+  if (routes.classes.length === 0) return [];
+  const kept = new Set(result.symbols.map(({ id }) => id));
+  const idOf = (draft: Draft) => {
+    const id = ids.get(draft);
+    return id !== undefined && kept.has(id) ? id : null;
+  };
+  return routes.classes.flatMap(({ draft, router, bases, routes: own }) => {
+    const symbol = idOf(draft);
+    if (symbol === null) return [];
+    const found = own.flatMap(({ draft, ...route }) => {
+      const member = idOf(draft);
+      return member === null ? [] : [{ member, ...route }];
+    });
+    return [{ symbol, router, bases, routes: found }];
+  });
+}
+
 export function extractFile(input: ExtractInput, rules: LanguageRules): FileExtraction & LinkHints {
   const { path, source, tree, signal } = input;
   const root = tree.rootNode;
@@ -325,6 +348,8 @@ export function extractFile(input: ExtractInput, rules: LanguageRules): FileExtr
     ...(routes.returned.length > 0 && { returned: routes.returned }),
     ...(routes.unsure.length > 0 && { unsure: routes.unsure }),
     ...(routes.sole.length > 0 && { sole: routes.sole }),
+    ...(routes.forwards.length > 0 && { forwards: routes.forwards }),
+    ...(routes.plugins.length > 0 && { plugins: routes.plugins }),
     diagnostics: warnings(),
   };
   const { complete, free } = fillSymbols(result, toSymbols(context, path, ids), entries);
@@ -334,5 +359,7 @@ export function extractFile(input: ExtractInput, rules: LanguageRules): FileExtr
   result.endpoints = withHandlers(result, routes, ids);
   const held = heldFunctions(result, context, ids);
   if (held.length > 0) result.callables = held;
+  const classes = routedClasses(result, routes, ids);
+  if (classes.length > 0) result.classes = classes;
   return result;
 }

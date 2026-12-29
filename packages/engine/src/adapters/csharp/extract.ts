@@ -6,7 +6,7 @@ import { fillSymbols, limitWarning, lineCount, syntaxWarning } from "../shared/r
 import { whatFits } from "../shared/size";
 import { lineStartsOf, type Range } from "../shared/source";
 import { stripDocs } from "../shared/strip";
-import type { ExtractedSymbol, ExtractInput, FileExtraction } from "../types";
+import type { ExtractedSymbol, ExtractInput, FileExtraction, LinkHints } from "../types";
 import { Context, type Draft } from "./context";
 import { declare, namespacesOf } from "./declarations";
 import { directivesOf } from "./prepare";
@@ -205,5 +205,7 @@ export function extractFile(input: ExtractInput): FileExtraction {
   if (!complete) context.limits.add("symbols");
   if (!fillUsage(result, usage, free)) context.limits.add("references");
   result.diagnostics = warnings();
-  return result;
+  const hinted: FileExtraction & LinkHints = result;
+  if (usage.unread) hinted.unread = true;
+  return hinted;
 }
