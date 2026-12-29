@@ -874,8 +874,9 @@ describe("licencia", () => {
 
   it("R5: sin licencia, dice dónde ha mirado", () => {
     const files = there("package.json", "LICENSE");
-    expect(sectionOf(modelOf({}, { files }), "license").pending).toEqual([
-      "No se sabe la licencia. Se ha mirado en package.json.",
+    const license = missing("package.json", "LICENSE");
+    expect(sectionOf(modelOf({ license }, { files }), "license").pending).toEqual([
+      "No se sabe la licencia. Se ha mirado en package.json y LICENSE.",
     ]);
   });
 });
