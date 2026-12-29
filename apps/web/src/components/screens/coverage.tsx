@@ -16,6 +16,7 @@ import { Button } from "../button";
 import { Notice } from "../notice";
 import { Go, linkClass, MoreList } from "../reference/parts";
 import { formatNumber } from "./format";
+import { useReference } from "./reference";
 import { ScreenTitle } from "./screen-title";
 import { usePageTitle } from "./use-page-title";
 import { useReveal } from "./use-reveal";
@@ -88,6 +89,8 @@ function ModuleTable({ rows }: { rows: ReturnType<typeof coverageRows>["modules"
 export function Coverage({ project }: { project: StoredProject }) {
   const { model } = project;
   const rows = useMemo(() => coverageRows(model), [model]);
+  // El título (`Result<T>`) lo pone la referencia: hasta que llega, el nombre.
+  const { data } = useReference(project);
   const { documented, total } = model.coverage;
   const percent = percentOf(documented, total);
   const unread = unreadText(model);
@@ -137,7 +140,7 @@ export function Coverage({ project }: { project: StoredProject }) {
                     <div className="py-1">
                       <Go to={{ symbol: id }}>
                         <span className="font-mono text-sm" translate="no">
-                          {name}
+                          {data?.symbols.get(id)?.symbol.title ?? name}
                         </span>
                       </Go>
                       <p className="text-faded text-sm [overflow-wrap:anywhere]">

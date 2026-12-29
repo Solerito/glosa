@@ -41,6 +41,7 @@ function loadIndex(project: StoredProject): Promise<SearchIndex> {
           searchDocuments(
             project.model,
             data ? [...data.files.values()].flatMap(({ module }) => module ?? []) : undefined,
+            (id) => data?.symbols.get(id)?.symbol.title,
           ),
         ),
       );

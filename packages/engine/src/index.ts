@@ -55,6 +55,7 @@ export {
   type ReferenceModule,
   type ReferenceSymbol,
 } from "./generators/reference/build";
+export { unreadSources } from "./generators/unread";
 export type { SourceLanguage } from "./input/classify";
 export { type InputFailure, type OpenedInput, openInput, type ReadResult } from "./input/open";
 export { omittedFolderReason } from "./input/rules";

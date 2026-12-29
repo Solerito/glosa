@@ -36,6 +36,9 @@ interface Slim {
     | "visibility"
     | "signature"
     | "span"
+    // Para saber qué declaraciones son un mismo símbolo.
+    | "typeParameters"
+    | "decorators"
   >;
   relations: Item<"relations">;
   files: Pick<Item<"files">, "path" | "isTest" | "role" | "status">;
@@ -84,9 +87,9 @@ const SLIM: { [List in ListName]: (item: Item<List>) => Slim[List] } = {
   modules: ({ id, name, path, language }) => ({ id, name, path, language }),
   symbols: (symbol) => {
     const { id, moduleId, parentId, kind, name, qualifiedName } = symbol;
-    const { modifiers, visibility, signature, span } = symbol;
+    const { modifiers, visibility, signature, span, typeParameters, decorators } = symbol;
     const own = { id, moduleId, parentId, kind, name, qualifiedName };
-    return { ...own, modifiers, visibility, signature, span };
+    return { ...own, modifiers, visibility, signature, span, typeParameters, decorators };
   },
   relations: (item) => item,
   files: ({ path, isTest, role, status }) => ({ path, isTest, role, status }),

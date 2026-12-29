@@ -1,4 +1,9 @@
-import type { DocComment, ReferenceSymbol, StoredProject } from "@glosa/engine";
+import {
+  type DocComment,
+  type ReferenceSymbol,
+  type StoredProject,
+  shownDeclarations,
+} from "@glosa/engine";
 import { commentsOf, descriptionOf, inherits, summaryOf } from "../../project/docs";
 import { firstOf, githubUrl, type IndexFile, type ReferenceData } from "../../project/reference";
 import { failReasonText, languageNames } from "../../texts/es-project";
@@ -48,14 +53,15 @@ export function SymbolRow({
   const symbol = firstOf(entry);
   const { startLine, endLine } = symbol.span;
   const url = githubUrl(data.model, path, startLine, endLine);
-  const summary = summaryOf(entry.declarations);
-  const inherited = commentsOf(entry.declarations).find(({ doc }) => inherits(doc));
+  const shown = shownDeclarations(entry.declarations);
+  const summary = summaryOf(shown);
+  const inherited = commentsOf(shown).find(({ doc }) => inherits(doc));
   return (
     <div className="py-2">
       <p className="flex flex-wrap items-baseline gap-x-3">
         <Go to={{ symbol: symbol.id }}>
           <span className="font-mono text-sm" translate="no">
-            {symbol.name}
+            {entry.title ?? symbol.name}
           </span>
         </Go>
         <span className="text-faded text-sm">
@@ -63,7 +69,7 @@ export function SymbolRow({
           {symbol.exported ? `, ${agreeing(symbol.kind, texts.exported)}` : ""}
         </span>
       </p>
-      <p className="font-mono text-sm [overflow-wrap:anywhere]" translate="no">
+      <p className="whitespace-pre-wrap font-mono text-sm [overflow-wrap:anywhere]" translate="no">
         {symbol.signature}
       </p>
       {summary ? (

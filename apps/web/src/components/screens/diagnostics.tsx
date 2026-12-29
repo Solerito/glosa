@@ -2,7 +2,13 @@
 
 import { useState } from "react";
 import type { DiagnosticGroup } from "../../project/summary";
-import { diagnosticTexts, grammarNotice, limitTexts, summaryTexts } from "../../texts/es-project";
+import {
+  diagnosticTexts,
+  grammarNotice,
+  limitTexts,
+  readTexts,
+  summaryTexts,
+} from "../../texts/es-project";
 import { Button } from "../button";
 import { Notice } from "../notice";
 import { formatNumber } from "./format";
@@ -39,10 +45,11 @@ function Files({ items }: { items: DiagnosticGroup["items"] }) {
 export function Diagnostics({ groups }: { groups: DiagnosticGroup[] }) {
   return (
     <ul className="space-y-3">
-      {groups.map(({ code, limit, items, languages }) => (
-        <li key={`${code} ${limit}`}>
+      {groups.map(({ code, limit, variant, items, languages }) => (
+        <li key={`${code} ${limit} ${variant}`}>
           <Notice kind="warning">
             {(limit !== null && limitTexts[limit]) ||
+              (variant && readTexts[variant]) ||
               (languages?.length ? grammarNotice(languages) : diagnosticTexts[code])}
           </Notice>
           {items.length > 0 && <Files items={items} />}

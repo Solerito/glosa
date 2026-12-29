@@ -17,6 +17,7 @@ import type {
   StoredProject,
   SymbolNode,
 } from "@glosa/engine";
+import { shownDeclarations } from "@glosa/engine";
 
 export interface SymbolEntry {
   symbol: ReferenceSymbol;
@@ -60,7 +61,9 @@ export interface ReferenceData {
   section: (section: MarkdownSection) => string | null;
 }
 
-export const firstOf = (symbol: ReferenceSymbol) => symbol.declarations[0] as SymbolNode;
+/** La primera de las que se enseñan: una sobrecarga privada no decide, si hay otra que no lo es. */
+export const firstOf = (symbol: ReferenceSymbol) =>
+  shownDeclarations(symbol.declarations)[0] as SymbolNode;
 
 const folderOf = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf("/")));
 const nameOf = (path: string) => path.slice(path.lastIndexOf("/") + 1);

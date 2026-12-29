@@ -109,7 +109,8 @@ export const referenceTexts = {
   exported: "exportada",
   notExported: "sin exportar",
   calls: "A quién llama",
-  calledBy: (kind: SymbolKind) => (MASCULINE.has(kind) ? "Quién lo llama" : "Quién la llama"),
+  // Como en el zip.
+  calledBy: "Se llama desde",
   certain: "Seguras",
   callDiagram: "Ver sus llamadas en un diagrama",
   possible: "Posibles",

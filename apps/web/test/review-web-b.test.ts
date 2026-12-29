@@ -381,11 +381,11 @@ export function all() { shut(); Box.open(); }
     const analyzed = await analyze({ "a.ts": source });
     showSymbol(analyzed, "Box.open");
     expect(page()).toContain("Método, exportado, estático, asíncrono");
-    expect(screen.queryByRole("heading", { name: "Quién lo llama" })).not.toBeNull();
+    expect(screen.queryByRole("heading", { name: "Se llama desde" })).not.toBeNull();
     cleanup();
     showSymbol(analyzed, "shut");
     expect(page()).toContain("Función, exportada");
-    expect(screen.queryByRole("heading", { name: "Quién la llama" })).not.toBeNull();
+    expect(screen.queryByRole("heading", { name: "Se llama desde" })).not.toBeNull();
     cleanup();
     showSymbol(analyzed, "Box");
     expect(section("Miembros")).toContain("Campo, exportado");

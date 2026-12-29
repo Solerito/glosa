@@ -1,13 +1,14 @@
-import type {
-  DocComment,
-  ReferenceCalls,
-  ReferenceLink,
-  ReferenceSymbol,
-  StoredProject,
-  SymbolNode,
+import {
+  type DocComment,
+  type ReferenceCalls,
+  type ReferenceLink,
+  type ReferenceSymbol,
+  type StoredProject,
+  type SymbolNode,
+  shownDeclarations,
 } from "@glosa/engine";
 import type { Target } from "../../navigation/fragment";
-import { commentsOf, descriptionOf, inherits, unfenced } from "../../project/docs";
+import { commentsOf, descriptionOf, hasFence, inherits } from "../../project/docs";
 import { lineNotes, MAX_NOTES } from "../../project/notes";
 import {
   callersOf,
@@ -40,6 +41,47 @@ import {
 } from "./parts";
 
 const texts = referenceTexts;
+
+/** Cómo se llama un tipo de error, lo lance o no el código hacia fuera. */
+const ERROR_NAME = /(?:Error|Exception)$/;
+
+/** El nombre con el que empieza un `@throws` sin llaves: `Error si…` o `{@link Error} si…`. */
+function writtenType(text: string): string {
+  const link = /^\{@link(?:code|plain)?[ \t]+([^\s|}]{1,200})/.exec(text);
+  if (link) return link[1] as string;
+  const word = text.split(/\s/, 1)[0] as string;
+  let end = word.length;
+  while (end > 0 && ":,.;".includes(word.charAt(end - 1))) end -= 1;
+  return word.slice(0, end);
+}
+
+/**
+ * Lo que dicen los comentarios y, además, lo que se lanza sin que lo digan (`null`, sin tipo), con
+ * la misma regla que el zip.
+ */
+function errorsOf(declarations: readonly SymbolNode[]) {
+  const documented = [
+    ...new Map(
+      declarations
+        .flatMap((declaration) => declaration.doc?.throws ?? [])
+        .filter(({ type, text }) => type !== "" || text !== "")
+        // Uno igual en dos sobrecargas sale una vez.
+        .map((thrown) => [JSON.stringify([thrown.type, thrown.text]), thrown]),
+    ).values(),
+  ];
+  const thrown = new Set(
+    declarations.flatMap(({ callable }) => (callable?.throws ?? []).map(({ type }) => type)),
+  );
+  const named = new Set(documented.map(({ type, text }) => type || writtenType(text)));
+  // Sin llaves, puede que empiece por un tipo: entonces habla de ese, no del que no lo tiene. El
+  // que se captura dentro no está entre los lanzados, y se conoce por el nombre.
+  const isUnknownSaid = documented.some(({ type, text }) => {
+    const name = writtenType(text);
+    return type === "" && !thrown.has(name) && !ERROR_NAME.test(name);
+  });
+  const seen = [...thrown].filter((type) => (type === null ? !isUnknownSaid : !named.has(type)));
+  return { documented, seen };
+}
 /** Las que se llaman desde código: de las demás no se dice que nadie las llama. */
 const CALLABLE = new Set(["function", "method", "constructor", "class"]);
 /** Las que son una caja en el diagrama de llamadas. */
@@ -136,7 +178,7 @@ function Parameters({
                   <>
                     {" "}
                     {texts.defaultValue}{" "}
-                    <code className={mono} translate="no">
+                    <code className={`${mono} whitespace-pre-wrap`} translate="no">
                       {defaultValue}
                     </code>
                   </>
@@ -162,7 +204,7 @@ function Parameters({
 }
 
 const Signature = ({ declaration }: { declaration: SymbolNode }) => (
-  <h3 className={`${mono} pt-2 font-semibold`} translate="no">
+  <h3 className={`${mono} whitespace-pre-wrap pt-2 font-semibold`} translate="no">
     {declaration.signature}
   </h3>
 );
@@ -199,7 +241,7 @@ function Code({
   data: ReferenceData;
   entry: SymbolEntry;
 }) {
-  const { declarations } = entry.symbol;
+  const declarations = shownDeclarations(entry.symbol.declarations);
   const { path } = entry.module;
   const source = data.sources.get(path);
   if (source === undefined) return <p>{texts.noSource}</p>;
@@ -312,7 +354,7 @@ export function SymbolView({
   const first = firstOf(symbol);
   // Cada sobrecarga puede traer su comentario. Lo que se ve en el código (lo que lanza, cuánto se
   // ramifica, si es asíncrona) suele estar solo en la que tiene cuerpo.
-  const { declarations } = symbol;
+  const declarations = shownDeclarations(symbol.declarations);
   const written = commentsOf(declarations);
   const doc = written[0]?.doc ?? null;
   const callables = declarations.filter((declaration) => declaration.callable !== null);
@@ -320,19 +362,7 @@ export function SymbolView({
   const complexity = Math.max(...callables.map((each) => each.callable?.complexity ?? 0));
   const modifiers = [...new Set(declarations.flatMap((declaration) => declaration.modifiers))];
   const decorators = [...new Set(declarations.flatMap((declaration) => declaration.decorators))];
-  // Uno igual en dos sobrecargas sale una vez.
-  const documented = [
-    ...new Map(
-      declarations
-        .flatMap((declaration) => declaration.doc?.throws ?? [])
-        .map((thrown) => [JSON.stringify([thrown.type, thrown.text]), thrown]),
-    ).values(),
-  ];
-  // Sin llaves, `@throws RangeError si…` deja el tipo al principio del texto.
-  const named = new Set(documented.map(({ type, text }) => type || text.split(/\s/, 1)[0]));
-  const seen = [
-    ...new Set(callables.flatMap((each) => each.callable?.throws.map(({ type }) => type) ?? [])),
-  ].filter((type) => (type ? !named.has(type) : documented.every((written) => written.type)));
+  const { documented, seen } = errorsOf(declarations);
   const overloads = callables.length > 1;
   // Sin firma que llamar (una clase, una propiedad), lo documentado se enseña tal cual. Como en la
   // exportación: lo de todos sus comentarios, sin repetir.
@@ -353,7 +383,7 @@ export function SymbolView({
     descriptionOf(doc) !== "" || inherits(doc);
   const examples = [
     ...new Set(declarations.flatMap((declaration) => declaration.doc?.examples ?? [])),
-  ];
+  ].filter(Boolean);
   const calledBy = callersOf(entry);
   const called = CALLABLE.has(first.kind) || !isEmpty(calledBy);
 
@@ -363,7 +393,10 @@ export function SymbolView({
   ];
   const parentId = parent?.symbol.declarations[0]?.id;
   if (parent && parentId !== undefined) {
-    trail.push({ label: firstOf(parent.symbol).name, to: { symbol: parentId } });
+    trail.push({
+      label: parent.symbol.title ?? firstOf(parent.symbol).name,
+      to: { symbol: parentId },
+    });
   }
 
   return (
@@ -372,7 +405,7 @@ export function SymbolView({
         <Breadcrumb items={trail} />
         <ScreenTitle>
           <span className="break-all font-mono text-[1.625rem]" translate="no">
-            {first.qualifiedName}
+            {symbol.title ?? first.qualifiedName}
           </span>
         </ScreenTitle>
         <p className="text-faded">
@@ -422,7 +455,7 @@ export function SymbolView({
       >
         <h2 className="sr-only">{texts.signature}</h2>
         <div className="space-y-1 rounded bg-leaf px-4 py-3">
-          {symbol.declarations.map((declaration) => (
+          {declarations.map((declaration) => (
             <p
               key={declaration.id}
               className={`${mono} whitespace-pre-wrap font-bold`}
@@ -565,11 +598,16 @@ export function SymbolView({
 
       {examples.length > 0 && (
         <Passage title={texts.examples}>
-          {examples.map((example) => (
-            <pre key={example} className="code-sample" translate="no">
-              {unfenced(example)}
-            </pre>
-          ))}
+          {examples.map((example) =>
+            // Con vallas dentro, lo de fuera es un título o una explicación.
+            hasFence(example) ? (
+              <Comment key={example} text={example} resolve={resolve} />
+            ) : (
+              <pre key={example} className="code-sample" translate="no">
+                {example}
+              </pre>
+            ),
+          )}
         </Passage>
       )}
 
@@ -621,9 +659,7 @@ export function SymbolView({
           )}
           {called && (
             <Passage
-              title={
-                first.kind === "constructor" ? texts.instantiatedBy : texts.calledBy(first.kind)
-              }
+              title={first.kind === "constructor" ? texts.instantiatedBy : texts.calledBy}
               note={
                 isEmpty(calledBy) ? (
                   <p>{texts.noCallersNote}</p>

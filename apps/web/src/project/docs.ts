@@ -6,15 +6,40 @@
  */
 import type { DocComment, SymbolNode } from "@glosa/engine";
 
-/** Las sobrecargas son un solo símbolo: el criterio de la referencia y de la cobertura. */
-export const symbolKey = ({ moduleId, qualifiedName, kind, modifiers }: SymbolNode) =>
-  JSON.stringify([moduleId, qualifiedName, kind, modifiers.includes("static")]);
-
 /** Sin dejar medio carácter: un emoji no se parte. */
 export function cut(text: string, max: number): string {
   if (text.length <= max) return text;
   const last = text.charCodeAt(max - 1);
   return text.slice(0, last >= 0xd800 && last <= 0xdbff ? max - 1 : max);
+}
+
+/**
+ * La marca que abre una valla, de tres o más; `null` si la línea no abre ninguna. Con un acento
+ * grave detrás de los primeros, es un código que se cierra en su línea.
+ */
+export const openingFence = (line: string): string | null =>
+  /^(?:`{3,}(?=[^`]*$)|~{3,})/.exec(line.trim())?.[0] ?? null;
+
+/** La cierra la misma marca, al menos igual de larga y sin nada detrás. */
+export function closesFence(line: string, fence: string): boolean {
+  const said = line.trim();
+  return said.startsWith(fence) && said === (fence[0] as string).repeat(said.length);
+}
+
+/** Si hay algo entre una valla y su cierre. De abajo arriba: una pasada. */
+export function hasFence(text: string): boolean {
+  /** De cada marca, el cierre más largo que queda por debajo. */
+  const closers: Record<string, number> = {};
+  const lines = text.split(/\r\n?|\n/);
+  for (let at = lines.length - 1; at >= 0; at -= 1) {
+    const said = (lines[at] as string).trim();
+    const mark = openingFence(said);
+    if (mark === null) continue;
+    const sign = mark[0] as string;
+    if ((closers[sign] ?? 0) >= mark.length) return true;
+    if (said === mark) closers[sign] = Math.max(closers[sign] ?? 0, mark.length);
+  }
+  return false;
 }
 
 const tagText = (doc: DocComment, tag: string) =>
@@ -26,12 +51,13 @@ export const inherits = (doc: DocComment) => tagText(doc, "inheritdoc").length >
 export const descriptionOf = (doc: DocComment) =>
   [doc.summary, doc.description, ...tagText(doc, "remarks")].filter(Boolean).join("\n\n");
 
+/** Si hay algo escrito: un `@param` o un `@returns` sin texto no dicen nada. */
 const saysSomething = (doc: DocComment) =>
   descriptionOf(doc) !== "" ||
-  doc.params.length > 0 ||
-  doc.returns !== null ||
-  doc.throws.length > 0 ||
-  doc.examples.length > 0 ||
+  doc.params.some(({ text }) => text !== "") ||
+  Boolean(doc.returns) ||
+  doc.throws.some(({ type, text }) => type !== "" || text !== "") ||
+  doc.examples.some((text) => text !== "") ||
   doc.deprecated !== null ||
   inherits(doc);
 
@@ -56,14 +82,18 @@ const MAX_LEAD = 200;
 function lead(description: string): string {
   const prose: string[] = [];
   let code = "";
-  let fenced = false;
+  let fence: string | null = null;
   for (const line of description.split(/\r\n?|\n/)) {
     const said = line.trim();
-    if (said.startsWith("```")) {
+    if (fence !== null) {
+      if (closesFence(said, fence)) fence = null;
+      else code ||= said;
+      continue;
+    }
+    fence = openingFence(said);
+    if (fence !== null) {
       if (prose.length > 0) break;
-      fenced = !fenced;
-    } else if (fenced) code ||= said;
-    else if (said) prose.push(said);
+    } else if (said) prose.push(said);
     else if (prose.length > 0) break;
   }
   const text = prose.join(" ") || code;

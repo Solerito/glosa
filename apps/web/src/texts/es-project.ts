@@ -212,6 +212,12 @@ export const diagnosticTexts = {
     "Hay partes de la base de datos que no se han podido interpretar: pueden faltar tablas, campos o relaciones.",
 } satisfies Record<Diagnostic["code"], string>;
 
+/** Los `read-error` que no son un fallo al leer. */
+export const readTexts = {
+  repeated: "Hay rutas repetidas: de cada una se ha leído la última copia.",
+  binary: "Por dentro son binarios y no se han leído.",
+} as const;
+
 /** Los valores de `params.limit`. Una prueba busca en el motor que no falte ninguno. */
 export const limitTexts = {
   gitignore: "Hay demasiadas reglas de .gitignore: algunas no se han aplicado.",

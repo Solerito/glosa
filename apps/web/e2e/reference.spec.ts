@@ -160,7 +160,7 @@ for (const width of WIDTHS) {
     await expect(card.getByText("Sin documentar", { exact: true }).first()).toBeVisible();
     await expect(card.getByText(/^Complejidad \d+$/)).toBeVisible();
     await expect(card.getByRole("heading", { name: "A quién llama" })).toBeVisible();
-    await expect(card.getByRole("heading", { name: "Quién la llama" })).toBeVisible();
+    await expect(card.getByRole("heading", { name: "Se llama desde" })).toBeVisible();
     await expect(card.getByRole("link", { name: "bookAppointment" })).toBeVisible();
 
     const code = card.locator(".annotated");
