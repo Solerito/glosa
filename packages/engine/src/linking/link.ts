@@ -1,7 +1,14 @@
 // Une lo que cada archivo ha dado por separado (R17 a R29 de la 1.4). No conoce ningún lenguaje: a
 // qué archivo apunta un import se lo pregunta al adaptador.
 
-import type { FileExtraction, HasUnits, LanguageAdapter, RawReference } from "../adapters/types";
+import type {
+  FileExtraction,
+  HasHeirs,
+  HasParts,
+  HasUnits,
+  LanguageAdapter,
+  RawReference,
+} from "../adapters/types";
 import type {
   Confidence,
   Diagnostic,
@@ -14,6 +21,7 @@ import type {
   Span,
 } from "../model/project";
 import { Names } from "./names";
+import { completeParts, type Revised } from "./parts";
 import { type Outcome, References } from "./references";
 import { Routes } from "./routes";
 import { type Heritage, Scoped } from "./scoped";
@@ -33,7 +41,10 @@ const FREE_TARGETS = 10;
 
 export interface LinkInput {
   extractions: readonly FileExtraction[];
-  adapters: readonly (Pick<LanguageAdapter, "id" | "resolveImport"> & HasUnits)[];
+  adapters: readonly (Pick<LanguageAdapter, "id" | "resolveImport"> &
+    HasUnits &
+    HasParts &
+    HasHeirs)[];
   /** Todas las rutas del inventario, también las que no se analizan. */
   files: readonly FilePath[];
   /** El texto de manifiestos y configuración, por ruta. */
@@ -48,6 +59,8 @@ export interface LinkResult {
   endpoints: Endpoint[];
   /** Los del enlazado, y que faltan rutas aunque sea por el tope de un archivo. */
   diagnostics: Diagnostic[];
+  /** Los símbolos cuya visibilidad o si se exportan ha cambiado al juntar las partes de su tipo. */
+  revised?: Revised[];
 }
 
 /** Los primeros 200 caracteres, sin partir un emoji. */
@@ -116,9 +129,16 @@ class Linker {
   /** Hay más sin encontrar de los que caben. */
   private hasMoreUnresolved = false;
   private readonly inherited = new Map<RawReference, Outcome | null>();
+  private readonly revised: Revised[];
 
   constructor({ extractions, adapters, files, configs }: LinkInput) {
-    this.tables = new Tables(extractions, adapters, files, configs, this.steps);
+    const tables = new Tables(extractions, adapters, files, configs, this.steps);
+    // Juntas ya las partes, se vuelven a preparar con la visibilidad que les toca.
+    const parts = completeParts(tables, adapters);
+    this.revised = parts?.revised ?? [];
+    this.tables = parts
+      ? new Tables(parts.extractions, adapters, files, configs, this.steps)
+      : tables;
     this.names = new Names(this.tables, this.steps);
     this.references = new References(this.tables, this.names, this.steps);
     this.scoped = new Scoped(this.tables, this.names, this.references, this.steps);
@@ -171,7 +191,9 @@ class Linker {
     if (routes.truncated) diagnostics.push(limitReached({ limit: "endpoints" }));
     if (routes.unread) diagnostics.push(limitReached({ limit: "unread-routes" }));
     if (steps.exhausted || tables.cutShort) diagnostics.push(limitReached({ limit: "link-steps" }));
-    return { modules, relations: relations.items, endpoints, diagnostics };
+    const { revised } = this;
+    const changes = revised.length > 0 && { revised };
+    return { modules, relations: relations.items, endpoints, diagnostics, ...changes };
   }
 
   private linkImports(table: ModuleTable): void {
@@ -244,6 +266,7 @@ class Linker {
         found = table.extraction.scoped
           ? this.scoped.call(table, reference)
           : this.references.call(table, reference);
+        if (found && found.confidence !== "exact") found = this.references.callable(from, found);
       }
       // Agotado a medias, podría faltar un destino y parecer segura.
       if (found && !this.steps.exhausted) {

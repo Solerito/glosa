@@ -2,7 +2,7 @@
 import type { LanguageId, Span, SymbolNode, Visibility } from "../../model/project";
 import { hasRoom, type Qualified, qualify } from "../shared/names";
 import { lineAt, lineStartsOf, spanBetween } from "../shared/source";
-import { type Comment, docBefore, docInside, Gaps } from "./comments";
+import { type Comment, docBefore, docInside, Gaps, type Scanned } from "./comments";
 import { type ParsedDoc, parseJsDoc } from "./jsdoc";
 import {
   firstIndex,
@@ -119,12 +119,14 @@ export class Context {
 
   readonly source: string;
   readonly comments: readonly Comment[];
+  private readonly regexes: readonly Range[];
   readonly rules: LanguageRules;
 
   // Sin propiedades en los parámetros: Node no las admite al quitar los tipos.
-  constructor(source: string, comments: readonly Comment[], rules: LanguageRules) {
+  constructor(source: string, { comments, regexes }: Scanned, rules: LanguageRules) {
     this.source = source;
     this.comments = comments;
+    this.regexes = regexes;
     this.rules = rules;
     this.gaps = new Gaps(source);
   }
@@ -177,7 +179,7 @@ export class Context {
       const to = firstIndex(this.comments, (comment) => comment.start >= end);
       cuts = [...this.comments.slice(from, to), ...skip].sort((a, b) => a.start - b.start);
     }
-    return trimSignature(oneLine(this.source, start, end, cuts));
+    return trimSignature(oneLine(this.source, start, end, cuts, this.regexes));
   }
 
   claim(comment: Comment): void {

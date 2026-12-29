@@ -13,6 +13,7 @@ import {
   inline,
   leadAndRest,
   oneLine,
+  type TextContext,
   table,
 } from "../markdown";
 import type { ReferenceLink, ReferenceModule, ReferenceSymbol } from "../reference/build";
@@ -87,9 +88,15 @@ function location({ span }: SymbolNode, path: string, origin: ProjectOrigin): st
 const cell = (text: string, anchors: ReadonlySet<string>) =>
   inline(oneLine(text), { anchors, table: true });
 
+/** En un comentario XML, el código de un elemento de lista viene pegado a él. */
+const contextOf = (doc: DocComment | null | undefined, anchors: ReadonlySet<string>) => ({
+  anchors,
+  isGlued: doc?.format === "xml",
+});
+
 /** Lo que va detrás de una etiqueta: el primer párrafo en su línea, y sus demás bloques debajo. */
-const labelled = (head: (lead: string) => string, text: string, anchors: ReadonlySet<string>) => {
-  const { lead, rest } = leadAndRest(text, { anchors });
+const labelled = (head: (lead: string) => string, text: string, context: TextContext) => {
+  const { lead, rest } = leadAndRest(text, context);
   return rest === "" ? head(lead) : `${head(lead)}\n\n${rest}`;
 };
 
@@ -125,7 +132,7 @@ function returns(symbol: SymbolNode, anchors: ReadonlySet<string>): string | nul
   return labelled(
     (lead) => `**${TEXTS.returns}:** ${[type, lead].filter(Boolean).join(" — ")}`.trimEnd(),
     text ?? "",
-    anchors,
+    contextOf(symbol.doc, anchors),
   );
 }
 
@@ -170,8 +177,8 @@ function errors(declarations: SymbolNode[], anchors: ReadonlySet<string>): strin
       const span = codeSpan(type);
       // Sin tipo, el texto abre la línea de la lista: se escribe como cualquier bloque.
       const item = span
-        ? labelled((lead) => [span, lead].filter(Boolean).join(": "), text, anchors)
-        : blocks(text, { anchors });
+        ? labelled((lead) => [span, lead].filter(Boolean).join(": "), text, contextOf(doc, anchors))
+        : blocks(text, contextOf(doc, anchors));
       if (item !== "") written.add(indented(item).slice(2));
     }
   }
@@ -201,7 +208,7 @@ function description(doc: DocComment, anchors: ReadonlySet<string>): string | nu
   // El resumen y lo que sigue se leen juntos: una nota o un `::` del uno alcanza al otro.
   const main = [doc.summary, doc.description].filter(Boolean).join("\n\n");
   const parts = [main, ...tagText(doc, "remarks")]
-    .map((text) => blocks(text, { anchors }))
+    .map((text) => blocks(text, contextOf(doc, anchors)))
     .filter(Boolean);
   return parts.length > 0 ? parts.join("\n\n") : null;
 }
@@ -223,7 +230,11 @@ function about(doc: DocComment, anchors: ReadonlySet<string>): (string | null)[]
   const deprecated =
     doc.deprecated === null
       ? null
-      : labelled((lead) => `**${TEXTS.deprecated}.** ${lead}`.trimEnd(), doc.deprecated, anchors);
+      : labelled(
+          (lead) => `**${TEXTS.deprecated}.** ${lead}`.trimEnd(),
+          doc.deprecated,
+          contextOf(doc, anchors),
+        );
   // Se dice como está escrito en el código.
   const inheritsText = doc.format === "xml" ? TEXTS.inheritsXmlDoc : TEXTS.inheritsDoc;
   const inherited = tagText(doc, "inheritdoc").length > 0 ? inheritsText : null;

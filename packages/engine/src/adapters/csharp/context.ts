@@ -34,6 +34,8 @@ export interface Draft extends Fields, Qualified {
   parent: Draft | null;
   doc: DocComment | null;
   hash: HashSource;
+  /** Una parte de un tipo que no dice su visibilidad. */
+  isUnwritten?: boolean;
 }
 
 export class Context {

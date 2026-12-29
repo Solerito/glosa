@@ -71,6 +71,8 @@ const FIELDS: ReadonlyMap<string, Section | "type" | "rtype" | "ytype"> = new Ma
 
 const DIRECTIVE = ".. deprecated::";
 const NAME = /^\*{0,2}[\p{L}\p{M}\p{N}_]+$/u;
+/** Palabras separadas por comas: en una lista de Google es una entrada, aunque no sean nombres. */
+const WORDS = /^[\p{L}\p{M}\p{N}_*, ]+$/u;
 /** Más nombres en una cabecera no se separan: el texto se copiaría en cada uno. */
 const MAX_NAMES = 16;
 /** Y por comentario, lo que se puede llegar a copiar; pasado, los nombres van juntos en una fila. */
@@ -133,6 +135,12 @@ function paramHead(head: string): { names: string[]; type: string | null } | nul
   }
   const names = namesOf(name);
   return names && { names, type };
+}
+
+/** `width, height in pixels`: en una lista es una entrada aparte, tal como está escrita. */
+function wordsHead(head: string): { names: string[]; type: null } | null {
+  const written = unescaped(head).trim();
+  return written.includes(",") && WORDS.test(written) ? { names: [written], type: null } : null;
 }
 
 /** `\*args` y `type\_`: en reST, la barra deja el signo como es. */
@@ -360,7 +368,10 @@ class Parser {
     const items: { names: string[]; type: string | null; rest: string; more: string[] }[] = [];
     for (const line of block) {
       const colon = indentOf(line) === 0 && line !== "" ? colonOf(line) : -1;
-      const head = colon < 0 ? null : paramHead(line.slice(0, colon));
+      const written = line.slice(0, Math.max(colon, 0));
+      // Sin ningún parámetro antes, no se sabe que sea una lista.
+      const other = items.length > 0 ? wordsHead(written) : null;
+      const head = colon < 0 ? null : (paramHead(written) ?? other);
       if (head) items.push({ ...head, rest: line.slice(colon + 1).trim(), more: [] });
       else if (items.length === 0) return false;
       else items.at(-1)?.more.push(line);

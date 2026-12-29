@@ -16,6 +16,8 @@ export interface ParsedDoc {
 
 interface Block {
   name: string;
+  /** Lleva `(`, `.` o `/` detrás: puede ser otra cosa, como un paquete. */
+  isCall: boolean;
   lines: string[];
 }
 
@@ -26,6 +28,15 @@ interface Block {
 const TAG = /^@([A-Za-z][A-Za-z0-9_-]*)(\(|\.[A-Za-z_$]|\/)?/;
 const MODULE_TAGS = new Set(["file", "fileoverview", "module", "packageDocumentation"]);
 const TYPE_TAGS = new Set(["typedef", "callback"]);
+/** Las que son el resumen o la descripción escritos con etiqueta. `true`: el resumen. */
+const PROSE_TAGS: ReadonlyMap<string, boolean> = new Map([
+  ["summary", true],
+  ["description", false],
+  ["desc", false],
+  ["classdesc", false],
+]);
+/** Con las que se dice de qué va un archivo. */
+const OVERVIEW_TAGS = new Set(["file", "fileoverview", "overview", "packageDocumentation"]);
 /** Las que se separan del texto: ninguna valla las cruza. */
 const SPLIT_TAGS = new Set(
   "param arg argument returns return throws exception example deprecated".split(" "),
@@ -71,15 +82,44 @@ function dedented(lines: string[]): string[] {
   const first = lines.find((line) => line !== "") ?? "";
   const margin = indentOf(first);
   if (margin === 0) return lines;
-  return lines.map((line) => {
+  const margins = exampleMargins(lines, margin);
+  return lines.map((line, row) => {
+    const most = margins.get(row) ?? margin;
     let at = 0;
     let columns = 0;
-    while (columns < margin && (line.charAt(at) === " " || line.charAt(at) === "\t")) {
+    while (columns < most && (line.charAt(at) === " " || line.charAt(at) === "\t")) {
       columns += line.charAt(at) === " " ? 1 : 4 - (columns % 4);
       at += 1;
     }
     return line.slice(at);
   });
+}
+
+/**
+ * Lo que se puede quitar en las líneas de cada `@example`: si el primer texto está más sangrado que
+ * su código, quitarle lo mismo se llevaría la sangría del ejemplo.
+ */
+function exampleMargins(lines: readonly string[], margin: number): ReadonlyMap<number, number> {
+  const found = new Map<number, number>();
+  let rows: number[] | null = null;
+  let least = margin;
+  const close = () => {
+    for (const row of rows ?? []) found.set(row, least);
+    rows = null;
+    least = margin;
+  };
+  for (const [row, line] of lines.entries()) {
+    const tag = tagOf(line);
+    if (tag && !tag.isCall && KNOWN_TAGS.has(tag.name)) {
+      close();
+      if (tag.name === "example") rows = [];
+    } else if (rows && line !== "") {
+      rows.push(row);
+      least = Math.min(least, indentOf(line));
+    }
+  }
+  close();
+  return found;
 }
 
 /**
@@ -149,7 +189,7 @@ function split(lines: string[]): { text: string[]; blocks: Block[] } {
         (!KNOWN_TAGS.has(tag.name) &&
           !(isLower(tag.name) && hasText && onlyTags[at] && (hasCode || tag.rest === ""))));
     if (tag && !isCode) {
-      blocks.push({ name: tag.name, lines: [tag.rest] });
+      blocks.push({ name: tag.name, isCall: tag.isCall, lines: [tag.rest] });
       hasCode = false;
       hasText = tag.rest !== "";
     } else {
@@ -205,12 +245,54 @@ function example(lines: string[]): string {
   return first < 0 ? "" : lines.slice(first).join("\n").trimEnd();
 }
 
+const isProse = ({ name, isCall }: Block) => !isCall && PROSE_TAGS.has(name);
+
+/** Sin la sangría con la que se alinea bajo su etiqueta, ni las líneas en blanco de los extremos. */
+function prosePiece({ lines }: Block): string[] {
+  const [first = "", ...more] = lines;
+  let piece = lines;
+  if (first === "") piece = dedented(more);
+  else if (more[0] !== "") piece = [first, ...dedented(more)];
+  const from = piece.findIndex((line) => line !== "");
+  let to = piece.length;
+  while (to > from && piece[to - 1] === "") to -= 1;
+  return from < 0 ? [] : piece.slice(from, to);
+}
+
+/**
+ * De dónde salen el resumen y la descripción. Sin etiquetas que lo digan, del texto suelto. Con
+ * ellas: lo de `@summary`, el texto suelto y lo demás en su orden, cada cosa en su párrafo. Lo que
+ * dice del archivo una etiqueta pasa también ahí: si no, dejaría de enseñarse.
+ */
+function proseOf(text: string[], blocks: readonly Block[]) {
+  const moved = new Set<Block>();
+  if (!blocks.some(isProse)) return { lines: text, moved };
+  const summaries: string[][] = [];
+  const others: string[][] = [];
+  for (const block of blocks) {
+    const isOverview = OVERVIEW_TAGS.has(block.name);
+    if (!isProse(block) && !isOverview) continue;
+    const piece = prosePiece(block);
+    if (piece.length === 0) continue;
+    moved.add(block);
+    (PROSE_TAGS.get(block.name) ? summaries : others).push(piece);
+  }
+  const pieces = [...summaries, text, ...others].filter((piece) => piece.some(Boolean));
+  const lines: string[] = [];
+  for (const piece of pieces) {
+    if (lines.length > 0) lines.push("");
+    for (const line of piece) lines.push(line);
+  }
+  return { lines, moved };
+}
+
 export function parseJsDoc(comment: string, span: Span): ParsedDoc {
   const { text, blocks } = split(cleanLines(comment));
+  const { lines: prose, moved } = proseOf(text, blocks);
   const parsed: ParsedDoc = {
     doc: {
       format: "jsdoc",
-      ...paragraphs(text),
+      ...paragraphs(prose),
       params: [],
       returns: null,
       throws: [],
@@ -230,11 +312,16 @@ export function parseJsDoc(comment: string, span: Span): ParsedDoc {
   const returns: string[] = [];
   const deprecated: string[] = [];
 
-  for (const { name, lines } of blocks) {
+  for (const block of blocks) {
+    const { name, lines } = block;
     const body = lines.join("\n").trim();
     if (MODULE_TAGS.has(name)) parsed.isModule = true;
     if (TYPE_TAGS.has(name)) parsed.isTypeBlock = true;
-    if (name === "param" || name === "arg" || name === "argument") {
+    if (moved.has(block)) {
+      // Su texto ya está arriba: la de un archivo se queda sin él, y las demás no hacen falta.
+      if (!PROSE_TAGS.has(name)) doc.tags.push({ name, text: "" });
+    } else if (PROSE_TAGS.has(name) && !block.isCall) continue;
+    else if (name === "param" || name === "arg" || name === "argument") {
       const { type, rest } = readType(body);
       const param = readName(rest);
       if (param.name === "") doc.tags.push({ name, text: body });

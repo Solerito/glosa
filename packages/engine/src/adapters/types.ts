@@ -56,6 +56,19 @@ export interface PreparesSource {
   prepare?: (source: string) => string;
 }
 
+/**
+ * Un lenguaje que decide qué se exporta por la visibilidad: se le vuelve a preguntar cuando el
+ * enlazador la cambia, por lo que dicen otras partes del mismo tipo.
+ */
+export interface HasParts {
+  republish?: (extraction: FileExtraction) => FileExtraction;
+}
+
+/** Un lenguaje con privados que además ven las clases que heredan de la suya. */
+export interface HasHeirs {
+  isSeenByHeirs?: (symbol: ExtractedSymbol) => boolean;
+}
+
 /** Un lenguaje cuyos archivos se agrupan en proyectos que comparten lo que abren. */
 export interface HasUnits {
   unitOf?: (path: FilePath, index: ProjectIndex) => ProjectUnit;
@@ -332,6 +345,10 @@ export interface LinkHints {
   classes?: RawClass[];
   /** Hay rutas escritas que no se han podido colocar. */
   unread?: boolean;
+  /**
+   * Partes de un tipo escrito en varias que no dicen su visibilidad: es la de las que la escriben.
+   */
+  unwritten?: SymbolId[];
 }
 
 export interface RawForward {

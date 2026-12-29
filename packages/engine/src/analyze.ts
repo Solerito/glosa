@@ -271,7 +271,8 @@ function redactLinked(linked: LinkResult, redaction: Redaction): LinkResult {
     path: redaction.text(endpoint.at.path, endpoint.path),
     rawPath: redaction.text(endpoint.at.path, endpoint.rawPath),
   }));
-  return { modules, relations, endpoints, diagnostics: linked.diagnostics };
+  const { diagnostics, revised } = linked;
+  return { modules, relations, endpoints, diagnostics, ...(revised && { revised }) };
 }
 
 /** Sin repetidos, y sin el aviso general de un tope que ya da algún archivo. */
@@ -621,9 +622,13 @@ class Analysis {
   ): StoredProject {
     const { redaction } = this;
     const paths = new Map(linked.modules.map(({ id, path }) => [id, path]));
+    const revised = new Map((linked.revised ?? []).map((change) => [change.id, change]));
     // Antes de contar lo tapado, que también sale de aquí.
     const symbols = this.symbols.map((symbol) =>
-      redaction.symbol(paths.get(symbol.moduleId) as FilePath, symbol),
+      redaction.symbol(paths.get(symbol.moduleId) as FilePath, {
+        ...symbol,
+        ...revised.get(symbol.id),
+      }),
     );
     // También antes de contar lo tapado.
     const schemas = this.readSchemaFiles(files);

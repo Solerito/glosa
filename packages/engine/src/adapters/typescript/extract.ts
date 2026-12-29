@@ -4,7 +4,7 @@ import type { Diagnostic, DocComment, ExportEntry, FilePath, SymbolId } from "..
 import { fillSymbols, limitWarning, lineCount, syntaxWarning } from "../shared/result";
 import { whatFits } from "../shared/size";
 import type { ExtractedSymbol, ExtractInput, FileExtraction, LinkHints, RawClass } from "../types";
-import { type Comment, collectComments } from "./comments";
+import { type Comment, scanComments } from "./comments";
 import { Context, type Draft, type Item, type LanguageRules } from "./context";
 import { declare, isClass, isFunction, queue, type Statement } from "./declarations";
 import { type Routes, readRoutes } from "./endpoints/build";
@@ -283,7 +283,7 @@ function routedClasses(
 export function extractFile(input: ExtractInput, rules: LanguageRules): FileExtraction & LinkHints {
   const { path, source, tree, signal } = input;
   const root = tree.rootNode;
-  const context = new Context(source, collectComments(source, tree), rules);
+  const context = new Context(source, scanComments(source, tree), rules);
   const moduleDoc = moduleComment(context, root);
 
   const stack: Item[] = [];

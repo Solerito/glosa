@@ -9,15 +9,56 @@ export interface Comment extends Range {
   line: boolean;
 }
 
-/** Recorre solo las ramas donde hay un `//` o un `/*`: entrar en todas cuesta demasiado. */
-export function collectComments(source: string, tree: SyntaxTree): Comment[] {
+export interface Scanned {
+  comments: Comment[];
+  /** Las expresiones regulares con una comilla dentro, que no abre un texto. En orden. */
+  regexes: Range[];
+}
+
+const QUOTE = /["'`]/g;
+
+/**
+ * Dónde hay que mirar: cada `//` y `/*`, y en las líneas con una comilla entre dos barras, todas
+ * ellas, que pueden ser de una expresión regular.
+ */
+function marksOf(source: string): number[] {
   const marks: number[] = [];
+  /** Las barras de la línea en la que se está, y la siguiente comilla tras la primera. */
+  let slashes: number[] = [];
+  let end = -1;
+  let quote = -1;
+  const flush = () => {
+    const hasQuote = quote >= 0 && quote < (slashes.at(-1) ?? 0);
+    for (const at of slashes) {
+      const next = source.charAt(at + 1);
+      if (hasQuote || next === "/" || next === "*") marks.push(at);
+    }
+    slashes = [];
+  };
   for (let at = source.indexOf("/"); at >= 0; at = source.indexOf("/", at + 1)) {
-    const next = source.charAt(at + 1);
-    if (next === "/" || next === "*") marks.push(at);
+    if (at > end) {
+      flush();
+      end = source.indexOf("\n", at);
+      if (end < 0) end = source.length;
+      // Solo se busca hacia delante: en una línea sin comillas, la siguiente vale para más.
+      if (quote < at) {
+        QUOTE.lastIndex = at;
+        quote = QUOTE.exec(source)?.index ?? source.length;
+      }
+    }
+    slashes.push(at);
   }
+  flush();
+  return marks;
+}
+
+/** Recorre solo las ramas donde hay algo que mirar: entrar en todas cuesta demasiado. */
+export function scanComments(source: string, tree: SyntaxTree): Scanned {
+  const marks = marksOf(source);
   const comments: Comment[] = [];
-  if (marks.length === 0) return comments;
+  const regexes: Range[] = [];
+  const found = { comments, regexes };
+  if (marks.length === 0) return found;
 
   const cursor = tree.walk();
   try {
@@ -26,16 +67,21 @@ export function collectComments(source: string, tree: SyntaxTree): Comment[] {
       const start = cursor.startIndex;
       // En preorden los inicios no retroceden, así que el puntero solo avanza.
       while ((marks[mark] ?? Infinity) < start) mark += 1;
-      if (mark >= marks.length) return comments;
+      if (mark >= marks.length) return found;
       if ((marks[mark] ?? Infinity) < cursor.endIndex) {
         if (cursor.nodeType === "comment") {
           const end = cursor.endIndex;
           const doc = source.startsWith("/**", start) && !source.startsWith("/**/", start);
           comments.push({ start, end, doc, line: source.startsWith("//", start) });
+        } else if (cursor.nodeType === "regex") {
+          const end = cursor.endIndex;
+          // Solo en ella: buscar desde aquí en el resto del archivo sería cuadrático.
+          QUOTE.lastIndex = 0;
+          if (QUOTE.test(source.slice(start, end))) regexes.push({ start, end });
         } else if (cursor.gotoFirstChild()) continue;
       }
       while (!cursor.gotoNextSibling()) {
-        if (!cursor.gotoParent()) return comments;
+        if (!cursor.gotoParent()) return found;
       }
     }
   } finally {

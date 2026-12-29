@@ -285,11 +285,16 @@ export class References {
     return this.outcome(this.names.symbols(found, "call"), false);
   }
 
-  byMethodName(table: ModuleTable, { name, builtinName }: Reference): Outcome | null {
+  byMethodName(table: ModuleTable, { name, builtinName, from }: Reference): Outcome | null {
     if (builtinName) return null;
     const shared = this.tables.methodsFor(table.extraction.module.language).get(name) ?? [];
     const own = this.tables.localMethodsFor(table.id, name);
-    const count = shared.length + own.length;
+    let count = shared.length + own.length;
+    // Los privados de otra clase ni se ofrecen ni cuentan para el tope.
+    const mine =
+      count > MAX_CANDIDATES ? [] : this.tables.hiddenMethodsFor(from, name, MAX_CANDIDATES);
+    const merged = mine.length === 0 ? null : this.withHidden([...shared, ...own], mine);
+    count = merged?.length ?? count;
     if (count === 0) return null;
     if (count > MAX_CANDIDATES) {
       this.crowded += 1;
@@ -297,10 +302,36 @@ export class References {
     }
     this.steps.spend(count);
     const methods =
-      own.length === 0
+      merged === null && own.length === 0
         ? shared
-        : [...shared, ...own].sort((a, b) => this.tables.compareSymbols(a.id, b.id));
+        : (merged ?? [...shared, ...own]).sort((a, b) => this.tables.compareSymbols(a.id, b.id));
     const confidence = methods.length === 1 ? "inferred" : "ambiguous";
     return { targets: symbolTargets(methods), confidence };
+  }
+
+  /** Junta los privados que se ven: con sobrecargas de las dos clases, queda la primera. */
+  private withHidden(open: ExtractedSymbol[], hidden: readonly ExtractedSymbol[]) {
+    for (const symbol of hidden) {
+      if (open.length > MAX_CANDIDATES) break;
+      const at = open.findIndex((other) => this.tables.isSameMethod(other, symbol));
+      const other = open[at];
+      if (!other) open.push(symbol);
+      else if (this.tables.compareSymbols(symbol.id, other.id) < 0) open[at] = symbol;
+    }
+    return open;
+  }
+
+  /**
+   * De una llamada que no es segura, sin los métodos privados que desde ahí no se pueden llamar.
+   * `null` si no queda ninguno.
+   */
+  callable(from: SymbolId | ModuleId, found: Outcome): Outcome | null {
+    const targets = found.targets.filter((target) => {
+      const symbol = target.kind === "symbol" ? this.tables.symbol(target.id) : null;
+      return !symbol || this.tables.isCallableFrom(symbol, from);
+    });
+    if (targets.length === found.targets.length) return found;
+    if (targets.length === 0) return null;
+    return { targets, confidence: targets.length === 1 ? "inferred" : found.confidence };
   }
 }

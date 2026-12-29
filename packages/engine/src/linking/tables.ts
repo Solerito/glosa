@@ -4,6 +4,7 @@
 import type {
   ExtractedSymbol,
   FileExtraction,
+  HasHeirs,
   HasUnits,
   ImportResolution,
   LanguageAdapter,
@@ -139,7 +140,22 @@ function push<T>(map: Map<string, T[]>, key: string, value: T): void {
   else map.set(key, [value]);
 }
 
-type Adapter = Pick<LanguageAdapter, "id" | "resolveImport"> & HasUnits;
+type Adapter = Pick<LanguageAdapter, "id" | "resolveImport"> & HasUnits & HasHeirs;
+
+/** Los privados de cada clase, por nombre. De varias sobrecargas, la primera. */
+interface Hidden {
+  byOwner: Map<Group, Map<string, ExtractedSymbol[]>>;
+  /** Los nombres que tiene alguno: sin estar, no hay nada que buscar. */
+  names: Set<string>;
+  /** Los que ya están. Uno `static` y otro que no lo es son dos. */
+  seen: { static: Set<Group>; own: Set<Group> };
+}
+
+const hidden = (): Hidden => ({
+  byOwner: new Map(),
+  names: new Set(),
+  seen: { static: new Set(), own: new Set() },
+});
 
 export class Tables {
   /** Por ruta: el resultado no depende del orden de llegada. */
@@ -151,6 +167,10 @@ export class Tables {
   private readonly methods = new Map<unknown, Map<string, ExtractedSymbol[]>>();
   /** Los de lo que solo se ve en su archivo, por archivo: no entran en los de todos. */
   private readonly localMethods = new Map<ModuleId, Map<string, ExtractedSymbol[]>>();
+  /** Los que solo se ven dentro de su clase, y de esos, los que además ven las que heredan. */
+  private readonly closed = hidden();
+  private readonly inherited = hidden();
+  private readonly heirs = new Set<SymbolId>();
   /** Algún import se ha quedado sin resolver porque se agotó el tope, el de aquí o el del adaptador. */
   cutShort = false;
   /** Los que ya están en `methods`. Uno `static` y otro que no lo es son dos. */
@@ -320,7 +340,13 @@ export class Tables {
     }
     if (this.isSeenFrom(symbol, "static")) group.hasStatic = true;
     if (this.isSeenFrom(symbol, "instance")) group.hasInstance = true;
-    if (symbol.kind === "method") {
+    if (symbol.kind === "method" && parent && this.isClosed(table, symbol, parent)) {
+      this.hide(this.closed, parent, group, symbol);
+      if (this.adapters.get(table.extraction.module.language)?.isSeenByHeirs?.(symbol)) {
+        this.heirs.add(symbol.id);
+        this.hide(this.inherited, parent, group, symbol);
+      }
+    } else if (symbol.kind === "method") {
       const first = symbol.modifiers.includes("static") ? this.staticMethods : this.ownMethods;
       if (!first.has(group)) {
         let methods = group.only ? this.localMethods.get(group.only) : null;
@@ -342,6 +368,81 @@ export class Tables {
     this.groups.set(symbol.id, group);
     this.symbols.set(symbol.id, symbol);
     this.order.set(symbol.id, this.order.size);
+  }
+
+  /**
+   * ¿Solo se puede llamar desde dentro de su clase? En un módulo abierto, lo privado es un
+   * convenio y se llama desde donde sea.
+   */
+  private isClosed(table: ModuleTable, symbol: ExtractedSymbol, parent: Group): boolean {
+    return symbol.visibility === "private" && parent.isClass && !table.extraction.open;
+  }
+
+  private hide(into: Hidden, owner: Group, group: Group, symbol: ExtractedSymbol): void {
+    const seen = symbol.modifiers.includes("static") ? into.seen.static : into.seen.own;
+    if (seen.has(group)) return;
+    seen.add(group);
+    let byName = into.byOwner.get(owner);
+    if (!byName) {
+      byName = new Map();
+      into.byOwner.set(owner, byName);
+    }
+    push(byName, symbol.name, symbol);
+    into.names.add(symbol.name);
+  }
+
+  /**
+   * Las clases que ven los privados de otras desde `from`: las que lo contienen y, con
+   * `withBases`, aquellas de las que heredan.
+   */
+  private *around(from: SymbolId | ModuleId, withBases: boolean) {
+    const seen = new Set<Group>();
+    for (let group = this.groupOf(from); group; group = group.parent) {
+      this.steps.spend();
+      if (!group.isClass) continue;
+      yield { owner: group, isHeir: false };
+      const pending = withBases ? [...group.bases] : [];
+      for (let base = pending.pop(); base; base = pending.pop()) {
+        if (seen.has(base)) continue;
+        seen.add(base);
+        if (!this.steps.spend(1 + base.bases.size)) return;
+        yield { owner: base, isHeir: true };
+        for (const above of base.bases) pending.push(above);
+      }
+    }
+  }
+
+  /** Los privados de ese nombre que se pueden llamar desde `from`, hasta pasar de `most`. */
+  hiddenMethodsFor(from: SymbolId | ModuleId, name: string, most: number): ExtractedSymbol[] {
+    const found: ExtractedSymbol[] = [];
+    if (!this.closed.names.has(name)) return found;
+    for (const { owner, isHeir } of this.around(from, this.inherited.names.has(name))) {
+      const { byOwner } = isHeir ? this.inherited : this.closed;
+      for (const symbol of byOwner.get(owner)?.get(name) ?? []) found.push(symbol);
+      if (found.length > most) break;
+    }
+    return found;
+  }
+
+  /** ¿Se puede llamar desde `from`? Solo un método privado puede que no. */
+  isCallableFrom(symbol: ExtractedSymbol, from: SymbolId | ModuleId): boolean {
+    const table = this.byId.get(symbol.moduleId);
+    const parent = symbol.parentId === null ? undefined : this.groups.get(symbol.parentId);
+    if (symbol.kind !== "method" || !table || !parent) return true;
+    if (!this.isClosed(table, symbol, parent)) return true;
+    const isHeirs = this.heirs.has(symbol.id);
+    for (const { owner, isHeir } of this.around(from, isHeirs)) {
+      if (owner === parent && (!isHeir || isHeirs)) return true;
+    }
+    return false;
+  }
+
+  /** ¿Son sobrecargas de un mismo método? */
+  isSameMethod(a: ExtractedSymbol, b: ExtractedSymbol): boolean {
+    return (
+      this.groups.get(a.id) === this.groups.get(b.id) &&
+      a.modifiers.includes("static") === b.modifiers.includes("static")
+    );
   }
 
   /**

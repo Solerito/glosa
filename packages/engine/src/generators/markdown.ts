@@ -13,6 +13,11 @@ export interface TextContext {
   isLabel?: boolean;
   /** Ni cursiva ni negrita: el texto no es un comentario escrito en Markdown. */
   isLiteral?: boolean;
+  /**
+   * De un comentario XML: un bloque de código pegado a un elemento de lista, sin línea en blanco, es
+   * suyo, y lo que lo sigue también.
+   */
+  isGlued?: boolean;
 }
 
 /** Saltos de línea de un solo tipo y sin caracteres de control. */
@@ -538,7 +543,10 @@ interface TextBlock {
   prefixes: string[];
 }
 type Block =
-  TextBlock | { kind: "code"; body: string; info: string; isFence: boolean } | { kind: "blank" };
+  | TextBlock
+  /** `under`: la sangría del elemento de lista en el que está. */
+  | { kind: "code"; body: string; info: string; isFence: boolean; under: string }
+  | { kind: "blank" };
 
 /** Lo que se espera debajo de un `::` o de una directiva de código. */
 interface Literal {
@@ -548,7 +556,7 @@ interface Literal {
 }
 
 /** Un comentario de varias líneas, en bloques. `info` es el de las vallas que no dicen el suyo. */
-function parse(text: string, info = ""): Block[] {
+function parse(text: string, info = "", isGlued = false): Block[] {
   const lines = clean(text).split("\n");
   const found: Block[] = [];
   const closers = longestClosers(lines);
@@ -558,6 +566,10 @@ function parse(text: string, info = ""): Block[] {
   // Con `as`: se asigna dentro de `announce`, y el compilador no lo ve.
   let literal = null as Literal | null;
   let inList = false;
+  /** Dónde empieza el texto del último elemento de la lista. */
+  let column = 0;
+  /** La sangría de lo que sigue pegado a un bloque de código que es de un elemento. */
+  let held = "";
   let afterBlank = true;
 
   /** La última línea, desde `from`, que no está en blanco y sigue sangrada más de `indent`. */
@@ -572,8 +584,8 @@ function parse(text: string, info = ""): Block[] {
     return last;
   };
 
-  const code = (body: string[], codeInfo: string, isFence: boolean) => {
-    found.push({ kind: "code", body: body.join("\n"), info: codeInfo, isFence });
+  const code = (body: string[], codeInfo: string, isFence: boolean, under = "") => {
+    found.push({ kind: "code", body: body.join("\n"), info: codeInfo, isFence, under });
     open = null;
     afterBlank = true;
   };
@@ -609,6 +621,7 @@ function parse(text: string, info = ""): Block[] {
     const indent = indentOf(line);
     if (content === "") {
       found.push({ kind: "blank" });
+      held = "";
       open = null;
       afterBlank = true;
       continue;
@@ -646,7 +659,9 @@ function parse(text: string, info = ""): Block[] {
       if ((closers[fence.charAt(0)]?.[at + 1] ?? 0) >= fence.length) {
         const close = closingFence(lines, at + 1, fence);
         const body = lines.slice(at + 1, close).map((inside) => dedent(inside, indent));
-        code(body, fenceInfo((opening[2] ?? opening[4] ?? "").trim()) || info, true);
+        const isAttached = isGlued && inList && (lines[at - 1] ?? "").trim() !== "";
+        held = isAttached ? " ".repeat(column) : "";
+        code(body, fenceInfo((opening[2] ?? opening[4] ?? "").trim()) || info, true, held);
         at = close;
         continue;
       }
@@ -672,9 +687,11 @@ function parse(text: string, info = ""): Block[] {
       };
       found.push(open);
       inList = true;
+      column = nesting.length + marker;
+      held = "";
     } else {
-      if (indent === base && afterBlank) inList = false;
-      const prefix = inList && indent >= base + 2 ? "  " : "";
+      if (indent === base && afterBlank && held === "") inList = false;
+      const prefix = held || (inList && indent >= base + 2 ? "  " : "");
       const current: TextBlock | null = open;
       if (current) {
         current.lines.push(content);
@@ -694,7 +711,13 @@ function parse(text: string, info = ""): Block[] {
 function render(found: readonly Block[], context: TextContext): string {
   const out = found.flatMap((block) => {
     if (block.kind === "blank") return [""];
-    if (block.kind === "code") return ["", fenced(block.body, block.info), ""];
+    if (block.kind === "code") {
+      const { under } = block;
+      const painted = fenced(block.body, block.info);
+      if (under === "") return ["", painted, ""];
+      const lines = painted.split("\n").map((line) => (line === "" ? "" : under + line));
+      return ["", lines.join("\n"), ""];
+    }
     const { lines, prefixes } = block;
     return [(prefixes[0] ?? "") + write(lines.join("\n"), context, prefixes)];
   });
@@ -709,7 +732,7 @@ function render(found: readonly Block[], context: TextContext): string {
 
 /** Un comentario de varias líneas. */
 export const blocks = (text: string, context: TextContext = {}, info = ""): string =>
-  render(parse(text, info), context);
+  render(parse(text, info, context.isGlued), context);
 
 /** Si hay algo entre vallas. */
 export const hasFence = (text: string): boolean =>
@@ -720,7 +743,7 @@ export const hasFence = (text: string): boolean =>
  * empieza por un párrafo, todo va en bloques.
  */
 export function leadAndRest(text: string, context: TextContext = {}) {
-  const found = parse(text);
+  const found = parse(text, "", context.isGlued);
   const at = found.findIndex((block) => block.kind !== "blank");
   const first = found[at];
   if (first?.kind !== "text" || first.isItem) return { lead: "", rest: render(found, context) };

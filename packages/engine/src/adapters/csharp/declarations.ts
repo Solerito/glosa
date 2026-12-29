@@ -56,6 +56,27 @@ const NAMESPACES: ReadonlySet<string> = new Set([
 const ACCESS = ["public", "private", "protected", "internal"];
 const MAX_NAMESPACE = 1000;
 
+const emptyDoc = (span: DocComment["span"]): DocComment => ({
+  format: "xml",
+  summary: "",
+  description: "",
+  params: [],
+  returns: null,
+  throws: [],
+  examples: [],
+  tags: [],
+  deprecated: null,
+  span,
+});
+
+/** Solo, como mucho, que está obsoleto. */
+const saysNothing = (doc: DocComment | null): boolean =>
+  doc === null ||
+  (!doc.summary &&
+    !doc.description &&
+    !doc.returns &&
+    doc.params.length + doc.throws.length + doc.examples.length + doc.tags.length === 0);
+
 export interface Namespaces {
   /** El del módulo. */
   first: string | null;
@@ -123,6 +144,8 @@ interface Frame {
   prefix: Qualified | null;
   /** Es la unidad de compilación: solo ahí hay sentencias de primer nivel. */
   isTop: boolean;
+  /** Lo que un `record` dice de sus propiedades escritas aparte, por el nodo de cada una. */
+  given?: ReadonlyMap<number, DocComment> | undefined;
 }
 
 class Walk {
@@ -268,12 +291,22 @@ class Walk {
       signature: context.line(head.start, head.end),
       typeParameters: typeParametersOf(context, node),
     });
-    const inside: Frame = { ...frame, at: 0, parent: draft, isTop: false, scope: "type" };
+    const { modifiers } = head;
+    const isWritten = modifiers.some((word) => ACCESS.includes(word) || word === "file");
+    if (modifiers.includes("partial") && !isWritten) draft.isUnwritten = true;
+    const inside: Frame = {
+      ...frame,
+      at: 0,
+      parent: draft,
+      isTop: false,
+      scope: "type",
+      given: undefined,
+    };
     const list = kind === "delegate" ? null : childOf(node, "parameter_list");
     const body = node.childForFieldName("body");
     const members = body ? namedChildren(body) : [];
     if (list && !list.hasError) {
-      if (kind === "record") this.recordProperties(list, members, inside);
+      if (kind === "record") inside.given = this.recordProperties(list, members, draft, inside);
       else if (kind === "class" || kind === "struct") {
         this.primaryConstructor(name, list, draft, inside);
       }
@@ -326,34 +359,68 @@ class Walk {
     const taken = doc.params.filter(({ name }) => names.has(name));
     if (taken.length === 0) return null;
     type.doc = { ...doc, params: doc.params.filter(({ name }) => !names.has(name)) };
-    return {
-      format: "xml",
-      summary: "",
-      description: "",
-      params: taken,
-      returns: null,
-      throws: [],
-      examples: [],
-      tags: [],
-      deprecated: null,
-      span: doc.span,
-    };
+    return { ...emptyDoc(doc.span), params: taken };
   }
 
-  /** Cada parámetro de un `record` es una propiedad, salvo que el cuerpo ya la declare. */
-  private recordProperties(list: SyntaxNode, members: readonly SyntaxNode[], frame: Frame): void {
+  /**
+   * Cada parámetro de un `record` es una propiedad, salvo que el cuerpo ya la declare. Lo que el
+   * comentario del tipo dice de él es también de su propiedad; de una escrita aparte, solo si se ve
+   * y no dice nada de sí misma. Devuelve lo que les toca a esas. El tipo lo conserva.
+   */
+  private recordProperties(
+    list: SyntaxNode,
+    members: readonly SyntaxNode[],
+    type: Draft,
+    frame: Frame,
+  ): ReadonlyMap<number, DocComment> {
     const { context } = this;
+    const given = new Map<number, DocComment>();
     const params = parametersOf(context, list);
-    if (params.length === 0) return;
+    if (params.length === 0) return given;
     const declared = this.declaredNames(members);
-    for (const param of params) {
-      if (declared.has(digest(param.parameter.name))) continue;
-      if (!context.hasRoom(frame.parent)) return;
-      this.recordProperty(param, frame);
+    const { doc } = type;
+    const texts = new Map<string, string[]>();
+    for (const { name, text } of doc?.params ?? []) {
+      if (!text) continue;
+      const same = texts.get(name);
+      if (same) same.push(text);
+      else texts.set(name, [text]);
     }
+    /** Cada texto se copia una sola vez: con nombres repetidos, miles de copias. */
+    const take = (name: string): DocComment | null => {
+      const found = texts.get(name);
+      if (!doc || !found) return null;
+      texts.delete(name);
+      return { ...emptyDoc(doc.span), summary: found.join("\n\n") };
+    };
+    for (const param of params) {
+      const { name } = param.parameter;
+      const key = digest(name);
+      if (declared.has(key)) {
+        const property = declared.get(key);
+        const said = property && texts.has(name) && this.isBlank(property) ? take(name) : null;
+        if (property && said) given.set(property.id, said);
+      } else {
+        if (!context.hasRoom(frame.parent)) break;
+        this.recordProperty(param, take(name), frame);
+      }
+    }
+    return given;
   }
 
-  private recordProperty(param: Param, frame: Frame): void {
+  /** Una propiedad que va a salir, que se ve y de la que su comentario no dice nada. */
+  private isBlank(node: SyntaxNode): boolean {
+    const { context } = this;
+    const head = headOf(context, node);
+    return (
+      !head.isBroken &&
+      node.childForFieldName("type") !== null &&
+      visibilityOf(head.modifiers, "record") !== "private" &&
+      saysNothing(context.doc(node.startIndex, head.attributes))
+    );
+  }
+
+  private recordProperty(param: Param, doc: DocComment | null, frame: Frame): void {
     const { context } = this;
     const { name, type, start, end, typeStart, attributes } = param;
     context.add({
@@ -369,23 +436,26 @@ class Walk {
       valueType: { text: context.written(type.startIndex, type.endIndex) },
       span: context.spanBetween({ start, end }),
       nameSpan: spanOf(name),
-      doc: null,
+      doc,
       hash: { range: { start, end }, prefix: "", shared: false },
     });
   }
 
-  /** Las propiedades y los campos que un cuerpo declara, por el resumen de su nombre. */
-  private declaredNames(members: readonly SyntaxNode[]): Set<string> {
-    const found = new Set<string>();
-    const add = (node: SyntaxNode | null) => {
-      if (node) found.add(digest(bare(this.context.text(node))));
+  /**
+   * Las propiedades y los campos que un cuerpo declara, por el resumen de su nombre; de una
+   * propiedad, además, su nodo.
+   */
+  private declaredNames(members: readonly SyntaxNode[]): Map<string, SyntaxNode | null> {
+    const found = new Map<string, SyntaxNode | null>();
+    const add = (node: SyntaxNode | null, property: SyntaxNode | null) => {
+      if (node) found.set(digest(bare(this.context.text(node))), property);
     };
     for (const member of members) {
-      if (member.type === "property_declaration") add(member.childForFieldName("name"));
+      if (member.type === "property_declaration") add(member.childForFieldName("name"), member);
       else if (member.type === "field_declaration") {
         const declaration = childOf(member, "variable_declaration");
         for (const one of declaration?.namedChildren ?? []) {
-          if (one.type === "variable_declarator") add(one.childForFieldName("name"));
+          if (one.type === "variable_declarator") add(one.childForFieldName("name"), null);
         }
       }
     }
@@ -519,7 +589,7 @@ class Walk {
     if (accessors) {
       signature = capped(`${signature} { ${accessors.map((one) => `${one};`).join(" ")} }`);
     }
-    this.add(node, frame, head, {
+    const draft = this.add(node, frame, head, {
       kind: isEvent ? "event" : "property",
       from,
       to,
@@ -528,6 +598,8 @@ class Walk {
       valueType: { text: context.written(type.startIndex, type.endIndex) },
       modifiers,
     });
+    const said = frame.given?.get(node.id);
+    if (said) draft.doc = draft.doc ? { ...draft.doc, summary: said.summary } : said;
   }
 
   /** Un campo o un evento por nombre. */

@@ -1,6 +1,13 @@
 // De un árbol a lo que declara el archivo.
 import { createSymbolIds, moduleId } from "../../model/ids";
-import type { Diagnostic, ExportEntry, FilePath, SymbolId, SymbolKind } from "../../model/project";
+import type {
+  Diagnostic,
+  ExportEntry,
+  FilePath,
+  SymbolId,
+  SymbolKind,
+  Visibility,
+} from "../../model/project";
 import { hashPieces } from "../shared/hash";
 import { fillSymbols, limitWarning, lineCount, syntaxWarning } from "../shared/result";
 import { whatFits } from "../shared/size";
@@ -47,17 +54,31 @@ function hashTexts(source: string, scan: Scan, drafts: readonly Draft[]) {
   return hashPieces(drafts, stripDocs(source, docs));
 }
 
+/**
+ * Lo público, y lo `protected` que se puede heredar (de un tipo `sealed`, no), si además se exporta
+ * quien lo contiene.
+ */
+function isExportedIn(
+  visibility: Visibility,
+  parent: Pick<ExtractedSymbol, "modifiers" | "exported"> | null | undefined,
+): boolean {
+  const isSeen =
+    visibility === "public" ||
+    (visibility === "protected" && !parent?.modifiers.includes("sealed"));
+  return isSeen && (parent?.exported ?? true);
+}
+
 function toSymbols(context: Context, path: FilePath, ids: ReadonlyMap<Draft, SymbolId>) {
   const hashText = hashTexts(context.source, context.scan, context.drafts);
   const exported = new Map<Draft, boolean>();
   // Los padres van antes que sus hijos.
   return context.drafts.map((draft): ExtractedSymbol => {
     const { parent, visibility } = draft;
-    // Lo `protected` se puede heredar, salvo de un tipo `sealed`.
-    const isSeen =
-      visibility === "public" ||
-      (visibility === "protected" && !parent?.modifiers.includes("sealed"));
-    const isExported = isSeen && (parent ? (exported.get(parent) ?? false) : true);
+    const above = parent && {
+      modifiers: parent.modifiers,
+      exported: exported.get(parent) ?? false,
+    };
+    const isExported = isExportedIn(visibility, above);
     exported.set(draft, isExported);
     return {
       id: ids.get(draft) as SymbolId,
@@ -84,15 +105,28 @@ function toSymbols(context: Context, path: FilePath, ids: ReadonlyMap<Draft, Sym
 }
 
 /** Uno por nombre cualificado: `A` y `A<T>` son una sola entrada, la del primero. */
-function exportsOf(context: Context, ids: ReadonlyMap<Draft, SymbolId>): ExportEntry[] {
+function exportsOf(symbols: readonly ExtractedSymbol[]): ExportEntry[] {
   const found = new Map<string, ExportEntry>();
-  for (const draft of context.drafts) {
-    const { parent, visibility, kind, qualifiedName, name } = draft;
-    if (parent || visibility !== "public" || !EXPORTED_KINDS.has(kind)) continue;
+  for (const { id, parentId, visibility, kind, qualifiedName, name } of symbols) {
+    if (parentId !== null || visibility !== "public" || !EXPORTED_KINDS.has(kind)) continue;
     if (found.has(qualifiedName)) continue;
-    found.set(qualifiedName, { name, symbolId: ids.get(draft) ?? null, from: null });
+    found.set(qualifiedName, { name, symbolId: id, from: null });
   }
   return [...found.values()];
+}
+
+/** Con la visibilidad que le han dado las demás partes de un tipo, qué se exporta. */
+export function republish(extraction: FileExtraction): FileExtraction {
+  const seen = new Map<SymbolId, ExtractedSymbol>();
+  // Los padres van antes que sus hijos.
+  const symbols = extraction.symbols.map((symbol) => {
+    const above = symbol.parentId === null ? null : seen.get(symbol.parentId);
+    const exported = isExportedIn(symbol.visibility, above);
+    const next = exported === symbol.exported ? symbol : { ...symbol, exported };
+    seen.set(symbol.id, next);
+    return next;
+  });
+  return { ...extraction, symbols, module: { ...extraction.module, exports: exportsOf(symbols) } };
 }
 
 /**
@@ -199,13 +233,19 @@ export function extractFile(input: ExtractInput): FileExtraction {
   };
   const usage = readUsage(context, tree.rootNode, result.module.id, ids, namespaces, signal);
   if (!usage.routesComplete) context.limits.add("endpoints");
-  const entries = exportsOf(context, ids);
   const symbols = toSymbols(context, path, ids);
+  const entries = exportsOf(symbols);
   const { complete, free } = fillSymbols(result, symbols, entries);
   if (!complete) context.limits.add("symbols");
   if (!fillUsage(result, usage, free)) context.limits.add("references");
   result.diagnostics = warnings();
   const hinted: FileExtraction & LinkHints = result;
   if (usage.unread) hinted.unread = true;
+  const kept = new Set(result.symbols.map(({ id }) => id));
+  const unwritten = context.drafts.flatMap((draft) => {
+    const id = ids.get(draft) as SymbolId;
+    return draft.isUnwritten && kept.has(id) ? [id] : [];
+  });
+  if (unwritten.length > 0) hinted.unwritten = unwritten;
   return hinted;
 }
