@@ -432,9 +432,14 @@ function laterKeys(text: string, reading: Reading): Finding[] {
   const seen = view?.text ?? text;
   const found: Finding[] = [];
   if (view) {
-    const { basic, extra } = findings(seen, reading, true);
-    for (const finding of basic) found.push(finding);
-    for (const finding of extra) found.push(finding);
+    const near = view.focus();
+    const { basic, extra } = findings(near.text, reading, true);
+    for (const list of [basic, extra]) {
+      for (const finding of list) {
+        const placed = near.place(finding.start, finding.end);
+        if (placed) found.push({ ...finding, start: placed[0], end: placed[1] });
+      }
+    }
   }
   orderKeys(seen, found, reading.isCode);
   if (reading.isLoose) labelKeys(seen, found);

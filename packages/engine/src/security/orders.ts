@@ -30,6 +30,8 @@ const SOURCE = /^(?:id|src|source|type|env|target)=/;
 
 function accepted({ name, value, kind }: Candidate): boolean {
   if (value.startsWith("-") || value.includes(MASK)) return false;
+  // `existingSecret` y `secretref:x` nombran dónde está el secreto, no lo escriben.
+  if (/existing[_-]?secret(?:[_-]?name)?$/i.test(name) || /^secretref:/i.test(value)) return false;
   if (FILLED.test(value) || SOURCE.test(value)) return false;
   if (isReference(value) || isSignedReference(value)) return false;
   if (/[([]/.test(value) && isCodeShaped(value)) return false;
@@ -61,6 +63,9 @@ const LISTED_OPTION = new RegExp(
 /** `--requirepass x`, de `redis-server`, también en una lista. */
 const REQUIRE_PASS =
   /(?<![\w-])--requirepass(?:["'][ \t]{0,4},[ \t\r\n]{0,40}|[ \t]{1,4}|=)(?=\S)/g;
+/** La opción y su valor, cada uno en un elemento de una lista de YAML. */
+const YAML_OPTION =
+  /^[ \t]{0,40}-[ \t]{1,4}(["']?)--(requirepass|token|api-key|password|db-password)\1[ \t]{0,20}(?:#[^\n]{0,200})?\r?\n[ \t]{0,40}-[ \t]{1,4}(?=\S)/gm;
 /** `_authToken=x` y `_password=x`, de un `.npmrc`. */
 const NPM = /(?<![A-Za-z0-9])_(authToken|password)[ \t]{0,4}=[ \t]{0,4}/g;
 /** `setx NOMBRE x`. */
@@ -123,6 +128,9 @@ function options(text: string, found: Candidate[]): void {
   );
   each(text, LISTED_OPTION, found, ([, , name = ""]) => [name, "given"]);
   each(text, REQUIRE_PASS, found, () => ["password", "plain"]);
+  each(text, YAML_OPTION, found, ([, , name = ""]) =>
+    /token|key/i.test(name) ? [name, "given"] : ["password", "plain"],
+  );
 }
 
 function commands(text: string, found: Candidate[]): void {

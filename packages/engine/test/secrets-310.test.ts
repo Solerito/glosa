@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { redactSecrets } from "../src";
 import { hideSecrets, redactCode, redactComment } from "../src/security/redact";
-import { expectDoor, hidden, kept, key } from "./secrets-review-helpers";
+import { expectDoor, hidden, K, kept, key } from "./secrets-review-helpers";
 
 /** En un comentario y en un texto suelto, que es donde valen R1 y R2. */
 function loose(marked: string): void {
@@ -257,5 +257,109 @@ describe("R8", () => {
   it("221: una lista con claves sigue tapada", () => {
     hidden('currentToken = ["«hunterzorro»", value]');
     hidden(key('currentToken = ["«word»", "K"]'));
+  });
+});
+
+describe("Ronda 1: lo que acaba como un nombre de clave y cifras", () => {
+  it("R1: tras una contraseña, un nombre de clave y cifras es una clave", () => {
+    loose(`Database password: «${["hunter2", "Token2"].join("")}»`);
+  });
+
+  it("R1: en el código se queda", () => {
+    kept("const a = {\n  password: userPassword1,\n};");
+  });
+});
+
+describe("Ronda 1: ante la duda, se tapa", () => {
+  it.each(
+    [
+      ["Abc", "123", "Xyz"],
+      ["Summer", "24", "Secret"],
+      ["Admin", "-pass", "1"],
+      ["Summer", "-Pass", "2024"],
+      ["Lat", "in", "12345"],
+    ].map((parts) => parts.join("")),
+  )("R1: %s", (value) => loose(`Database password: «${value}» (solo pruebas)`));
+
+  it.each([
+    "password: SHA-256 hashed",
+    "password: Uint8Array value",
+    "secret: base64-encoded string",
+    "token: Float32Array of samples",
+  ])("R1: término técnico, se queda %s", (text) => kept(text));
+});
+
+describe("Ronda 1: donde cierra el comentario", () => {
+  const word = ["hunter", "zorro"].join("");
+
+  it.each([
+    `def f():\n    '''Database password: «${word}»'''\n`,
+    `/// <summary>Database password: «${word}»</summary>`,
+    `/* password: «${word}»*/`,
+    `/* password: «${word}» */ const a = 1;`,
+  ])("R2: %s", (text) => expectDoor(redactSecrets, text));
+});
+
+describe("Ronda 1: `pass` a secas", () => {
+  it.each([
+    'auth: { user: "a", pass: "«hunterzorro»" }',
+    'user: admin\npass: "«hunterzorro»"',
+    'username = "a"\nhost = "h"\npass = "«hunterzorro»"',
+    '{ pass: "«hunterzorro»", user: "a" }',
+    "pass: K",
+  ])("R3: %s", (text) => loose(key(text)));
+
+  it.each([
+    "pass: hunterzorro",
+    'user: a\n\n\n\npass: "failed"',
+    'const currentUser: string = x;\nresult = { pass: "failed" };',
+  ])("R3: se queda %s", (text) => kept(text));
+});
+
+describe("Ronda 1: listas de YAML", () => {
+  it.each(["--requirepass", "--token", "--api-key", "--password", "--db-password"])(
+    "R4: %s",
+    (option) => loose(`args:\n  - serve\n  - ${option}\n  - «${K}»\n`),
+  );
+
+  it.each(["- --token\n  - $TOKEN", "- --password\n  - --verbose", "- --token\n  - production"])(
+    "R4: se queda %s",
+    (items) => kept(`args:\n  ${items}\n`),
+  );
+});
+
+describe("Ronda 1: `existing` solo libra a `existingSecret`", () => {
+  it("R1: existingPassword", () => loose(key("**existingPassword**: K")));
+});
+
+describe("Ronda 1: leves", () => {
+  it.each([
+    "| Password: «hunterzorro»",
+    "Database password: <b>«hunterzorro»</b>",
+    "Database password: «Xk9q(Lm2v)Rt8w»",
+  ])("%s", (text) => loose(text));
+
+  it.each([
+    "helm upgrade x --set auth.existingSecret=my-release-pg1",
+    "app deploy --db-password secretref:db-pass-ref1",
+    "helm upgrade x --set auth.existingSecret=Xk9qLm2vRt8w",
+  ])("se queda %s", (text) => kept(text));
+});
+
+// La segunda lectura solo mira alrededor del nombre nuevo, y tiene que llegar hasta su valor.
+describe("Ronda 1: el valor de un nombre nuevo, muchas líneas más abajo", () => {
+  const lines = (line: string) => `${line}\n`.repeat(12);
+
+  it.each([
+    ["con sumas", `DB_PASS = "a1" +\n${lines('"b2" +')}"K"\n`],
+    ["con sumas al principio", `DB_PASS = x\n${lines('+ "b2"')}+ "K"\n`],
+    ["con barras", `DB_PASS = "a1" \\\n${lines('"b2" \\')}"K"\n`],
+    ["con alternativas", `const DB_PASS = a ||\n${lines("b ||")}"K";\n`],
+  ])("R3: %s", (_, text) => {
+    const written = text.replace('"K"', `"${K}"`);
+    for (const redact of [redactSecrets, redactComment]) {
+      expect(redact(written).text).not.toContain(K);
+    }
+    expect(hideSecrets(written)).not.toContain(K);
   });
 });

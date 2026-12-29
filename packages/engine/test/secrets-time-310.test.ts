@@ -35,6 +35,14 @@ const HOSTILE: [string, string][] = [
   ["listas de permisos", fill('secrets: ["get", ')],
   ["listas de un analizador", fill("aToken = ['word', x]\n")],
   ["my", fill('password = "my1" ')],
+  // Una forma de las de antes y, al final, un nombre nuevo: no se lee todo dos veces.
+  ["corchetes y un nombre nuevo", `${fill('password=["a1b2",')}\ncontraseña = 1`],
+  ["corchetes y un nombre nuevo en la línea", `${fill('password=["a1b2",')} contraseña = 1`],
+  ["pass sin fin", fill("pass ")],
+  ["pass y user", fill('user=a pass="b" ')],
+  ["pass con línea de user", `user: a ${fill("pass ")}`],
+  ["opciones en lista", fill("- --token\n  - x\n")],
+  ["cierres de comentario", fill("password: x*/ ")],
 ];
 
 describe("3.10: 1 MB en menos de 1 s", () => {
