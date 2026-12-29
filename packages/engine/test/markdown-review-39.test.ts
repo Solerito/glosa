@@ -182,6 +182,25 @@ describe("lo que no puede colarse sigue escapado", () => {
     expect(html).not.toMatch(/<a [^>]*on\w+=/);
   });
 
+  // Quien enlaza solo se lleva el acento grave, y lo que iba como código queda suelto.
+  it.each([
+    "https://```<script>```",
+    "https://`<script>`",
+    "https://a.com/`<script>`",
+    "ver https://a.com/x`<script>` fin",
+    "https://a.com/x.`<script>`",
+    "https://a.com/a_`<script>`",
+    "HTTPS://A.com/`<script>`",
+    "mailto:a@b.com`<script>`",
+    "www.a.com/x`<script>`",
+  ])("una dirección pegada a un código: %j", (comment) => {
+    for (const linkify of [true, false]) {
+      const html = markdownIt({ html: true, linkify }).render(blocks(comment));
+      expect(html).not.toMatch(/<script/i);
+      expect(html).toContain("<code>&lt;script&gt;</code>");
+    }
+  });
+
   it("con trozos al azar no sale ninguna etiqueta", async () => {
     const piece = fc.constantFrom(
       ..."abc *_`[]()<>!&#~|\\\n\t.:/=\"'-+1".split(""),

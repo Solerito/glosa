@@ -2,7 +2,7 @@
 
 El detalle de cada tarea (archivos, dependencias, criterios y verificación) está en la sección 10 de `PLAN.md`.
 
-**En marcha: 3.10**, lo que dejó la 3.9. Su especificación, `docs/specs/fase-3/3.10-lo-que-dejo-la-3.9.md`, la aprobó Unai el 2026-12-29. Va por bloques, con un pull request cada uno: A (claves, en curso), B (motor), C (web) y D (revisión previa a la fase 4). La 3.9, el repaso de todo lo hecho, está hecha: 24 rondas y 230 fallos apuntados (4 graves, 63 medios, 163 leves), 184 ya arreglados, 45 leves pendientes y 1 que se queda así, en `docs/specs/fase-3/3.9-repaso.md`. La fase 4 sigue bloqueada por Unai.
+**En marcha: 3.10**, lo que dejó la 3.9. Su especificación, `docs/specs/fase-3/3.10-lo-que-dejo-la-3.9.md`, la aprobó Unai el 2026-12-29. Va por bloques, con un pull request cada uno: A (claves, hecho y pendiente de su pull request), B (motor, por hacer), C (web, por hacer) y D (revisión previa a la fase 4, por hacer). Lo siguiente: el pull request de A y, después, B. La 3.9, el repaso de todo lo hecho, está hecha: 24 rondas y 230 fallos apuntados (4 graves, 63 medios, 163 leves), al cerrarla 184 arreglados, 45 leves pendientes (la 3.10 los va cerrando: el bloque A, la 198 y la 221) y 1 que se queda así, en `docs/specs/fase-3/3.9-repaso.md`. La fase 4 sigue bloqueada por Unai.
 
 Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `implementador-web`.
 
@@ -53,6 +53,8 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
 - **3.8** Claves que siguen a la vista: los límites que dejó la 3.6 (M). Añadida el 2026-12-25 a petición de Unai. Especificación en `docs/specs/fase-3/3.8-claves-que-siguen-a-la-vista.md`, aprobada por Unai el 2026-12-25. Depende de: 3.7. Estado: `hecha`
 - **3.9** Repaso de todo lo hecho, de la 0.1 a la 3.8 (guardian y probador; arregla quien toque). Añadida el 2026-12-25 a petición de Unai. Depende de: 3.8. Estado: `hecha`
 - **3.10** Lo que dejó la 3.9 (M y W). Unai juntó aquí todo el 2026-12-29. Especificación en `docs/specs/fase-3/3.10-lo-que-dejo-la-3.9.md`, aprobada por Unai el 2026-12-29. Va antes de la fase 4. Depende de: 3.9. Estado: `en curso`
+  - Bloque A (R1 a R9, claves): hecho y revisado; pendiente de su pull request. Los límites que deja están en `docs/arquitectura.md`, «Secretos». El 219 sigue pendiente.
+  - Por hacer: B (R10 a R19, motor), C (R20 a R25, web) y D (R27 a R29, revisión previa a la fase 4).
   - De `docs/specs/fase-3/3.9-repaso.md`: «Para Unai», con lo ya decidido en cada punto; «Decisiones por revisar», y los 45 leves `pendiente` de la tabla. Lo primero, las claves que aún se ven en un comentario (`Database password: K`), los nombres y las órdenes que faltan.
   - De la 3.8: tapar `--db-password x`, `--api-key x` y `--token x`, separados por un espacio, y `"MyPassword123"` y parecidos, dejando `my-password` y `my_secret`.
   - De la 3.7: que la ficha de función enseñe las rutas que atiende, en todos los lenguajes. Y revisar «Cambios tras aprobarla» de la 3.7 y la 3.8.

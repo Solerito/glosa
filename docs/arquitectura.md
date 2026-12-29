@@ -1,6 +1,6 @@
 # Arquitectura
 
-Describe lo que hay hoy (hasta la tarea 3.9). Lo planeado está en `PLAN.md`. Desplegado en <https://glosa-liard.vercel.app>; ver `docs/despliegue.md`.
+Describe lo que hay hoy (hasta el bloque A de la tarea 3.10). Lo planeado está en `PLAN.md`. Desplegado en <https://glosa-liard.vercel.app>; ver `docs/despliegue.md`.
 
 ## Monorepo
 - Gestor: pnpm 12.30.1. `pnpm-workspace.yaml` declara `packages/*` y `apps/*`; hoy existen `packages/engine` y `apps/web`.
@@ -38,7 +38,7 @@ Carpetas y archivos:
 - `src/parsing`: `code-parser.ts`, `highlighter.ts`, `runtime.ts`, `grammar-loader.ts` y `grammar-host.ts`.
 - `src`: código del motor. Su `tsconfig.json` hereda la base y añade `skipLibCheck`.
 - `test`: pruebas con Vitest. Su `tsconfig.json` añade `types: ["node"]` y `skipLibCheck`.
-- `vitest.config.ts` lleva `fsModuleCache: false`: con la caché, los archivos nuevos no se prueban y no avisa. Lleva también `server.deps.inline: ["web-tree-sitter"]`, para que `vi.resetModules` arranque un runtime nuevo. Tiene dos proyectos: `motor` y `tiempos`. El segundo (`test/secrets-time.test.ts`, `test/secrets-break-time.test.ts`, `test/secrets-visible-time.test.ts` y `test/csharp-limits.test.ts`) se ejecuta al final y de una en una. `test/timing.ts` se queda con la mejor de hasta tres medidas; el límite es 1 s y, en la CI, 3 s.
+- `vitest.config.ts` lleva `fsModuleCache: false`: con la caché, los archivos nuevos no se prueban y no avisa. Lleva también `server.deps.inline: ["web-tree-sitter"]`, para que `vi.resetModules` arranque un runtime nuevo. Tiene dos proyectos: `motor` y `tiempos`. El segundo (`test/secrets-time.test.ts`, `test/secrets-break-time.test.ts`, `test/secrets-visible-time.test.ts`, `test/secrets-time-310.test.ts` y `test/csharp-limits.test.ts`) se ejecuta al principio y de una en una: tras las demás, el procesador va más lento. `test/timing.ts` se queda con la mejor de hasta tres medidas; el límite es 1 s y, en la CI, 3 s.
 - Dependencias: `web-tree-sitter` 0.27.3, `zod` 4.6.7, `fflate` 0.8.4 (solo en `generators/export`), `smol-toml` 1.9.1 (en `analysis/` y `adapters/python`), `yaml` 2.9.1 (solo en `analysis/`), `markdown-it` 15.2.0 (solo en `generators/readme`) y `@dagrejs/dagre` 3.1.5 (solo en `generators/diagrams`).
 - `package.json` declara `sideEffects`, para que el empaquetador de la web pueda quitar lo que no se usa. La única excepción es `src/model/schema.ts`, que configura `zod` al importarse (ver «`zod` sin JIT»): si se quitara, saltaría la CSP. `test/side-effects.test.ts` comprueba que ningún otro módulo de `src` hace nada al importarse.
 
@@ -858,7 +858,7 @@ Topes principales: 1.000 endpoints y 1.000 montajes por archivo, 50.000 combinac
 - `missing` va de más a menos importancia, con sus motivos. `byModule` cuenta por módulo.
 
 ## Secretos
-`src/security` cambia claves por `***` y conserva el resto. Lo aplica `analyzeProject` (ver «Claves»). Los requisitos están en `docs/specs/fase-1/1.5-endpoints-cobertura-y-secretos.md`, `docs/specs/fase-3/3.6-tapado-de-claves.md` y `docs/specs/fase-3/3.8-claves-que-siguen-a-la-vista.md`.
+`src/security` cambia claves por `***` y conserva el resto. Lo aplica `analyzeProject` (ver «Claves»). Los requisitos están en `docs/specs/fase-1/1.5-endpoints-cobertura-y-secretos.md`, `docs/specs/fase-3/3.6-tapado-de-claves.md`, `docs/specs/fase-3/3.8-claves-que-siguen-a-la-vista.md` y `docs/specs/fase-3/3.10-lo-que-dejo-la-3.9.md` (R1 a R9).
 
 | Archivo | Qué hace |
 |---|---|
@@ -883,7 +883,11 @@ Topes principales: 1.000 endpoints y 1.000 montajes por archivo, 50.000 combinac
 | `commands.ts` | Claves en órdenes y peticiones: `-e` y `--env`, cabeceras, parámetros de una URL, `Authorization: Basic` y `curl -u`. En un archivo entero, solo en cadenas y comentarios. |
 | `floor.ts` | El suelo: las reglas de asignación de antes de la 3.6. |
 | `finding.ts` | Lo común: la marca `***`, las marcas de `hideSecrets`, los grupos de una clave partida y los valores de relleno. |
-| `symbols.ts` | `redactSymbol` y `redactDoc`. No modifican lo que reciben. En un símbolo, el comentario va por `redactSecrets` y el resto (firma, decoradores, tipos, valores por defecto…) por `redactCode`. |
+| `symbols.ts` | `redactSymbol` y `redactDoc`. No modifican lo que reciben. En un símbolo, el comentario va por `redactComment` y el resto (firma, decoradores, tipos, valores por defecto…) por `redactCode`. |
+| `aliases.ts` | Copia del texto en la que los nombres nuevos (R3) se escriben como los de siempre, y el `\|` de `i<n\|0>{}` como otro signo (R7). Lo hallado se lleva al original. |
+| `labels.ts` | La clave tras una etiqueta, en un comentario o un texto suelto (R1 y R2). |
+| `orders.ts` | Las órdenes y la configuración de la R4. |
+| `permissions.ts` | Lo único que la 3.10 deja de tapar (R6 y R8). |
 
 Dos ideas mandan:
 - **Ante la duda, se tapa.** `values.ts` consume los signos que no entiende y sigue leyendo.
@@ -915,7 +919,24 @@ Con `extended`, además, las formas de C#. El motor lo activa solo en los archiv
 - **Órdenes** (`options.ts`): `--password`, en cualquier orden, también en listas de argumentos. `-p`, solo en `mysql`, `mysqldump`, `mariadb`, `docker login` y `sshpass`. En un archivo de código, la orden escrita en una línea solo se mira en cadenas y comentarios.
 - **Configuración** (`config.ts`): listas y bloques YAML (`passwords:`, `password: |`), `<password>…</password>`, `<add key="…" value="…"/>` y cadenas `host=… password=…`.
 
+### Formas de la 3.10
+- **Etiquetas** (`labels.ts`): `Database password: K` o `user: a, password: K`. A media línea se pide un valor de 8 caracteres o más, con letras y cifras. Solo hasta el final de la línea valen las reglas de `password: valor`.
+- R1 y R2 solo actúan en `redactSecrets` y `redactComment`.
+- **Nombres nuevos** (`aliases.ts`): entre otros, `DB_PASS`, `SECRET_KEY_BASE`, `SigningKey`, `contraseña` y `API key`.
+- **`pass` a secas** solo cuenta si lo que sigue tiene 6 caracteres o más con letras y cifras, o si cerca hay `user`, `username` o `auth` con `:` o `=`. `pass(` es una función.
+- **Órdenes y configuración** (`orders.ts`): `--token x`, `--db-password x`, `helm --set`, `terraform -var`, `vercel env add`, `setx`, `redis-cli -a`, `aws configure set`, `gh secret set`, `ENV NOMBRE clave` y `name:` con `value:`, entre otras.
+- **`my`:** tras un nombre de contraseña o de secreto, `MyPassword123` se tapa. `my-secret` se queda.
+- **Permisos** (`permissions.ts`): `read`, `write`, `none`, `get` y `list` se quedan solo tras `id-token:` o `secrets:`, como valor entero o en una lista de permisos. También se quedan un tipo entre acentos graves en un texto suelto y las listas `['word', valor]` de un analizador de texto.
+
+### Las puertas
+- `redactSecrets`: texto suelto. Es la única que exporta `index.ts`.
+- `redactComment`, `redactCode` y `hideSecrets` son pasos internos.
+- `analyzeProject` usa `redactSecrets` en los textos sueltos. En los símbolos, `redactComment` para el comentario y `redactCode` para el resto.
+- La exportación lee el modelo ya tapado; no vuelve a tapar.
+- La IA no existe aún. Lo planeado (`PLAN.md`) es que use `redactSecrets`.
+
 ### Orden
+- Al final va la pasada de la 3.10 (`laterKeys`, en `redact.ts`). Lee lo que las demás ya han tapado, así que solo añade. Con nombres nuevos repite las reglas de siempre sobre los tramos que los rodean. Si tapa algo, se vuelve a empezar, salvo con textos de más de 100.000 caracteres.
 - Primero van las pasadas de la 3.6, que leen el mismo texto que leían. Como mucho, 4.
 - Las formas de la 3.8 se leen del texto de partida y se tapan al final. Solo añaden: no pueden hacer que vuelva a verse algo.
 - Si algo ha cambiado se empieza de nuevo, como mucho 3 veces. Con textos de más de 100.000 caracteres, no.
@@ -927,13 +948,17 @@ Con `extended`, además, las formas de C#. El motor lo activa solo en los archiv
 - Una línea `nombre: valor` cuenta como ajuste (`settings.ts`) salvo si hay una señal de código: la línea acaba en `{`, `(`, `,` o `;`; la anterior acaba en coma; queda una llave o un paréntesis abierto de antes; o cuelga de un `class` o un `def`. Bajo `Args:`, `Parameters:` y parecidos, un valor en PascalCase se toma por un tipo.
 
 ### Juez congelado
-`test/frozen/3.6` es una copia de las reglas de la 3.6. `test/secrets-floor-36.test.ts` comprueba, por combinaciones, que nada de lo que tapaba se ve.
+- `test/frozen/3.6` es una copia de las reglas de la 3.6. `test/secrets-floor-36.test.ts` comprueba, por combinaciones, que nada de lo que tapaba se ve.
+- `test/frozen/3.9` copia las de la 3.9. `test/secrets-floor-39.test.ts` comprueba lo mismo. Lo que la 3.10 deja de tapar (R6 y R8) no está entre sus claves.
 
 ### Límites
 Quedan a la vista, entre otros:
-- **Sin comillas en texto suelto:** si la línea acaba en `{`, `(`, `,` o `;`, o la anterior en coma; si hay una llave o un paréntesis sin cerrar antes; bajo `class` o `def`; en PascalCase bajo `Args:`, `Parameters:` y parecidos; `NOMBRE=valor` con sangría y sin `export`, `ENV` ni `ARG`; el valor en la línea siguiente de `password:`, fuera de un comentario de código; `{password: X}` en una línea; mapas bajo `passwords:`; contraseñas con espacios en YAML o XML; `# password: x` fuera de un comentario de código.
-- **Con comillas:** `password = hash("supersecret")` (solo letras dentro de una llamada); los que empiezan por `my`; tuplas `("SECRET_KEY", "…")`; dos nombres en mayúsculas seguidos; `(password) == "…"`, `compare(password, "…")` y comparaciones partidas en más de una línea.
-- **Órdenes:** se leen `set X=`, `cross-env`, `config:set`, `config set`, `--build-arg`, `--from-literal`, `-Dx=` y `user-secrets set` (`commands.ts`), pero no `helm --set`, `terraform -var`, `npm run x -- X=` ni `vercel env add`; `--db-password x` y `--token x` con espacio; `podman login`, `mysqladmin`, `mariadb-dump` y `docker -H h login`.
+- **Sin comillas en texto suelto**, sobre todo valores sin forma de clave (menos de 8 caracteres, o sin letras y cifras): si la línea acaba en `{`, `(`, `,` o `;`, o la anterior en coma; si hay una llave o un paréntesis sin cerrar antes; bajo `class` o `def`; en PascalCase bajo `Args:`, `Parameters:` y parecidos; `NOMBRE=valor` con sangría y sin `export`, `ENV` ni `ARG`; el valor en la línea siguiente de `password:`, fuera de un comentario de código; `{password: X}` en una línea; mapas bajo `passwords:`; contraseñas con espacios en YAML o XML.
+- **Etiquetas:** `Admin token: AdminToken2024` (tras `token`, se confunde con un tipo); `password: Verano24Segura;` sola en su línea y sin marca de comentario; `# password = veranoAzul24` y `Database password = supersecret12` (tras `=` y con dos cifras o menos, se confunde con una variable); `Default password for the public demo: …` y `# Test case password: …`.
+- **Con comillas:** `password = hash("supersecret")` (solo letras dentro de una llamada); tuplas `("SECRET_KEY", "…")`; dos nombres en mayúsculas seguidos; `(password) == "…"`, `compare(password, "…")` y comparaciones partidas en más de una línea.
+- **Órdenes y configuración:** `vercel env add --value K NOMBRE`; `vercel --prod env add` tras una tubería; en Kubernetes, `value:` antes de `name:`; `requirepass` dentro de un `redis.conf`; `podman login`, `mysqladmin`, `mariadb-dump` y `docker -H h login`.
+- **Listas** de más de 20.000 caracteres bajo un nombre nuevo.
+- **La fila 219 de la 3.9:** ``token ? `?token=${token}` : ''`` en un comentario sale con `***` sin ser una clave.
 - **XML:** `<property name="password">x</property>`, `<setting><value>`, `<entry key>` y `<string name="password">` de Android.
 - `password_v2`; claves en prosa y en tablas de Markdown; textos al azar de menos de 32 caracteres sin nombre de clave; direcciones con el token en la ruta, salvo Slack y Discord.
 - En C#, `new("u", "…")` sin el tipo delante.
@@ -947,6 +972,8 @@ Se tapan sin serlo:
 - `'secrets': 'secrets#…'`, y la cadena de la línea siguiente si la anterior acaba en un operador.
 
 Tiempo: con 1 MB que mezcla las dos peores formas tarda cerca de 1 s. La prueba de esas parejas (`test/secrets-time.test.ts`) tiene un tope de 1,6 veces el normal.
+
+La R9 de la 3.10 pedía menos de 1 s con 1 MB. No se cumple en todo: dos formas hostiles pasan de ahí o lo rozan. Nombres nuevos y antiguos alternados tardan de 0,9 a 1 s. `- DB_PASS: a` repetido en un comentario tarda 1,1 s. El tiempo crece en proporción al tamaño. `test/secrets-time-310.test.ts` mide las formas de la 3.10.
 
 ## Hechos del proyecto
 `extractFacts` (`analysis/facts/facts.ts`) recibe los archivos del modelo, el texto de lo leído y una función que tapa claves. Devuelve `ProjectFacts` y sus diagnósticos. Lo llama `analyzeProject`. Los requisitos y los límites conocidos están en `docs/specs/fase-2/2.1-hechos-del-proyecto.md`. La web no tiene una pantalla de hechos: enseña los dos avisos, los usa en el README generado y busca con `existingReadme` el README que ya había.

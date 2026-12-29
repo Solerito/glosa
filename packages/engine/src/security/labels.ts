@@ -211,7 +211,8 @@ export function labelKeys(text: string, found: Finding[], isComment = false): vo
       const isLabel = line.replace(/[\w.-]{0,60}$/, "").trim() !== "" || tail.trimEnd() !== ":";
       if (!isWholeLine || !isLabel || !tail.includes(":") || tail.includes("=")) continue;
       const trailed = line.replace(TRAILING, "");
-      if (trailed !== line && DESCRIBES.test(value)) continue;
+      const isTrailing = line.slice(0, line.length - trailed.length).trim() !== "";
+      if (isTrailing && DESCRIBES.test(value)) continue;
       const plain = trailed.replace(OPENER, "");
       if (/^[([{<]/.test(value) || !BEFORE.test(plain) || CODE_BEFORE.test(plain)) continue;
       if (value.includes(MASK) || isCalled(value)) continue;

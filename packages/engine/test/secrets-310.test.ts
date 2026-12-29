@@ -459,6 +459,11 @@ describe("Ronda 2, leves", () => {
     "connect(); // password: string",
     'log("a # password: hunterzorro")',
   ])("L6: se queda %s", (text) => kept(text));
+
+  // Con sangría y sin código delante, la línea entera es un comentario: se tapa como siempre.
+  it.each(["hidden", "empty", "hashed", "required"])("L6: un comentario con sangría, %s", (word) =>
+    expectDoor(redactSecrets, `def f():\n    # password: «${word}»\n    pass`),
+  );
 });
 
 describe("Ronda 2, L7: R1 con de una a cuatro cifras y texto detrás", () => {

@@ -156,7 +156,6 @@ describe("claves: lo que se aprende de C# no cambia lo demás", () => {
   const forms = [
     'errors.config["password"] ?? "Obligatorio"',
     'const a = config["password"] || "Obligatorio";',
-    '"Server=db; Password = Zq7k3y99"',
     '[Auth(Key = "Zq7k3y99")]',
     '[ApiKey("abc123def456")]',
     'password = $"Zq7k3y99"',
@@ -178,6 +177,15 @@ describe("claves: lo que se aprende de C# no cambia lo demás", () => {
     for (const line of forms) {
       expect(redactSecrets(line, { extended: false }).text, line).toBe(line);
     }
+  });
+
+  // Cambiado por la 3.10 (R1): la clave se tapa esté donde esté en la línea, en todos los lenguajes.
+  it("una cadena de conexión en un comentario se tapa también fuera de C#", async () => {
+    const line = '"Server=db; Password = Zq7k3y99"';
+    const { model } = await analyze({ "a.ts": `/** ${line} */\nexport function f() {}\n` });
+    expect(codes(model)).toContain("secret-redacted");
+    expect(JSON.stringify(model)).not.toContain("Zq7k3y99");
+    expect(redactSecrets(line, { extended: false }).text).toBe('"Server=db; Password = ***"');
   });
 
   it("en un `.cs` sí", async () => {
