@@ -19,6 +19,6 @@
     "grammars": "node scripts/copy-grammars.mjs"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.11"
+    "@biomejs/biome": "2.6.12"
   }
 }
