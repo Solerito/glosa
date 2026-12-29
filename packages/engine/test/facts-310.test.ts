@@ -652,6 +652,24 @@ describe("R16: en una orden, un `$` pegado a otro texto no se lee", () => {
   });
 
   it.each([
+    ["una lista", 'x-c: &c ["redis-cli", "-a", "ab-$QWERTY"]\n', "command: *c"],
+    ["una lista en `test`", 'x-c: &c ["CMD", "redis-cli", "-a", "ab-$QWERTY"]\n', "test: *c"],
+    ["un elemento", "x-p: &p ab-$QWERTY\nx-c: &c [redis-cli, -a, *p]\n", "command: *c"],
+  ])("con %s que repite un alias", async (_, anchors, use) => {
+    const text = `${anchors}services:\n  web:\n    ${use}\n`;
+    const found = values((await factsOf({ "compose.yaml": text })).facts.environment);
+    expect(found).toEqual([]);
+  });
+
+  it("una lista que repiten miles de alias se marca una vez", async () => {
+    const list = Array.from({ length: 5000 }, () => "a").join(", ");
+    const uses = Array.from({ length: 5000 }, (_, i) => `  s${i}:\n    command: *c`).join("\n");
+    const start = performance.now();
+    await factsOf({ "compose.yaml": `x-c: &c [${list}]\nservices:\n${uses}\n` });
+    expect(performance.now() - start).toBeLessThan(5000);
+  });
+
+  it.each([
     ["redis-cli -a $REDIS_PW", ["REDIS_PW"]],
     ['mysql -p"$MYSQL_PW" db', ["MYSQL_PW"]],
     ['mysql -p "$MYSQL_PW"', ["MYSQL_PW"]],

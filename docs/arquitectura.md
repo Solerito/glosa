@@ -1,6 +1,6 @@
 # Arquitectura
 
-Describe lo que hay hoy (hasta el bloque A de la tarea 3.10). Lo planeado está en `PLAN.md`. Desplegado en <https://glosa-liard.vercel.app>; ver `docs/despliegue.md`.
+Describe lo que hay hoy (hasta el bloque B de la tarea 3.10). Lo planeado está en `PLAN.md`. Desplegado en <https://glosa-liard.vercel.app>; ver `docs/despliegue.md`.
 
 ## Monorepo
 - Gestor: pnpm 12.30.1. `pnpm-workspace.yaml` declara `packages/*` y `apps/*`; hoy existen `packages/engine` y `apps/web`.
@@ -106,6 +106,8 @@ El progreso tiene las fases `read`, `load`, `parse`, `link` y `generate`. `read`
 - De un bloque `DO $$ … $$` se aplican sus `CREATE TABLE` y `ALTER TABLE`, en todas las ramas de un `IF`.
 - Las temporales no salen y duran lo que su archivo. Las vistas y los índices que no son únicos se saltan.
 - Una clave ajena da una relación. Es de uno a uno si sus columnas son clave o únicas; si no, de uno a muchos.
+- Los tipos `long raw`, `long text` y `long blob` salen enteros. Un `INDEX … HASH (…)` de SQL Server es un índice, no una columna.
+- `DROP SCHEMA … CASCADE` borra sus tablas. Sin `CASCADE` ni `RESTRICT`, solo si el archivo es de MySQL; `DROP DATABASE`, solo en MySQL. Se decide archivo a archivo: es de MySQL si trae un nombre entre comillas invertidas, `AUTO_INCREMENT` o `ENGINE=` con un motor conocido. En MySQL no se borran las tablas escritas sin esquema.
 
 ### Avisos
 - `schema-unsupported`: sentencia sobre tablas que no se entiende, tabla que no se ha visto crear o definida dos veces, clave ajena a una tabla que no aparece, columna o restricción que no aparece, bloque o línea de Prisma roto, o cadena o comentario sin cerrar. Como mucho 20 por archivo, con línea. El resto se sigue leyendo y el archivo queda `partial`.
@@ -155,6 +157,9 @@ El escape está en `generators/markdown.ts`: escapa el texto del código y solo 
 - Con origen GitHub, la línea de cada símbolo lleva enlace.
 - Un parámetro de resto sale con su nombre y «(resto)», sin `...` ni `*`: la página no usa la sintaxis de un lenguaje.
 - La herencia de un comentario se dice como está escrita: `<inheritdoc/>` si el comentario es XML y `@inheritDoc` en los demás.
+- Un `@example` cuyo código escribe una valla dentro de un texto sale entero como código. Fuera de las vallas de un ejemplo, `\_` y `\*` conservan la barra.
+- Una dirección suelta que acaba en una entidad (`www.example.com&nbsp;`) se ve como está escrita. Un `2) # texto` detrás de una lista numerada sangrada no sale como título.
+- En un comentario XML, el código de un elemento de lista queda dentro de él.
 
 ## Código sin leer
 `unreadSources(model)` (`generators/unread.ts`) cuenta los archivos de código fallidos y dice si no se ha leído ninguno. Con fallos, no encontrar algo no significa que no esté.
@@ -210,7 +215,7 @@ Está en `generators/readme`. No importa `fflate`. Los requisitos y los límites
 - Cada trozo se empareja con una sección por su título (`titles.ts`). Si el tema ya se trata en otro trozo, la generada no se añade y `coveredBy` dice dónde.
 - Por defecto se añaden solo las secciones con algún dato que faltan. La licencia va al final.
 - Lo escrito no cambia porque cada trozo es un recorte del original y se copia tal cual. Los saltos y separadores forman parte de lo añadido. Solo la elección `generated` sustituye un trozo.
-- Lo añadido no cae dentro de una valla, un comentario o un `<details>` sin cerrar: va antes de ese trozo.
+- Lo añadido no cae dentro de una valla, un comentario o un `<details>` sin cerrar: va antes de ese trozo. Un `\<!--` escapado no abre un comentario.
 
 ### `markdown-it`
 `scan.ts` usa solo su lectura de bloques, con las tablas activadas, para encontrar títulos y lo que queda abierto. No pinta HTML. Se crea al unir el primer README, no al importar el motor. Dentro de citas anidadas no sigue leyendo, por tiempo.
@@ -242,9 +247,11 @@ Están en `generators/diagrams`. De fuera de `generators` solo importan `model/`
 | `entities` | Tablas, con sus campos. | Relaciones. `kind` es la cardinalidad y `label`, sus campos. |
 
 - Sin `tests`, los archivos de prueba no entran. `dependencies`, `classes` y `entities` se pueden limitar a una carpeta.
+- Clases: `Result` y `Result<T>` llevan cada una su nombre; la de más parámetros se titula `Result<T>`.
+- Paquetes: en C#, todo lo que cuelga de `System` es una sola caja `System` (`platformNamespace`, en `model/conventions.ts`). En los demás lenguajes el nombre no cambia.
 - Entidades: cada campo es `nombre: tipo`, con `PK` y `FK` detrás. Salen 20 por caja y cuántos faltan. Cada relación es una línea, también dos entre las mismas tablas. En muchos a muchos, `label` es `null`. Se agrupa por la carpeta del esquema (la raíz queda sin grupo). Un esquema no cuenta como prueba por su nombre de archivo, sí por su carpeta.
 - Ciclos: se calculan antes de agrupar, con los imports que no son `ambiguous`. Los ciclos entre partes no se marcan.
-- Llamadas: las sobrecargas son una caja. Quien instancia una clase cuenta como quien llama a su constructor.
+- Llamadas: las sobrecargas son una caja, pero cada función `_` de Python tiene la suya. Quien instancia una clase cuenta como quien llama a su constructor.
 - Arquitectura: una parte es cada carpeta con manifiesto de proyecto y código. Si no hay más de una, cada carpeta de primer nivel con código (o de `src`, si todo está ahí). Sin `tests`, las carpetas de ejemplos y de datos de prueba no entran. Cada parte lleva en `rows` lenguajes, módulos, endpoints y tablas; lo que está a cero no sale.
 
 ### Contrato de cajas y líneas
@@ -305,8 +312,11 @@ El motor no mide letras: cuenta celdas de una monoespaciada, y por exceso.
 ### `diagramScene`
 Devuelve cajas con sus textos, grupos, líneas con su recorrido, puntas, trazo y texto, leyenda y tamaño total, sin colores ni marcado. Existe para que el SVG y el lienzo de la web pinten lo mismo sin repetir las decisiones.
 
+- La línea discontinua es para toda relación que no es `exact`: las deducidas (`inferred`) y las de varios destinos (`ambiguous`). La leyenda dice «posible».
+- `diagramScene`, `renderSvg` y `renderMermaid` admiten `origin`, la caja de la función de partida. La leyenda dice «Doble borde: la función de partida.»; el SVG (y el PNG, que sale de él) le pone doble borde.
+
 ### SVG
-- `renderSvg(graph, layout, { theme, title })` da un documento autónomo: sin nada de fuera, sin estilos y sin identificadores.
+- `renderSvg(graph, layout, { theme, title, origin? })` da un documento autónomo: sin nada de fuera, sin estilos y sin identificadores.
 - Tema claro u oscuro, con fondo propio. Letra `monospace`.
 - Lleva `title` y `desc`. Cada caja lleva además un `title` con sus textos sin cortar.
 - Lo que no cabe en su caja se recorta.
@@ -314,6 +324,7 @@ Devuelve cajas con sus textos, grupos, líneas con su recorrido, puntas, trazo y
 
 ### Mermaid
 - `flowchart` para dependencias, llamadas y arquitectura, `classDiagram` para clases y `erDiagram` para entidades.
+- Lo que no es `exact` va discontinuo. Con `renderMermaid(graph, { origin })`, la función de partida lleva otra forma (`[[…]]`) y las palabras «función de partida».
 - Los identificadores son propios (`n1`, `n2`…). De cada texto solo quedan tal cual letras, números y unos pocos signos; el resto va como `#código;`. También la palabra `direction` seguida de un sentido, que Mermaid tomaría por una orden.
 - Los grupos solo salen en `flowchart`. Lo omitido va en un comentario `%%`.
 - Mermaid no lee más de 50.000 caracteres (`LIMIT`). Si no cabe, primero se quitan las filas y después se acortan los nombres a 16 celdas. Si aun así no cabe, sale entero con un aviso. Nunca se quitan cajas ni líneas.
@@ -463,6 +474,11 @@ Llamadas, tipos, bases, constantes de ruta, enrutadores y decoradores preguntan 
 #### Endpoints
 Solo cuenta lo que se ve que viene del marco. Lo de un objeto importado del proyecto lo decide el enlazador.
 
+- **`def register(app)`:** lo que se declara sobre un parámetro sale si se ve quién llama a la función con la aplicación, y sale probable. Si no se ve, o es un método, sale el aviso `unread-routes`. Solo se sigue el primer parámetro de una función de primer nivel, pasado en su posición; con los demás solo queda el aviso. Sin importar un marco en ese archivo, solo cuenta lo que tiene forma de ruta.
+- Con dos `def` del mismo nombre en las ramas de un `if`, o con un alias de un nombre con dos valores, no sale segura.
+- `mount("/admin", make_admin(api))` no repite las rutas de `api` si ya está montado en otro sitio.
+- En Flask, una vista que llega por otro módulo o por otro nombre no da `GET` por segura. Límite: una vista importada que no se resuelve y se registra sin `methods` sale probable.
+
 | Marco | Qué se entiende |
 |---|---|
 | FastAPI | `@app.get` y demás verbos, `api_route`, `websocket`, lo mismo sin decorador (`app.get("/x")(f)`), `add_api_route`, `add_api_websocket_route`, `APIRouter(prefix=…)`, `include_router` y `mount`. |
@@ -504,6 +520,7 @@ Solo cuenta lo que se ve que viene del marco. Lo de un objeto importado del proy
 #### Docstrings
 - Es la primera cadena del cuerpo, con prefijo `r`, `u` o ninguno. También la que va justo debajo de una variable o un campo. Un comentario `#` no documenta.
 - Se entienden cuatro estilos: Google, NumPy, reST (`:param`) y Epytext (`@param`). Lo que no se reconoce se queda en la descripción.
+- En Google, una entrada que no es una lista de nombres (`width, height in pixels: …`), detrás de otro parámetro, es una fila propia.
 - Las líneas `>>>` son un ejemplo.
 - El tipo del docstring solo se usa si el código no lo lleva. Si el código dice otro, se conserva en el texto.
 - Del docstring de un módulo no se separan secciones: solo resumen y descripción.
@@ -553,6 +570,7 @@ Saca símbolos, comentarios XML, `using`, herencia, llamadas, los tipos que se n
 - Los tipos anidados salen con su padre. Lo de dentro de un método, no. Los miembros de un bloque `extension` cuelgan de su clase.
 - Un `namespace` no es un símbolo. El del módulo es el del primer tipo. Los nombres cualificados lo llevan solo si hay tipos en varios.
 - Visibilidad sin escribir: `internal` en un tipo de primer nivel, `private` en un miembro y `public` en interfaces y `enum`. `private protected` y `file` cuentan como `private`; `protected internal`, como `protected`.
+- En un tipo `partial`, la parte que no escribe visibilidad toma la de las que la escriben, y se vuelve a decidir qué se exporta. Si dos se contradicen, la menos visible. Lo hace el enlazador (`linking/parts.ts`).
 - Se exporta lo público cuyo contenedor se exporta, y lo `protected` de un tipo exportado no `sealed`. `module.exports` lleva los tipos públicos de primer nivel.
 - La firma va en una línea, sin atributos, comentarios, directivas, cuerpo ni valor. La de una propiedad lleva sus accesos.
 - Los atributos son los `decorators`. `params` es `rest`. Un `yield` marca `generator`.
@@ -574,6 +592,8 @@ Si no se juntan, sale lo que lea la gramática, sin aviso. Las marcas de conflic
 - Con una etiqueta conocida sin pareja, el comentario está mal formado: sale entero como texto. Una desconocida sin pareja, como `List<T>`, es texto.
 - Más de 16 niveles (`MAX_DEPTH`) no se miran.
 - Los `<param>` de una clase o `struct` pasan a su constructor principal.
+- Los `<param>` de un `record` llegan además a sus propiedades, y el tipo los conserva. Si la propiedad está escrita aparte, manda su comentario; a una privada o a un campo no se le pone.
+- El `<code>` de un elemento de lista queda dentro del elemento.
 - `[Obsolete("…")]` rellena `deprecated`.
 - Cambiar un comentario XML no cambia `hashText`.
 
@@ -601,6 +621,7 @@ El adaptador apunta lo escrito. El enlazador (`linking/scoped.ts`) lo busca por 
 - `x.F()` se busca en el tipo escrito de `x`: campo, propiedad, parámetro, variable, `var x = new T()`, `foreach` con tipo o parámetro del constructor principal. Con una interfaz, va a su método.
 - El tipo que devuelve un método no se sigue: `Get().Run()` no es seguro.
 - Sin saber de quién es, se busca por el nombre, salvo los métodos de `builtins.ts`, y solo entre métodos de C#.
+- No se ofrecen los métodos privados de otra clase, y no cuentan para el tope de 10. Se ven desde la misma clase, sus partes y sus anidadas; un `private protected`, también desde las que heredan.
 - Un método de extensión del proyecto se encuentra por su nombre si su namespace está abierto.
 
 **Cuándo una llamada es segura (`exact`):** hay un solo destino y no hay ninguna duda. Con de 2 a 10 es `ambiguous`; con más de 10 se enlaza uno como `inferred`. Un método de extensión nunca es `exact`, y con más de 10 no da relación. Restan seguridad, entre otros:
@@ -626,6 +647,7 @@ Los dos salen con `framework: "aspnet"`. Las rutas se normalizan: `{id:int}`, `{
 
 **Minimal APIs**
 - `MapGet`, `MapPost`, `MapPut`, `MapDelete`, `MapPatch`, `MapMethods` y `MapGroup` en varios niveles. `app.Map(...)` no cuenta.
+- Los grupos de `app.NewVersionedApi(…)` son rutas, también pasados a un método de extensión. Sobre algo que no es la aplicación no salen. La versión escrita en la ruta se deja como está y la que no, no se inventa.
 - Valen sobre la aplicación y sobre un parámetro `IEndpointRouteBuilder` o `RouteGroupBuilder` de un método, llamado desde cualquier archivo.
 - Un método que se pasa por su nombre es quien atiende, solo si es seguro.
 - Un prefijo que llega a un método hallado solo por su nombre deja la ruta `inferred`.
@@ -636,12 +658,16 @@ Los dos salen con `framework: "aspnet"`. Las rutas se normalizan: `{id:int}`, `{
 - La tubería de un `IApplicationBuilder` es la aplicación si viene de un `WebApplication`, de la lambda de un `.Configure(…)` o del método de instancia `Configure` de una clase de arranque que no reciba además un sitio de rutas. Sobre ella solo `UseEndpoints` da un sitio de rutas. La de un método corriente cuelga de donde se le llame.
 - Es clase de arranque la que se llama `Startup`, la que escribe `IStartup` o `StartupBase` (si el proyecto no tiene un tipo propio con ese nombre) y la de `UseStartup<T>()` o `UseStartup(typeof(T))`. Cuentan también sus bases. Las derivadas cuentan si la base escribe `IStartup` o `StartupBase` sin espacio de nombres; escrito entero, cuenta esa clase y no las que heredan de ella.
 - Si el proyecto llama a ese `Configure`, o lo pasa a `Map` o `MapWhen`, manda eso; pasado a otro método, sigue contando como el del arranque. El de otra clase queda sin montar: sus rutas salen probables y sin prefijo.
-- `Map` y `MapWhen` sobre una tubería, un sitio de rutas o el parámetro de otra rama abren una rama que no se entiende: si es una lambda, las rutas de su `UseEndpoints` no salen y no hay aviso (fallo 186 de la 3.9, pendiente). Un `Map` sobre el parámetro de `UseWhen` abre también una rama. El `UseEndpoints` de ese parámetro tampoco da rutas, salvo que escriba `IApplicationBuilder`: entonces salen probables y sin prefijo.
+- `Map` y `MapWhen` sobre una tubería, un sitio de rutas o el parámetro de otra rama abren una rama que no se entiende. Si es una lambda y su `UseEndpoints` declara rutas, no salen y hay aviso (`unread-routes`); con solo controladores no avisa. Lo mismo con `UseWhen`.
+- Un `Map` sobre algo que no se reconoce como la tubería (tras un `Use`, un campo, `app.New()`), si recibe el `Configure` de una clase de arranque, deja sus rutas probables. El `Map` de un conversor no lo hace.
+- Un `Map` sobre el parámetro de `UseWhen` abre también una rama. El `UseEndpoints` de ese parámetro tampoco da rutas, salvo que escriba `IApplicationBuilder`: entonces salen probables y sin prefijo.
 
 Una constante del proyecto en una ruta se sustituye por su valor. Si no se conoce, la ruta es `inferred`.
 
 #### Archivos generados
 No se analizan `*.g.cs`, `*.designer.cs` ni `*.generated.cs` (`GENERATED_NAMES`, sin distinguir mayúsculas), ni lo de `obj/` (`OUTPUT_FOLDERS`). Las listas están en `input/rules.ts`.
+
+Para que un `using` de lo que declaran no salga como paquete, `projects.ts` saca sus nombres de la ruta: la raíz del proyecto (`RootNamespace` o el nombre del `.csproj`) más las carpetas. Límite: un archivo generado que no sigue las carpetas puede salir aún como paquete.
 
 #### Límites
 Con 1 MB, un atributo con medio millón de argumentos o `$"{` repetido tumban la gramática. Hay archivos hechos a propósito que la tumban ya con 128 KB. Ese archivo falla y el resto se analiza (comprobado en el motor y, con un E2E, en la web). Con seis a la vez se llega al tope de reinicios y el análisis no termina (ver «Reinicios»). Los 2 s por archivo cubren la gramática, no la extracción. Más límites, al final de la especificación de la 3.4.
@@ -684,7 +710,7 @@ Dentro de `resolution/`:
 | `package-name.ts` | De qué paquete es un import y cuáles son módulos de Node. |
 
 ### De un árbol a `FileExtraction` (TypeScript y JavaScript)
-1. `collectComments` recoge los comentarios del árbol y se elige el del módulo.
+1. `collectComments` recoge los comentarios del árbol y se elige el del módulo. En un JSDoc, `@summary`, `@description`, `@desc` y `@classdesc` son resumen y descripción (`jsdoc.ts`). El orden es: lo de `@summary`, el texto suelto y lo demás como está escrito. El primer párrafo es el resumen. La sangría de un `@example` no depende del primer texto. Una comilla dentro de una expresión regular no abre un texto en la firma.
 2. Las sentencias de primer nivel se miran en orden, desde una pila. No hay recorridos recursivos sobre sentencias anidadas en `namespace`, `declare` o errores. Si la señal se cancela, se para.
 3. Cada declaración crea borradores de símbolo, y cada `export` queda anotado.
 4. Los borradores se ordenan por posición.
@@ -749,6 +775,7 @@ Está en `packages/engine/src/linking`. Une lo que cada archivo ha dado por sepa
 | `tables.ts` | Prepara lo extraído para buscar por nombre. Ordena por ruta y pregunta por los imports. |
 | `names.ts` | A qué lleva un nombre: exportaciones, imports, `namespace`, miembros y herencia. |
 | `references.ts` | A qué apunta cada llamada o herencia. |
+| `parts.ts` | La visibilidad de los tipos escritos en varias partes. El adaptador dice qué partes no la escriben y vuelve a decidir qué se exporta. |
 | `routes.ts` | Pone los prefijos a los endpoints y busca quién los atiende. |
 | `scoped.ts` | A qué lleva un nombre en los lenguajes con `scoped`. |
 | `scoped-routes.ts` | Sus rutas: controladores heredados, constantes y enrutadores entregados de un método a otro. |
@@ -815,6 +842,8 @@ Las relaciones con el mismo tipo, origen y destinos se juntan y queda la más se
 
 Una llamada buscada por el nombre del método solo se une a métodos de su mismo lenguaje. TypeScript y JavaScript cuentan como uno, porque comparten `resolveImport` (`methodsFor`, en `tables.ts`).
 
+Tampoco se une a un privado de otra clase: C#, `private` y `#nombre` de TypeScript y JavaScript. En Python el guion bajo es un convenio y se sigue ofreciendo. Límite: un privado llamado con `as any` ya no sale en «Puede que llame a».
+
 ### Topes del enlazador
 | Constante | Valor | Al pasarse |
 |---|---|---|
@@ -845,6 +874,16 @@ Después, el proyecto entero, en `linking/routes.ts`. No conoce ningún marco: u
 - **A través de una función:** el adaptador dice qué devuelve (un enrutador suyo o el que recibe), y el prefijo del montaje llega a sus rutas. Si no se ve que lo devuelva y solo crea uno, ese es el último recurso.
 - **Baja a `inferred`, con su prefijo:** cuando el valor no es seguro. Por ejemplo, una función que además puede devolver otra cosa, o un nombre que recibe dos valores.
 - **`methods` de una vista de Flask:** la lista que escribe la clase solo cuenta en rutas de Flask. En ellas sustituye a los nombres de sus métodos y a lo de sus bases.
+- **Todos los niveles:** el prefijo pasa por las funciones que devuelven lo que crea otra (`return base()`), por `export const api = made` y por un método estático que crea el enrutador. Sale segura si las dos ramas de un `if` crean lo mismo, y en Python si se crea dentro de un `with`.
+- **`fastify-plugin`:** lo que envuelve se registra sin el `prefix` de su `register`, pero con el de quien lo registra. Con `encapsulate: true` el `prefix` vale. Con opciones que no se ven, probable.
+- **NestJS:** las rutas heredadas salen con el prefijo de la hija, y si la hija redefine el método manda lo suyo. `@Sse` es un `GET`, salvo que sus opciones digan otro método; si no se leen, `ANY` probable. Un método `static` no atiende rutas. El prefijo global se sigue por varios `.then()`; si no se sabe qué recibe el siguiente, la ruta no sale como segura sin él.
+- **Una `app` sin tipo que se pasa a una función** (`setup(app)`): sus rutas salen probables, con el prefijo de lo que se pasa.
+
+Límites:
+- En TypeScript, un enrutador reasignado por otra función en una rama sigue saliendo seguro si se usa en el mismo módulo.
+- Las clases base que salen de una función (`extends Base(Dto)`) no se siguen.
+- En `register(app)` solo se sigue el primer parámetro.
+- Un archivo que nombra un marco web, con más de 20.000 asignaciones y ninguna ruta, aún avisa de demasiadas rutas.
 
 El método de un endpoint es un verbo HTTP, `ANY` o `WEBSOCKET` (FastAPI).
 
@@ -994,6 +1033,7 @@ Un lector (`ManifestReader`, en `reader.ts`) dice qué nombres reconoce y qué d
 | `pyproject.ts` | `pyproject.toml` | nombre, descripción, licencia, stack, requisitos y pruebas |
 | `requirements.ts` | `requirements*.txt` | stack, instalación (solo `requirements.txt`) y pruebas |
 | `csproj.ts` | `*.csproj` | nombre, descripción, licencia, stack, requisitos, instalación y pruebas |
+| `csproj.ts` | `Directory.Packages.props` | las versiones de las referencias que no la escriben |
 | `compose.ts` | `compose.yaml`, `compose.*.yaml` y `docker-compose*.yaml` (o `.yml`) | servicios y variables |
 | `env-example.ts` | `.env.example`, `.env.sample` y `.env.template` | nombres de variables |
 | `license.ts` | `LICENSE*`, solo en la raíz | licencia |
@@ -1015,8 +1055,22 @@ Un lector (`ManifestReader`, en `reader.ts`) dice qué nombres reconoce y qué d
 | `env-blocks.ts` | Qué valor de un `.env` sigue abierto en la línea siguiente. |
 | `json-positions.ts`, `toml-positions.ts`, `text.ts` | Dónde está escrito cada dato. |
 | `script-values.ts`, `url-users.ts` | Tapan valores en scripts y usuarios en direcciones. |
+| `interpolation.ts` | Los `$NOMBRE` y `${NOMBRE}` de un valor de Compose. |
 
 `stack` solo lleva las dependencias de las listas de `known.ts`. Los lenguajes salen además de los archivos analizados.
+
+**Compose**
+- `extends` se sigue dentro del mismo archivo, para saber si un servicio se arranca solo. Hacia otro archivo no se sigue ni se avisa.
+- `include` no se sigue. Sale `limit-reached`, `params.limit: "compose-include"`, y la sección Docker del README lo dice.
+- Un servicio quitado con `!reset` no sale.
+- `$VAR` sin llaves solo se lee en mayúsculas, suelto y sin dudas, para no enseñar un trozo de una clave. No salen como variables `v$VERSION`, `app_$ENV`, ni `$HOME/data` o `redis://$HOST:$PORT` dentro de una orden. Con un nombre que no es de clave, `ab-$CDEF` sí se lee.
+
+**.NET**
+- La versión de `Directory.Packages.props` (el más cercano hacia arriba) solo vale si el proyecto activa `ManagePackageVersionsCentrally`, en el `.csproj`, en ese archivo o en `Directory.Build.props`. Manda lo escrito en el `.csproj`. Con una condición o un valor calculado no se sabe.
+- No se siguen los `<Import>` de los `.props`.
+
+**PDM**
+- Cuentan las pruebas de `tool.pdm`: sus grupos de desarrollo y sus scripts. En el README se lanzan con `pdm run`.
 
 ### `Fact` y `FactList`
 - `name`, `description`, `license` y `existingReadme` son `Fact`: `found`, `conflict` (con sus opciones) o `missing`.
@@ -1453,13 +1507,13 @@ Dependencias (el de entrada), clases, llamadas, entidades y arquitectura.
 |---|---|
 | Dependencias | Carpeta, pruebas y paquetes externos. |
 | Clases | Carpeta, pruebas y solo clases con relaciones. |
-| Llamadas | Función, profundidad de 1 a 4, sentido, llamadas posibles y pruebas. |
+| Llamadas | Función, profundidad de 1 a 4, sentido, «Incluir llamadas con varios destinos posibles» y pruebas. |
 | Entidades | Carpeta y pruebas. |
 | Arquitectura | Pruebas. |
 
 - En llamadas, sin función elegida no se pide nada: se proponen las cinco con más relaciones. El buscador enseña 8. La lista de funciones se prepara en la página, por tandas de 2.000.
 - La ficha de una función, método o constructor enlaza con «Ver sus llamadas en un diagrama».
-- La función de partida lleva doble borde y lo dice la leyenda.
+- La función de partida lleva doble borde y lo dice la leyenda, también en lo descargado.
 - Los grupos se abren y cierran desde el lienzo, el teclado y la lista de carpetas. «Volver al agrupado automático» lo deshace. La arquitectura no lo admite.
 - En dependencias salen los ciclos, de mayor a menor. Elegir uno lo destaca y lo centra. Con carpeta, distingue «ninguno pasa por ella» de «no hay».
 - Los textos de vacío solo afirman lo que se ha mirado: con una carpeta o sin las pruebas, lo dicen.
@@ -1477,7 +1531,7 @@ Dependencias (el de entrada), clases, llamadas, entidades y arquitectura.
 Un valor desconocido se dice y se usa el de por defecto.
 
 ### En memoria
-- Las casillas (pruebas, externos, solo con relaciones y llamadas posibles) no van en el enlace: recargar las pierde.
+- Las casillas (pruebas, externos, solo con relaciones y llamadas con varios destinos) no van en el enlace: recargar las pierde.
 - Se guardan por entrada del historial, con los grupos tocados a mano y si se veía la tabla. Una entrada nueva hereda las casillas, sin grupos ni tabla.
 - De cada proyecto se recuerda un diagrama por petición, con su colocación, hasta 8 (`MAX_KEPT`). Sobra el que más tiempo lleva sin usarse.
 

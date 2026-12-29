@@ -99,6 +99,18 @@ function settingsOf(map: YAMLMap, walked: Walked): Settings {
   return own;
 }
 
+/** Lo que repite un alias y, si es una lista, lo de dentro. Cada nodo, una sola vez. */
+function mark(marked: Set<unknown>, root: unknown, targets: Walked["targets"]): void {
+  const pending = [root];
+  while (pending.length > 0) {
+    const next = pending.pop();
+    const node = targets.get(next) ?? next;
+    if (marked.has(node)) continue;
+    marked.add(node);
+    if (isSeq(node)) for (const item of node.items) pending.push(item);
+  }
+}
+
 /**
  * Recorre el árbol sin recursión y suma cuánto ocuparía con los alias expandidos. `null` si pasa
  * del tope o un alias apunta a algo sin acabar.
@@ -138,8 +150,9 @@ function walk(root: unknown, holdsKey: KeyJudge): Walked | null {
       const size = sizes.get(node.source);
       if (size === undefined || !add(size)) return null;
       targets.set(node, anchors.get(node.source) as Node);
-      if (isKeyContext(holdsKey, key, before)) keyed.add(anchors.get(node.source));
-      if (COMMANDS.has(key)) run.add(anchors.get(node.source));
+      const target = anchors.get(node.source);
+      if (isKeyContext(holdsKey, key, before)) mark(keyed, target, targets);
+      if (COMMANDS.has(key)) mark(run, target, targets);
     } else if (isScalar(node)) {
       if (node.anchor) {
         anchors.set(node.anchor, node);
