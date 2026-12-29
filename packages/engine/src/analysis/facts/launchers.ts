@@ -33,10 +33,24 @@ const INFO_OPTIONS = new Set([
   ...["--version", "--help", "-h", "-V", "--init", "--clearCache", "--showConfig"],
   ...["--list", "--listTests", "--list-reporters", "--list-interfaces"],
 ]);
-const OTHER_TASKS = new Set([
-  ...["install", "uninstall", "verify", "info", "cache", "version", "help", "list", "init"],
-  ...["bench", "codegen", "show-report", "show-trace", "merge-reports"],
+/** Las subórdenes que no las lanzan, de cada herramienta: para otra, son un filtro de archivos. */
+const OTHER_TASKS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+  ["cypress", new Set(["install", "verify", "info", "cache", "version", "help"])],
+  [
+    "playwright",
+    new Set([
+      ...["install", "uninstall", "codegen", "help"],
+      ...["show-report", "show-trace", "merge-reports"],
+    ]),
+  ],
+  ["vitest", new Set(["bench", "list", "init"])],
+  ["mocha", new Set(["init"])],
+  ["jasmine", new Set(["init", "version", "help"])],
 ]);
+/** Las que miden la cobertura de la orden que les sigue. */
+const COVERAGE = new Set(["nyc", "c8"]);
+/** El umbral de una cobertura, como en `--lines 80`. */
+const NUMBER = /^\d+(?:\.\d+)?$/;
 
 /** Dónde está la orden, saltando lo que la envuelve, sus opciones y las variables. */
 function commandAt(words: string[]): number {
@@ -52,6 +66,8 @@ function commandAt(words: string[]): number {
     } else if (wrapper !== "" && word.startsWith("-")) {
       at += (VALUES_OF[wrapper] ?? TAKES_VALUE).has(word) ? 2 : 1;
     } else if (ASSIGNMENT.test(word)) at += 1;
+    // Tras una cobertura, un número solo nunca es la orden.
+    else if (COVERAGE.has(wrapper) && NUMBER.test(word)) at += 1;
     else break;
   }
   return at;
@@ -100,7 +116,7 @@ export function launchers(scripts: [string, string][]): Map<string, string> {
       if (run === null) continue;
       const [argument] = run.rest;
       if (run.rest.some((word) => INFO_OPTIONS.has(word))) continue;
-      if (argument !== undefined && OTHER_TASKS.has(argument)) continue;
+      if (argument !== undefined && OTHER_TASKS.get(run.command)?.has(argument)) continue;
       add(run.command, name);
       if (argument !== undefined) add(`${run.command} ${argument}`, name);
     }

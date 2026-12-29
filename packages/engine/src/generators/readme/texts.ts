@@ -38,8 +38,7 @@ export const README_TEXTS = {
   lookedIn: "Se ha mirado en",
   anywhere: "los archivos del proyecto",
   notRead: "No se ha leído",
-  notThere: "Entre los archivos analizados no está",
-  noneThere: "Entre los archivos analizados no está ninguno de estos:",
+  soughtIn: "Ese dato se busca en",
   cutByTime: "El análisis se cortó por tiempo y falta parte del proyecto.",
   unreadHere: (count: number) => `${UNREAD(count)} Lo que tengan dentro puede faltar aquí.`,
   and: "y",
@@ -137,8 +136,8 @@ export const README_TEXTS = {
   scriptNamed: "script",
   noTests: "No se han encontrado pruebas.",
   unknownTests:
-    "No se ha reconocido ningún framework de pruebas, aunque parece que las hay: hay que decir " +
-    "cómo se lanzan.",
+    "No se ha reconocido ningún framework de pruebas. Hay un script test o archivos con nombre " +
+    "de prueba: hay que decir cómo se lanzan.",
   testsWithoutCommand: ["No se sabe con qué comando se lanzan las pruebas de ", "."] as const,
 
   method: "Método",

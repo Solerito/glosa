@@ -123,7 +123,7 @@ export function usage(model: ProjectModel, managerOf: ManagerOf): Draft {
   if (items.length === 0) {
     // Sin ningún manifiesto, `lookedIn` solo trae los nombres que se buscaban.
     const looked = lookedInOf(facts.scripts);
-    if (isThere(model, looked)) draft.ask(TEXTS.noScripts, ...searched(model, looked));
+    if (isThere(model, looked.lookedIn)) draft.ask(TEXTS.noScripts, ...searched(model, looked));
     else draft.ask(TEXTS.noScriptsManifest);
   }
 
@@ -165,20 +165,33 @@ export function usage(model: ProjectModel, managerOf: ManagerOf): Draft {
   return draft;
 }
 
+/** Un texto entre comillas, con o sin cerrar, o un carácter escapado. Nunca retrocede. */
+const QUOTED = /\\[\s\S]|"(?:[^"\\]|\\[\s\S])*(?:"|$)|'[^']*(?:'|$)/g;
+
 /** `test` o `test:unit`, salvo el que pone npm, que solo dice que no hay. */
 const isTestScript = ({ name, command }: { name: string; command: string }) =>
   (name === "test" || name.startsWith("test:")) &&
-  command.split(/&&|\|\||;/).some((part) => !/^\s*(?:echo\b|exit\b|true\s*$|:\s*$|$)/.test(part));
+  // Lo que va entre comillas no parte la orden.
+  command
+    .replace(QUOTED, "q")
+    .split(/&&|\|\||;/)
+    .some((part) => !/^\s*(?:echo\b|exit\b|true\s*$|:\s*$|$)/.test(part));
+
+/** Saltado por esto, no es del proyecto: su nombre no cuenta. */
+const NOT_OURS: ReadonlySet<string> = new Set([
+  ...["gitignore", "user-excluded", "unsafe-path", "dependency", "generated"],
+]);
 
 /**
  * Sin framework reconocido puede haber pruebas igual (`node --test`, `unittest`): las delata un
- * script o un archivo de código con nombre de prueba, como el `tests.py` de Django.
+ * script o un archivo de código con nombre de prueba, como el `tests.py` de Django, se haya podido
+ * leer o no.
  */
 function hasTestsInSight({ files, facts }: ProjectModel): boolean {
   if (itemsOf(facts.scripts).some(({ value }) => isTestScript(value))) return true;
   return files.some(({ path, role, isTest, status }) => {
     if (role !== "source" || isInExampleFolder(path)) return false;
-    if (status.kind === "skipped" && status.reason !== "limit") return false;
+    if (status.kind === "skipped" && NOT_OURS.has(status.reason)) return false;
     return isTest || /^tests\.[^.]+$/.test(path.slice(path.lastIndexOf("/") + 1));
   });
 }

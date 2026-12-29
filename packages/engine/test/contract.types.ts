@@ -228,10 +228,11 @@ type OnlyCsharp =
   | "startups";
 
 export type NoGaps = [
-  // `onDemand` es de la 3.9: solo lo llevan los servicios de Compose que hay que pedir.
-  Expect<Gaps<StoredProject, "onDemand">>,
-  Expect<Gaps<EngineRequest, "onDemand">>,
-  Expect<Gaps<EngineEvent>>,
+  // De la 3.9: `onDemand`, solo en los servicios de Compose que hay que pedir, y `sought`, solo en
+  // los datos que faltan sin ningún archivo en el que mirar.
+  Expect<Gaps<StoredProject, "onDemand" | "sought">>,
+  Expect<Gaps<EngineRequest, "onDemand" | "sought">>,
+  Expect<Gaps<EngineEvent, "onDemand" | "sought">>,
   Expect<Gaps<Inventory>>,
   Expect<Gaps<FileExtraction, OnlyPython | OnlyCsharp>>,
   Expect<Gaps<ExtractedSymbol>>,
@@ -239,7 +240,7 @@ export type NoGaps = [
   Expect<Gaps<DocInsertion>>,
   // `name` es de la 3.2: solo lo pone Python.
   Expect<Gaps<ImportResolution, "name">>,
-  Expect<Gaps<StoredProjectResult, "onDemand">>,
+  Expect<Gaps<StoredProjectResult, "onDemand" | "sought">>,
 ];
 
 // R12: la comparación nota cualquier diferencia, y `Gaps` también.

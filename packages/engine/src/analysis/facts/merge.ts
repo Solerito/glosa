@@ -26,10 +26,16 @@ function group<T>(claims: readonly Sourced<T>[]): { value: T; sources: SourceRef
   }));
 }
 
-export function singleFact(claims: readonly Sourced<string>[], lookedIn: string[]): Fact<string> {
+/** Dónde se ha mirado o, con `sought`, los nombres que se buscan. */
+export interface LookedIn {
+  lookedIn: string[];
+  sought?: true;
+}
+
+export function singleFact(claims: readonly Sourced<string>[], looked: LookedIn): Fact<string> {
   const groups = group(claims);
   const [first, second] = groups;
-  if (!first) return { status: "missing", lookedIn };
+  if (!first) return { status: "missing", ...looked };
   if (!second) return { status: "found", ...first };
   return {
     status: "conflict",
@@ -44,11 +50,11 @@ export function singleFact(claims: readonly Sourced<string>[], lookedIn: string[
  */
 export function listFact<T>(
   claims: readonly Sourced<T>[],
-  lookedIn: string[],
+  looked: LookedIn,
   subject: (value: T) => string | null = () => null,
 ): FactList<T> {
   const groups = group(claims);
-  if (groups.length === 0) return { status: "missing", lookedIn };
+  if (groups.length === 0) return { status: "missing", ...looked };
 
   const keyOf = (about: string, { path }: SourceRef) => JSON.stringify([about, folderOf(path)]);
   const shared = new Map<string, { values: Set<number>; files: Set<string> }>();

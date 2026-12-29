@@ -96,7 +96,7 @@ export function license(model: ProjectModel): Draft {
   const draft = new Draft();
   const fact = model.facts.license;
   if (fact.status === "missing") {
-    draft.ask(TEXTS.noLicense, ...searched(model, fact.lookedIn));
+    draft.ask(TEXTS.noLicense, ...searched(model, fact));
   } else if (fact.status === "conflict") {
     options(draft, fact, TEXTS.licenses, codeSpan, linkTo);
     draft.ask(TEXTS.manyLicenses, ...lookedIn(fact.options.map(({ source }) => source.path)));

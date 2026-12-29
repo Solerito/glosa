@@ -592,8 +592,7 @@ describe("variables de entorno", () => {
     expect(section.markdown).toContain("| `DB_PASSWORD` | Sin ejemplo (la pide `compose.yaml`) |");
     expect(texts(section)).toEqual(["PORT", ".env.example", "DB_PASSWORD"]);
     expect(section.pending).toEqual([
-      "Hay 1 variable que no está en ningún archivo de ejemplo. Se ha mirado en .env.example, " +
-        ".env.sample y .env.template.",
+      "Hay 1 variable que no está en ningún archivo de ejemplo. Se ha mirado en .env.example.",
     ]);
   });
 });
@@ -876,7 +875,7 @@ describe("licencia", () => {
   it("R5: sin licencia, dice dónde ha mirado", () => {
     const files = there("package.json", "LICENSE");
     expect(sectionOf(modelOf({}, { files }), "license").pending).toEqual([
-      "No se sabe la licencia. Se ha mirado en package.json y LICENSE*.",
+      "No se sabe la licencia. Se ha mirado en package.json.",
     ]);
   });
 });

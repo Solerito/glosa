@@ -54,29 +54,57 @@ function matcher(
   };
 }
 
-/** « Se ha mirado en …», sin nombrar lo que no se ha leído ni lo que no está. */
-export function searched({ files }: ProjectModel, wanted: readonly string[]): Part[] {
+const isLeftOut = ({ status }: FileRecord) =>
+  status.kind === "skipped" && LEFT_OUT.has(status.reason);
+const isUnread = ({ status }: FileRecord) =>
+  status.kind === "failed" || (status.kind === "skipped" && UNREAD.has(status.reason));
+
+/** Las rutas de lo que hay en el proyecto. Lo generado no cuenta. */
+export function presentFiles({ files }: ProjectModel): Set<string> {
+  const counted = files.filter(
+    (file) =>
+      !isLeftOut(file) && !(file.status.kind === "skipped" && file.status.reason === "generated"),
+  );
+  return new Set(counted.map(({ path }) => path));
+}
+
+/** Lo que dice un dato que falta: en qué archivos se ha mirado o, con `sought`, qué se busca. */
+export interface Searched {
+  lookedIn: readonly string[];
+  sought?: true;
+}
+
+/**
+ * « Se ha mirado en …», que solo nombra lo que los hechos dicen haber mirado, o « Ese dato se busca
+ * en …». Lo que no se ha podido leer se dice aparte; `among`, a qué nombres responde.
+ *
+ * Un proyecto guardado no trae `sought`: sus `lookedIn` que no son rutas son nombres buscados.
+ */
+export function searched(
+  { files }: ProjectModel,
+  { lookedIn: wanted, sought }: Searched,
+  among: readonly string[] = wanted,
+): Part[] {
   if (wanted.length === 0) return lookedIn(wanted);
-  const matches = matcher(files, wanted);
-  const read = new Set<string>();
+  const matches = matcher(files, among);
+  const byPath = new Map<string, FileRecord>();
   const unread: string[] = [];
   for (const file of files) {
-    const { status } = file;
-    if (status.kind === "skipped" && LEFT_OUT.has(status.reason)) continue;
-    const found = matches(file);
-    if (found.length === 0) continue;
-    const isUnread =
-      status.kind === "failed" || (status.kind === "skipped" && UNREAD.has(status.reason));
-    if (isUnread) unread.push(file.path);
-    else for (const name of found) read.add(name);
+    if (isLeftOut(file)) continue;
+    byPath.set(file.path, file);
+    if (isUnread(file) && matches(file).length > 0) unread.push(file.path);
   }
-  const looked = [...new Set(wanted)].filter((name) => read.has(name));
-  const parts: Part[] = looked.length > 0 ? lookedIn(looked) : [];
-  if (unread.length > 0) parts.push(` ${TEXTS.notRead} `, ...codes(unread), ".");
-  if (parts.length > 0) return parts;
   const names = [...new Set(wanted)];
-  const before = names.length === 1 ? TEXTS.notThere : TEXTS.noneThere;
-  return [` ${before} `, ...codes(names), "."];
+  const isSought = sought === true || !names.some((name) => byPath.has(name));
+  const looked = names.filter((name) => {
+    const file = byPath.get(name);
+    return file !== undefined && !isUnread(file);
+  });
+  const parts: Part[] = [];
+  if (isSought) parts.push(` ${TEXTS.soughtIn} `, ...codes(names), ".");
+  else if (looked.length > 0) parts.push(...lookedIn(looked));
+  if (unread.length > 0) parts.push(` ${TEXTS.notRead} `, ...codes(unread), ".");
+  return parts;
 }
 
 /** Si alguno de esos está en el proyecto, se haya podido leer o no. */

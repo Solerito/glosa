@@ -281,3 +281,98 @@ describe("fallo 14: qué servicios no arranca `docker compose up` por sí solo",
     expect(readStoredProject(old).ok).toBe(true);
   });
 });
+
+describe("fallo 14: lo que `up` arranca se junta como lo hace Compose", () => {
+  const flags = async (files: Record<string, string>) =>
+    values((await factsOf(files)).facts.docker).map(({ name, ...rest }) => [
+      name,
+      "onDemand" in rest,
+    ]);
+  const db = (setting: string) => `services:\n  db:\n    ${setting}\n`;
+
+  it.each([
+    ["un segundo documento sube las copias", `${db("scale: 0")}---\n${db("scale: 1")}`, ""],
+    ["`deploy: !reset` las quita", db("deploy: {replicas: 0}"), db("deploy: !reset {}")],
+    ["`scale: !reset` las quita", db("scale: 0"), db("scale: !reset null")],
+    [
+      "las réplicas de una variable no son cero",
+      db("deploy: {replicas: 0}"),
+      db("deploy: {replicas: $N}"),
+    ],
+  ])("fallo 14: %s", async (_, base, override) => {
+    const files = { "compose.yaml": base, ...(override && { "compose.override.yaml": override }) };
+    expect(await flags(files)).toEqual([["db", false]]);
+  });
+
+  it.each([
+    ["los perfiles se suman", db("profiles: [a]"), db("profiles: []")],
+    ["`scale` manda sobre las réplicas", db("scale: 0"), db("deploy: {replicas: 2}")],
+    ["`!override` sustituye las copias", db("image: i"), db("scale: !override 0")],
+  ])("fallo 14: %s", async (_, base, override) => {
+    const found = await flags({ "compose.yaml": base, "compose.override.yaml": override });
+    expect(found).toEqual([["db", true]]);
+  });
+
+  it("fallo 14: de dos `override`, solo el primero", async () => {
+    const found = await flags({
+      "compose.yaml": db("image: i"),
+      "compose.override.yaml": db("image: j"),
+      "docker-compose.override.yaml": db("profiles: [p]"),
+    });
+    expect(found).toEqual([["db", false]]);
+  });
+
+  it("fallo 14: un archivo que `up` no lee no lleva la marca", async () => {
+    const found = await flags({
+      "compose.yaml": db("image: i"),
+      "compose.dev.yaml": db("scale: 0"),
+    });
+    expect(found).toEqual([["db", false]]);
+  });
+});
+
+describe("fallo 13: cada herramienta tiene sus subórdenes", () => {
+  it.each([
+    ["vitest", "Vitest", "vitest cache"],
+    ["mocha", "Mocha", "mocha list"],
+    ["mocha", "Mocha", "mocha install"],
+    ["jest", "Jest", "jest list"],
+  ])("fallo 13: %s, %s: %s es un filtro", async (dependency, framework, command) => {
+    expect(await testsOf({ t: command }, { [dependency]: "^1" })).toEqual([
+      { framework, script: "t" },
+    ]);
+  });
+
+  it.each([
+    ["@playwright/test", "Playwright", "playwright install"],
+    ["cypress", "Cypress", "cypress cache list"],
+    ["jasmine", "Jasmine", "jasmine init"],
+  ])("fallo 13: %s, %s: %s no lanza nada", async (dependency, framework, command) => {
+    expect(await testsOf({ t: command }, { [dependency]: "^1" })).toEqual([
+      { framework, script: null },
+    ]);
+  });
+});
+
+describe("fallo 30: el modelo dice si `lookedIn` son nombres buscados", () => {
+  const manifest = JSON.stringify({ name: "a" });
+
+  it("fallo 30: leído un archivo, no; sin ninguno, sí", async () => {
+    const { facts } = await factsOf({ "package.json": manifest });
+    expect(facts.description).toEqual({ status: "missing", lookedIn: ["package.json"] });
+    expect(facts.scripts).not.toHaveProperty("sought");
+    expect(facts.docker).toMatchObject({ status: "missing", sought: true });
+    expect(facts.license).not.toHaveProperty("sought");
+  });
+
+  it("fallo 30: con un proyecto guardado con el campo o sin él", async () => {
+    const project = await analyze({ "a.ts": "export const a = 1;\n" });
+    expect(project.model.facts.license).toHaveProperty("sought", true);
+    expect(readStoredProject(structuredClone(project)).ok).toBe(true);
+    const old = structuredClone(project);
+    for (const fact of Object.values(old.model.facts)) {
+      delete (fact as { sought?: true }).sought;
+    }
+    expect(readStoredProject(old).ok).toBe(true);
+  });
+});

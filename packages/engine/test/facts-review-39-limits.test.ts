@@ -47,7 +47,6 @@ const compose = async (files: Record<string, string>) => {
     text: sectionOf(model, "docker").markdown,
   };
 };
-const BASE = "services:\n  base:\n    image: x\n";
 
 describe("fallo 14: el `override` puede quitar lo que puso la base", () => {
   const override = (setting: string) => `services:\n  db:\n    ${setting}\n`;

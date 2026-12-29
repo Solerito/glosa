@@ -1,5 +1,5 @@
 // De qué está hecho el proyecto por dentro: variables, Docker, endpoints y carpetas.
-import { ENV_EXAMPLE_FILES, isExampleEndpoint } from "../../model/conventions";
+import { composeRead, ENV_EXAMPLE_FILES, isExampleEndpoint } from "../../model/conventions";
 import type { Endpoint, ProjectModel, SourceRef } from "../../model/project";
 import { codeSpan, table } from "../markdown";
 import { CERTAINTY } from "../texts";
@@ -16,7 +16,7 @@ import {
   pathsOf,
   placeByFolder,
 } from "./folders";
-import { searched } from "./searched";
+import { presentFiles, searched } from "./searched";
 import { README_TEXTS as TEXTS } from "./texts";
 
 export function environment(model: ProjectModel): Draft {
@@ -43,19 +43,17 @@ export function environment(model: ProjectModel): Draft {
   });
   draft.add(table([TEXTS.variable, TEXTS.example], rows));
   const without = items.filter(({ value }) => !value.hasExample).length;
-  if (without > 0) draft.ask(TEXTS.withoutExample(without), ...searched(model, ENV_EXAMPLE_FILES));
+  if (without > 0) {
+    // Solo los que han dado algún ejemplo; sin ninguno, dónde se buscan.
+    const gave = pathsOf(
+      items.filter(({ value }) => value.hasExample).flatMap((one) => one.sources),
+    );
+    const where =
+      gave.length > 0 ? { lookedIn: gave } : { lookedIn: ENV_EXAMPLE_FILES, sought: true as const };
+    draft.ask(TEXTS.withoutExample(without), ...searched(model, where, ENV_EXAMPLE_FILES));
+  }
   return draft;
 }
-
-/** Sin opciones, `docker compose up` lee el primero de estos que haya (R9)… */
-const COMPOSE_FILES = ["compose.yaml", "compose.yml", "docker-compose.yaml", "docker-compose.yml"];
-/** …y, con él, sus ajustes. */
-const OVERRIDE_FILES = [
-  "compose.override.yaml",
-  "compose.override.yml",
-  "docker-compose.override.yaml",
-  "docker-compose.override.yml",
-];
 
 const nameOf = ({ path }: SourceRef) => path.slice(path.lastIndexOf("/") + 1);
 
@@ -95,12 +93,12 @@ function byService(placed: readonly Placed<Docker>[]): Service[] {
 
 /**
  * Los de una carpeta, separados según `up` los levante, los levante solo si se piden o no los vea.
- * Un perfil o unas copias a cero solo cuentan si están en un archivo que lee.
+ * Cuáles arrancan solo si se piden ya viene dicho en los hechos.
  */
-function split(placed: readonly Service[]) {
+function split(folder: string, placed: readonly Service[], present: ReadonlySet<string>) {
   const names = new Set(placed.flatMap(({ sources }) => sources.map(nameOf)));
-  const main = COMPOSE_FILES.find((name) => names.has(name));
-  const read = new Set(main === undefined ? [] : [main, ...OVERRIDE_FILES]);
+  const inFolder = (name: string) => (folder === "" ? name : `${folder}/${name}`);
+  const read = new Set(composeRead((name) => names.has(name) || present.has(inFolder(name))));
   const isRead = (source: SourceRef) => read.has(nameOf(source));
   const lifted: Service[] = [];
   const onDemand: Service[] = [];
@@ -113,20 +111,34 @@ function split(placed: readonly Service[]) {
   return { lifted, onDemand, rest };
 }
 
-function services(draft: Draft, placed: readonly Service[]): void {
-  const groups = groupByFolder(placed);
+/**
+ * `all`: todos, que son los que deciden si hay orden. `shown`: los que caben, que son las filas.
+ */
+function services(
+  draft: Draft,
+  all: readonly Service[],
+  shown: readonly Service[],
+  present: ReadonlySet<string>,
+): void {
+  const groups = groupByFolder(shown);
+  const whole = groupByFolder(all);
+  const fits = new Set(shown);
   const lost: string[] = [];
   const lostFiles: string[] = [];
-  const write = (own: readonly Service[]) => {
-    const rows = own.map(({ item, sources }) => {
-      draft.datum(item.value.name, item.sources, item.conflict);
-      return [codeSpan(item.value.name, true), cell(pathsOf(sources))];
-    });
+  const write = (own: readonly Service[], title?: string) => {
+    const rows = own
+      .filter((one) => fits.has(one))
+      .map(({ item, sources }) => {
+        draft.datum(item.value.name, item.sources, item.conflict);
+        return [codeSpan(item.value.name, true), cell(pathsOf(sources))];
+      });
+    if (rows.length === 0) return;
+    if (title) draft.add(`**${title}**`);
     draft.add(table([TEXTS.service, TEXTS.file], rows));
   };
   for (const [folder, own] of groups) {
     folderHeading(draft, folder, groups);
-    const { lifted, onDemand, rest } = split(own);
+    const { lifted, onDemand, rest } = split(folder, whole.get(folder) ?? [], present);
     if (lifted.length === 0 && onDemand.length === 0) {
       lost.push(folder);
       for (const { sources } of own) lostFiles.push(...pathsOf(sources));
@@ -138,13 +150,8 @@ function services(draft: Draft, placed: readonly Service[]): void {
       draft.add("```sh\ndocker compose up\n```");
       write(lifted);
     }
-    if (onDemand.length > 0) {
-      draft.add(`**${TEXTS.onDemand}**`);
-      write(onDemand);
-    }
-    if (rest.length === 0) continue;
-    draft.add(`**${TEXTS.notLifted}**`);
-    write(rest);
+    write(onDemand, TEXTS.onDemand);
+    write(rest, TEXTS.notLifted);
   }
   if (lost.length === 0) return;
   const [before, after] = TEXTS.noCompose;
@@ -175,7 +182,7 @@ export function docker(model: ProjectModel): Draft {
   // Detrás de un `###`, los Dockerfiles parecerían de esa carpeta.
   const hasHeadings = shown.some(({ folder }) => folder !== "");
   if (hasHeadings) dockerfiles(draft, shownFiles);
-  services(draft, shown);
+  services(draft, placed, shown, presentFiles(model));
   if (!hasHeadings) dockerfiles(draft, shownFiles);
   return draft;
 }

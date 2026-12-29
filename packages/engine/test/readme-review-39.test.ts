@@ -30,7 +30,7 @@ describe("fallo 30: no se dice que se ha mirado en un archivo que no está", () 
       const { model } = await analyze({ "main.py": "def f():\n    pass\n" });
       const all = renderReadme(buildReadme(model, template).sections);
       expect(lookedAt(all)).toEqual([]);
-      expect(all).toContain("Entre los archivos analizados no está");
+      expect(all).toContain("Ese dato se busca en");
     },
   );
 });
@@ -71,7 +71,7 @@ describe("fallo 72: lo cortado o excluido no sale como mirado", () => {
     );
     const pending = sectionOf(model, id).pending.join(" ");
     expect(pending).not.toContain("Se ha mirado");
-    expect(pending).toContain(`Entre los archivos analizados no está ${path}.`);
+    expect(pending).toContain(`Ese dato se busca en ${path}.`);
   });
 
   it("fallo 72: con el análisis cortado, el manifiesto no se ha leído", async () => {
@@ -87,7 +87,9 @@ describe("fallo 72: lo cortado o excluido no sale como mirado", () => {
   it("fallo 72: una licencia que no ha dado tiempo a leer", () => {
     const files = [skipped("LICENSE", "limit")];
     const section = sectionOf(modelOf({ license: missing("LICENSE*") }, { files }), "license");
-    expect(section.pending).toEqual(["No se sabe la licencia. No se ha leído LICENSE."]);
+    expect(section.pending).toEqual([
+      "No se sabe la licencia. Ese dato se busca en LICENSE*. No se ha leído LICENSE.",
+    ]);
   });
 
   it("fallo 72: el README, el índice y la cobertura dicen que es parcial", async () => {
@@ -277,5 +279,105 @@ describe("fallo 14: lo que solo arranca si se pide no sale como si lo levantara 
     });
     expect(markdown).not.toContain(ON_DEMAND);
     expect(tables(markdown).up).toEqual(["tool", "web"]);
+  });
+});
+
+describe("fallo 30: solo se nombra lo que los hechos dicen haber mirado", () => {
+  const SOUGHT = "Ese dato se busca en package.json";
+
+  it.each(["license", "intro"] as ReadmeSectionId[])(
+    "fallo 30: con dos manifiestos y ninguno en la raíz, %s",
+    async (id) => {
+      const manifest = '{"license": "MIT", "name": "a", "description": "b"}';
+      const pending = await pendingOf(
+        { "a.ts": "export const a = 1;\n", "web/package.json": manifest, "api/package.json": "{}" },
+        id,
+      );
+      expect(pending).not.toContain("Se ha mirado");
+      expect(pending).toContain(SOUGHT);
+    },
+  );
+
+  it("fallo 30: un proyecto guardado sin el campo no empareja por el nombre", () => {
+    const model = modelOf(
+      { license: missing("package.json", "LICENSE*") },
+      { files: [record("src/package.json")] },
+    );
+    expect(sectionOf(model, "license").pending).toEqual([
+      "No se sabe la licencia. Ese dato se busca en package.json y LICENSE*.",
+    ]);
+  });
+
+  it("fallo 30: de las variables sin ejemplo, solo los archivos que dieron alguno", async () => {
+    const pending = await pendingOf(
+      {
+        "a.ts": "export const a = 1;\n",
+        ".env.example": "PORT=1\n",
+        ".env.sample": "",
+        "compose.yaml": `services:\n  web:\n    image: \${IMAGE}\n`,
+      },
+      "environment",
+    );
+    expect(pending).toContain("Se ha mirado en .env.example.");
+  });
+
+  it("fallo 30: sin ningún ejemplo, se dice dónde se busca", async () => {
+    const pending = await pendingOf(
+      {
+        "a.ts": "export const a = 1;\n",
+        "compose.yaml": `services:\n  w:\n    image: \${IMAGE}\n`,
+      },
+      "environment",
+    );
+    expect(pending).toContain("Ese dato se busca en .env.example");
+  });
+});
+
+describe("fallo 14: la orden se decide con todos los servicios", () => {
+  const dockerOf = async (files: Record<string, string>) =>
+    sectionOf((await analyze({ "a.ts": "export const a = 1;\n", ...files })).model, "docker");
+
+  it("fallo 14: 55 en `compose.prod.yaml` no esconden el `compose.yaml`", async () => {
+    const many = Array.from({ length: 55 }, (_, at) => `  s${at + 10}: {image: i}\n`).join("");
+    const section = await dockerOf({
+      "compose.yaml": "services:\n  web: {image: i}\n",
+      "compose.prod.yaml": `services:\n${many}`,
+    });
+    expect(section.markdown).toContain("```sh\ndocker compose up\n```");
+    expect(section.pending).toEqual([]);
+    expect(section.markdown).not.toMatch(/\| --- \|\n\n/);
+  });
+
+  it("fallo 14: lo que solo está en el segundo `override` no se levanta", async () => {
+    const section = await dockerOf({
+      "compose.yaml": "services:\n  web: {image: i}\n",
+      "compose.override.yaml": "services:\n  web: {image: j}\n",
+      "docker-compose.override.yaml": "services:\n  tool: {image: i}\n",
+    });
+    const [, after = ""] = section.markdown.split("no levanta**");
+    expect(after).toContain("| `tool` |");
+  });
+
+  it("fallo 14: aunque el primer `override` no tenga servicios", async () => {
+    const section = await dockerOf({
+      "compose.yaml": "services:\n  web: {image: i}\n",
+      "compose.override.yaml": "networks: {n: {}}\n",
+      "docker-compose.override.yaml": "services:\n  tool: {image: i}\n",
+    });
+    const [, after = ""] = section.markdown.split("no levanta**");
+    expect(after).toContain("| `tool` |");
+  });
+});
+
+describe("fallo 62: la frase dice lo visto", () => {
+  it("fallo 62: no afirma que haya pruebas", async () => {
+    const pending = await pendingOf(
+      { "a.ts": "export const a = 1;\n", "package.json": '{"scripts":{"test":"tsc --noEmit"}}' },
+      "tests",
+    );
+    expect(pending).toBe(
+      "No se ha reconocido ningún framework de pruebas. Hay un script test o archivos con " +
+        "nombre de prueba: hay que decir cómo se lanzan.",
+    );
   });
 });

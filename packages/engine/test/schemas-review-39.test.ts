@@ -137,3 +137,25 @@ describe("fallo 93: los tipos que empiezan por el signo llegan enteros", () => {
     ]);
   });
 });
+
+describe("fallo 84: `INDEX` de SQL Server, con `UNIQUE` y sin él", () => {
+  it("fallo 84: con `ALTER TABLE`, y la columna queda única", () => {
+    const text = "create table t (name text);\nalter table t add index ix unique clustered (name);";
+    expect(columns(text)).toEqual(["  name text null uq"]);
+    expect(sql(text).problems).toEqual([]);
+  });
+
+  it("fallo 84: un índice filtrado no hace única la columna", () => {
+    const item = "index ix unique nonclustered (name) where name is not null";
+    expect(columns(`create table t (name text, ${item});`)).toEqual(["  name text null"]);
+  });
+
+  it.each([
+    ["key text unique", "  key text null uq"],
+    ["key int unique", "  key int null uq"],
+    ["index varchar(10)", "  index varchar(10) null"],
+    ["[index] int unique clustered", "  index int null uq"],
+  ])("fallo 84: `%s` es una columna", (item, expected) => {
+    expect(columns(`create table t (${item});`)).toEqual([expected]);
+  });
+});

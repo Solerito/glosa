@@ -31,7 +31,7 @@ const OPERATORS = new Set(["+", "-", "*", "/", "%", ".", "|", "<", ">", "=", "!"
 export const isSign = (token: Token | undefined, sign: string): boolean =>
   token?.kind === "punct" && token.text === sign;
 
-const isNameToken = (token: Token | undefined): token is Token =>
+export const isNameToken = (token: Token | undefined): token is Token =>
   token !== undefined &&
   token.text.length > 0 &&
   token.text.length <= MAX_NAME &&

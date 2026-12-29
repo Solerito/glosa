@@ -247,13 +247,14 @@ export interface EntityRelation {
 export type Fact<T> =
   | { status: "found"; value: T; sources: SourceRef[] }
   | { status: "conflict"; options: { value: T; source: SourceRef }[] }
-  | { status: "missing"; lookedIn: string[] };
+  /** `sought`: `lookedIn` son los nombres que se buscan, no archivos en los que se haya mirado. */
+  | { status: "missing"; lookedIn: string[]; sought?: true };
 
 /** En una lista cada elemento lleva su origen: un montón aparte no diría de dónde sale cada uno. */
 export type FactList<T> =
   /** Al menos un elemento. `conflict`: otro archivo de su carpeta dice otra cosa. */
   | { status: "found"; items: { value: T; sources: SourceRef[]; conflict: boolean }[] }
-  | { status: "missing"; lookedIn: string[] };
+  | { status: "missing"; lookedIn: string[]; sought?: true };
 
 export interface ProjectFacts {
   name: Fact<string>;

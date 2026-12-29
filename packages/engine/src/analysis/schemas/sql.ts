@@ -2,7 +2,7 @@
 // sentencia solo se lee lo que cambia las tablas; los valores se saltan sin guardarlos.
 import type { DataEntity, Diagnostic } from "../../model/project";
 import { type PROBLEMS, Report } from "./report";
-import { Cursor, commaItems, isSign, refOf } from "./sql-cursor";
+import { Cursor, commaItems, isNameToken, isSign, refOf } from "./sql-cursor";
 import { ALTER_MODIFIERS, type Statement, statements, type Token, tokensOf } from "./sql-lexer";
 import { type Column, type Constraint, type Ref, SqlSchema, type Table } from "./sql-tables";
 
@@ -56,6 +56,8 @@ const COLUMN_RULES = [
   ...["CHECK", "DEFAULT", "REFERENCES", "AS", "GENERATED", "CONSTRAINT", "COLLATE"],
   ...["NOT", "NULL", "PRIMARY"],
 ];
+/** Con una de estas, un `INDEX` de SQL Server: detrás del tipo de una columna no van. */
+const CLUSTERING = ["CLUSTERED", "NONCLUSTERED", "COLUMNSTORE"];
 /** Las que SQLite crea para sí. */
 const OWN_TABLE = /^sqlite_/i;
 /** En una sentencia `DO` o en un `EXEC`, el SQL va dentro de una cadena y no se lee. */
@@ -334,11 +336,24 @@ class Reader {
         return;
       }
       this.references(table, cursor, columns, name);
+    } else if (isInlineIndex(cursor) && cursor.is("UNIQUE", 2)) {
+      this.uniqueIndex(table, cursor);
     } else if (cursor.is("CHECK") || cursor.is("EXCLUDE") || cursor.is("DEFAULT")) {
       const used = name ?? `${table.name}_check`;
       this.schema.constrain(table, { kind: "other", dead: false }, used);
     }
     // Lo demás son índices.
+  }
+
+  /** `INDEX ix UNIQUE … (…)`: sus columnas no se repiten, salvo que lleve `WHERE`. */
+  private uniqueIndex(table: Table, cursor: Cursor): void {
+    cursor.take("INDEX");
+    const name = cursor.identifier();
+    while (!cursor.done && !cursor.sign("(")) cursor.next();
+    const columns = this.columnList(table, cursor);
+    if (columns && !cursor.rest().some(({ upper }) => upper === "WHERE")) {
+      this.schema.constrain(table, { kind: "unique", columns, dead: false }, name);
+    }
   }
 
   /** `null` si no se entiende o nombra columnas que no están; ya queda dicho. */
@@ -812,6 +827,17 @@ function keepSchema(from: Ref, to: Ref): Ref {
   return { name: `${from.schema}.${to.name}`, schema: from.schema, quoted: to.quoted };
 }
 
+/**
+ * `INDEX ix CLUSTERED …`, `INDEX ix UNIQUE NONCLUSTERED …` o `INDEX ix UNIQUE (…)`, de SQL Server.
+ * Solo con `INDEX`: una columna sí puede llamarse `key`.
+ */
+function isInlineIndex(cursor: Cursor): boolean {
+  if (!cursor.is("INDEX") || !isNameToken(cursor.peek(1))) return false;
+  const isUnique = cursor.is("UNIQUE", 2);
+  const at = isUnique ? 3 : 2;
+  return CLUSTERING.some((word) => cursor.is(word, at)) || (isUnique && cursor.sign("(", at));
+}
+
 /** Si lo que empieza aquí es una restricción y no una columna. */
 function isTableConstraint(cursor: Cursor): boolean {
   if (cursor.is("PRIMARY")) return cursor.is("KEY", 1);
@@ -832,6 +858,7 @@ function isTableConstraint(cursor: Cursor): boolean {
   }
   // `PERIOD FOR SYSTEM_TIME (a, b)`.
   if (cursor.is("PERIOD") && cursor.is("FOR", 1) && cursor.sign("(", 3)) return true;
+  if (isInlineIndex(cursor)) return true;
   return (cursor.is("KEY") || cursor.is("INDEX") || cursor.is("PERIOD")) && isIndex(cursor);
 }
 

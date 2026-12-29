@@ -13,6 +13,10 @@ import {
   Parser,
   type YAMLMap,
 } from "yaml";
+import { composeRead } from "../../model/conventions";
+import type { FilePath } from "../../model/project";
+import type { Looked } from "./manifests";
+import { folderOf } from "./merge";
 import type { Claims, ManifestReader } from "./reader";
 import { spansOf } from "./text";
 
@@ -175,18 +179,108 @@ function servicesOf(root: unknown, anchors: Map<string, Node>): YAMLMap["items"]
 }
 
 /**
- * Si `docker compose up` no lo arranca por sí solo: tiene algún perfil, o cero copias. Un número
- * que sale de una variable no dice cuántas.
+ * Lo que un archivo, con sus documentos en orden, dice de si `up` arranca un servicio. Ocupa lo
+ * mismo con uno que con miles, así que no crece con ellos.
  */
-function isOnDemand(service: unknown, walked: Walked): boolean {
+export interface Layer {
+  /** `!reset` u `!override` sobre el servicio: lo anterior no cuenta. */
+  fresh?: true;
+  /** Los perfiles se suman; con `replaces`, quitan los anteriores. */
+  profiles?: { any: boolean; replaces: boolean };
+  /** `zero`: cero copias. `some`: otra cosa, o no se sabe. `unset`: se quitan las anteriores. */
+  scale?: Copies;
+  replicas?: Copies;
+}
+type Copies = "zero" | "some" | "unset";
+
+const tagOf = (node: unknown): unknown => (node as { tag?: unknown } | null | undefined)?.tag;
+const isReset = (node: unknown) => tagOf(node) === "!reset";
+const isOverride = (node: unknown) => tagOf(node) === "!override";
+
+/** `undefined` si no está escrito. Un número que sale de una variable no dice cuántas. */
+function copiesOf(node: unknown): Copies | undefined {
+  if (isReset(node)) return "unset";
+  if (!isScalar(node) || node.value === null || node.value === "") return undefined;
+  return node.value === "0" ? "zero" : "some";
+}
+
+function layerOf(service: unknown, walked: Walked): Layer {
   const resolve = (node: unknown) => walked.targets.get(node) ?? node;
-  const settings = walked.settings.get(resolve(service));
-  if (!settings) return false;
+  const node = resolve(service);
+  const layer: Layer = isReset(node) || isOverride(node) ? { fresh: true } : {};
+  const settings = walked.settings.get(node);
+  if (isReset(node) || !settings) return layer;
+
   const profiles = resolve(settings.get("profiles"));
-  if (isSeq(profiles) && profiles.items.length > 0) return true;
-  const deploy = walked.settings.get(resolve(settings.get("deploy")));
-  const copies = resolve(settings.get("scale") ?? deploy?.get("replicas"));
-  return isScalar(copies) && copies.value === "0";
+  if (profiles !== undefined) {
+    const any = !isReset(profiles) && isSeq(profiles) && profiles.items.length > 0;
+    layer.profiles = { any, replaces: isReset(profiles) || isOverride(profiles) };
+  }
+  const scale = copiesOf(resolve(settings.get("scale")));
+  if (scale) layer.scale = scale;
+  const deploy = resolve(settings.get("deploy"));
+  const inside = isReset(deploy) ? undefined : walked.settings.get(deploy);
+  const replicas = copiesOf(resolve(inside?.get("replicas")));
+  if (replicas) layer.replicas = replicas;
+  else if (isReset(deploy) || isOverride(deploy)) layer.replicas = "unset";
+  return layer;
+}
+
+/** Como junta Compose dos documentos: `after` sobre `before`. */
+function join(before: Layer | undefined, after: Layer): Layer {
+  if (!before || after.fresh) return after;
+  const joined: Layer = { ...before, ...after };
+  if (before.profiles && after.profiles && !after.profiles.replaces) {
+    const { any, replaces } = before.profiles;
+    joined.profiles = { any: any || after.profiles.any, replaces };
+  }
+  return joined;
+}
+
+/** Tiene algún perfil, o cero copias. `scale` manda sobre `replicas`. */
+function isOnDemand({ profiles, scale, replicas }: Layer): boolean {
+  if (profiles?.any) return true;
+  return (scale && scale !== "unset" ? scale : replicas) === "zero";
+}
+
+type Service = { kind: "service" | "dockerfile"; name: string; layer?: Layer; onDemand?: true };
+
+/**
+ * Pone `onDemand` en los servicios que `up` lee y no arranca solo, juntando en cada carpeta el
+ * archivo principal y su ajuste. Lo de los demás archivos no cuenta. `present`: los que hay, se
+ * hayan podido leer o no.
+ */
+export function withOnDemand(looked: readonly Looked[], present: ReadonlySet<FilePath>): Looked[] {
+  const byPath = new Map(looked.map((one) => [one.path, one]));
+  /** De cada archivo que `up` lee, lo que queda de cada servicio al juntarlos. */
+  const read = new Map<FilePath, Map<string, Layer>>();
+  for (const folder of new Set(looked.map(({ path }) => folderOf(path)))) {
+    const inFolder = (name: string) => (folder === "" ? name : `${folder}/${name}`);
+    const joined = new Map<string, Layer>();
+    for (const name of composeRead((one) => present.has(inFolder(one)))) {
+      const path = inFolder(name);
+      read.set(path, joined);
+      // Un documento ya juntado: el servicio se repite con la misma capa.
+      const own = new Map<string, Layer>();
+      for (const { value } of byPath.get(path)?.claims.docker ?? []) {
+        const { name: service, layer } = value as Service;
+        if (layer) own.set(service, layer);
+      }
+      for (const [service, layer] of own) joined.set(service, join(joined.get(service), layer));
+    }
+  }
+  return looked.map((one) => {
+    const { docker } = one.claims;
+    if (!docker) return one;
+    const joined = read.get(one.path);
+    const claims = docker.map(({ value, span }) => {
+      const { layer, ...service } = value as Service;
+      const layered = joined?.get(service.name);
+      const onDemand = layered && isOnDemand(layered) ? { onDemand: true as const } : {};
+      return { value: { ...service, ...onDemand }, span };
+    });
+    return { ...one, claims: { ...one.claims, docker: claims } };
+  });
 }
 
 function read(text: string): Claims | null {
@@ -194,6 +288,8 @@ function read(text: string): Claims | null {
   if (!documents) return null;
   const spans = spansOf(text);
   const claims: Claims = { docker: [], environment: [] };
+  const services: { name: string; span: ReturnType<typeof spans> }[] = [];
+  const layers = new Map<string, Layer>();
   for (const { contents } of documents) {
     const walked = walk(contents);
     if (!walked) return null;
@@ -202,9 +298,8 @@ function read(text: string): Claims | null {
       if (!isScalar(key) || typeof key.value !== "string" || !key.range) continue;
       const name = key.value.trim();
       if (name === "" || name === "<<" || name.includes("$")) continue;
-      const span = spans(key.range[0], key.range[1]);
-      const onDemand = isOnDemand(value, walked) ? { onDemand: true as const } : {};
-      claims.docker?.push({ value: { kind: "service", name, ...onDemand }, span });
+      services.push({ name, span: spans(key.range[0], key.range[1]) });
+      layers.set(name, join(layers.get(name), layerOf(value, walked)));
     }
     for (const { range } of walked.values) {
       if (!range) continue;
@@ -217,6 +312,11 @@ function read(text: string): Claims | null {
       }
     }
   }
+  // La capa va con el servicio hasta que se juntan los archivos de la carpeta.
+  claims.docker = services.map(({ name, span }) => {
+    const value: Service = { kind: "service", name, layer: layers.get(name) as Layer };
+    return { value, span };
+  });
   return claims;
 }
 

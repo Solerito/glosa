@@ -121,7 +121,7 @@ describe("datos sueltos: solo de la raíz", () => {
     expect(single(facts.license)).toEqual({
       missing: ["package.json", "pyproject.toml", "*.csproj", "LICENSE*"],
     });
-    expect(facts.scripts).toEqual({ status: "missing", lookedIn: ["package.json"] });
+    expect(facts.scripts).toEqual({ status: "missing", lookedIn: ["package.json"], sought: true });
   });
 
   it("R3: missing dice en qué archivos se ha mirado", async () => {

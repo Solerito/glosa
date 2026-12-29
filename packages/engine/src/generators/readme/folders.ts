@@ -2,6 +2,7 @@
 import type { FactList, SourceRef } from "../../model/project";
 import { flat } from "../markdown";
 import { code, type Draft, enumerate, markdownOf, type Part } from "./draft";
+import type { Searched } from "./searched";
 import { README_TEXTS as TEXTS } from "./texts";
 
 export type Item<T> = Extract<FactList<T>, { status: "found" }>["items"][number];
@@ -9,8 +10,14 @@ export type Item<T> = Extract<FactList<T>, { status: "found" }>["items"][number]
 export const itemsOf = <T>(fact: FactList<T>): Item<T>[] =>
   fact.status === "found" ? fact.items : [];
 
-export const lookedInOf = (fact: { status: string; lookedIn?: string[] }): string[] =>
-  fact.lookedIn ?? [];
+export const lookedInOf = (fact: {
+  status: string;
+  lookedIn?: string[];
+  sought?: true;
+}): Searched => ({
+  lookedIn: fact.lookedIn ?? [],
+  ...(fact.sought ? { sought: fact.sought } : {}),
+});
 
 /** `""` es la raíz. */
 export const folderOf = (path: string): string => path.slice(0, Math.max(0, path.lastIndexOf("/")));
