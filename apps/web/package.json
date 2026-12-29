@@ -16,7 +16,7 @@
   },
   "dependencies": {
     "@glosa/engine": "workspace:*",
-    "diff": "9.0.0",
+    "diff": "10.0.1",
     "dompurify": "3.5.2",
     "idb": "8.0.4",
     "markdown-it": "15.2.1",
