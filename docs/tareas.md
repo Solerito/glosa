@@ -2,7 +2,7 @@
 
 El detalle de cada tarea (archivos, dependencias, criterios y verificación) está en la sección 10 de `PLAN.md`.
 
-**Siguiente: 3.10**, lo que dejó la 3.9, con su especificación por escribir y aprobar. La 3.9, el repaso de todo lo hecho, está hecha: 24 rondas y 230 fallos apuntados (4 graves, 63 medios, 163 leves), 184 ya arreglados, 45 leves pendientes y 1 que se queda así, en `docs/specs/fase-3/3.9-repaso.md`. La fase 4 sigue bloqueada por Unai.
+**Siguiente: 3.10**, lo que dejó la 3.9. Su especificación, `docs/specs/fase-3/3.10-lo-que-dejo-la-3.9.md`, está escrita y espera la aprobación de Unai; sin ella no se programa. La 3.9, el repaso de todo lo hecho, está hecha: 24 rondas y 230 fallos apuntados (4 graves, 63 medios, 163 leves), 184 ya arreglados, 45 leves pendientes y 1 que se queda así, en `docs/specs/fase-3/3.9-repaso.md`. La fase 4 sigue bloqueada por Unai.
 
 Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `implementador-web`.
 
@@ -52,7 +52,7 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
 - **3.7** Rutas de FastAPI que faltan: `add_api_route` y `websocket` (M, y W para la prueba E2E). Añadida el 2026-12-25, al revisar Unai la 3.2. Especificación en `docs/specs/fase-3/3.7-rutas-de-fastapi-que-faltan.md`, aprobada por Unai el 2026-12-25. Depende de: 3.6. Estado: `hecha`
 - **3.8** Claves que siguen a la vista: los límites que dejó la 3.6 (M). Añadida el 2026-12-25 a petición de Unai. Especificación en `docs/specs/fase-3/3.8-claves-que-siguen-a-la-vista.md`, aprobada por Unai el 2026-12-25. Depende de: 3.7. Estado: `hecha`
 - **3.9** Repaso de todo lo hecho, de la 0.1 a la 3.8 (guardian y probador; arregla quien toque). Añadida el 2026-12-25 a petición de Unai. Depende de: 3.8. Estado: `hecha`
-- **3.10** Lo que dejó la 3.9 (M y W). Unai juntó aquí todo el 2026-12-29. Falta la especificación. Va antes de la fase 4. Depende de: 3.9. Estado: `pendiente`
+- **3.10** Lo que dejó la 3.9 (M y W). Unai juntó aquí todo el 2026-12-29. Especificación en `docs/specs/fase-3/3.10-lo-que-dejo-la-3.9.md`, sin aprobar. Va antes de la fase 4. Depende de: 3.9. Estado: `pendiente`
   - De `docs/specs/fase-3/3.9-repaso.md`: «Para Unai», con lo ya decidido en cada punto; «Decisiones por revisar», y los 45 leves `pendiente` de la tabla. Lo primero, las claves que aún se ven en un comentario (`Database password: K`), los nombres y las órdenes que faltan.
   - De la 3.8: tapar `--db-password x`, `--api-key x` y `--token x`, separados por un espacio, y `"MyPassword123"` y parecidos, dejando `my-password` y `my_secret`.
   - De la 3.7: que la ficha de función enseñe las rutas que atiende, en todos los lenguajes. Y revisar «Cambios tras aprobarla» de la 3.7 y la 3.8.
