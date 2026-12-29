@@ -1,5 +1,6 @@
 // El nombre del paquete de un import de fuera (R11 de la 2.5). Cuando el análisis no ha visto un
 // paquete declarado, lo que hay es el texto del import.
+import { withoutNodePrefix } from "../../model/conventions";
 
 /** Una dirección o unos datos escritos en el propio import. */
 const NOT_A_PACKAGE = /^(?:data|blob):|:\/\//i;
@@ -8,7 +9,7 @@ const NOT_A_PACKAGE = /^(?:data|blob):|:\/\//i;
 export function packageOf(name: string, packageName: string | null): string | null {
   if (packageName !== null) return packageName;
   if (NOT_A_PACKAGE.test(name)) return null;
-  const bare = name.startsWith("node:") ? name.slice("node:".length) : name;
+  const bare = withoutNodePrefix(name);
   // Otro prefijo, como `bun:`, se queda como está.
   if (bare.includes(":")) return bare;
   const slash = bare.indexOf("/");

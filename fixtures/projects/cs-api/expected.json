@@ -144,7 +144,7 @@
     {
       "severity": "warning",
       "code": "limit-reached",
-      "params": { "limit": "endpoints" },
+      "params": { "limit": "unread-routes" },
       "at": null
     }
   ]

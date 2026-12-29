@@ -3,7 +3,7 @@
 // `commands.ts`, en un archivo entero la orden en una línea solo se mira en cadenas y comentarios.
 import { FULL, PASSWORD, trimmed } from "./commands";
 import type { Finding } from "./finding";
-import { isWritten } from "./judge";
+import { isDisplayed, isWritten } from "./judge";
 import { closingOf, stringAt } from "./literals";
 import { zonesOf } from "./zones";
 
@@ -33,11 +33,29 @@ const VARIABLE = /^\$\$?(?:env:|[{(]|[A-Za-z_]\w*$)/;
 const PORTS = /^\d{1,5}:\d{1,5}(?:\/[a-z]{2,5})?$/;
 /** Lo que sigue a la opción cuando se habla de ella en una frase o en una ayuda. */
 const PROSE =
-  /^(?:[a-z]{3,}ly|with|to|from|and|or|the|is|for|of|option|flag|argument|parameter|when|if|in|on|are|be|this|that|will|can|must|should|your|you|via|as|by|an|not|only|instead|also|which|has|have|its|use|used|set|value|here|then|than|but|into|over|para|con|que|la|el|los|las|una|uno|por|del|como|cuando|opción)$/i;
+  /^(?:[a-z]{3,}ly|before|after|above|below|switch|prompts?|options|flags|arguments|parameters|opciones|argumentos|parámetros|with|to|from|and|or|the|is|for|of|option|flag|argument|parameter|when|if|in|on|are|be|this|that|will|can|must|should|your|you|via|as|by|an|not|only|instead|also|which|has|have|its|use|used|set|value|here|then|than|but|into|over|para|con|que|la|el|los|las|una|uno|por|del|como|cuando|opción)$/i;
+
+/** Antes de una opción en una columna de ayuda solo van el margen y su forma corta. */
+// En un comentario el guion del margen ya no está: la forma corta puede llegar sin él.
+const HELP_HEAD = /^[ \t]{0,40}(?:-?[A-Za-z],[ \t]{1,4})?$/;
+/** El hueco de la columna y, tras la primera palabra de la descripción, otra en minúsculas. */
+const COLUMN = /^(?:\t|[ \t]{2})/;
+const DESCRIBED = /[ \t]{1,4}\p{Ll}+(?![\p{L}\p{N}_-])/uy;
+
+/** `--password    Database password`: lo que sigue describe la opción (fallo 218 de la 3.9). */
+function isHelp(text: string, at: number, sign: string, { start, value }: Written): boolean {
+  if (!COLUMN.test(sign) || !isDisplayed(value)) return false;
+  const line = text.slice(Math.max(0, at - 60), at);
+  const newline = line.lastIndexOf("\n");
+  if ((newline < 0 && at > 60) || !HELP_HEAD.test(line.slice(newline + 1))) return false;
+  DESCRIBED.lastIndex = start + value.length;
+  return DESCRIBED.test(text);
+}
 
 const MAX_COMMAND = 300;
 const MAX_WORDS = 30;
 const MAX_STRING = 500;
+const MAX_EXPRESSION = 200;
 
 interface Written {
   start: number;
@@ -126,7 +144,8 @@ function* passwordWords(command: string, words: readonly Word[]) {
   for (let at = 0; at < words.length; at += 1) {
     const { text, start } = words[at] as Word;
     // Las opciones de `sshpass` van antes de la orden que lanza; las de ella no son suyas.
-    if (isSshpass && !text.startsWith("-")) return;
+    // En una lista, lo que no es un texto deja un hueco: no se sabe qué es.
+    if (isSshpass && text !== "" && !text.startsWith("-")) return;
     if (text === "-p" && (isDocker || isSshpass)) {
       const next = words[at + 1];
       if (next) yield { word: next, skip: 0, isLoose: true };
@@ -145,13 +164,38 @@ function* passwordWords(command: string, words: readonly Word[]) {
 const startsAnother = (command: string, word: string): boolean =>
   command === "docker" ? false : /^(?:mysql|mysqldump|mariadb|sshpass)$/.test(word);
 
+/**
+ * Dónde acaba el argumento que no es un texto, como `os.environ["HOST"]` o `os.getenv("H", "db")`
+ * (fallo 119 de la 3.9): en la coma o el cierre que no es suyo.
+ */
+function expressionEnd(text: string, from: number): number {
+  const stop = Math.min(text.length, from + MAX_EXPRESSION);
+  let depth = 0;
+  let at = from;
+  while (at < stop) {
+    const char = text.charAt(at);
+    if (char === '"' || char === "'" || char === "`") {
+      const close = closingOf(text, at + 1, char, false, stop);
+      if (close < 0) break;
+      at = close + 1;
+      continue;
+    }
+    if (char === "(" || char === "[" || char === "{") depth += 1;
+    else if (char === ")" || char === "]" || char === "}") {
+      if (depth === 0) return at;
+      depth -= 1;
+    } else if (depth === 0 && (char === "," || char === "\n")) return at;
+    at += 1;
+  }
+  return from;
+}
+
 /** Los textos de una lista de argumentos a partir de `from`; una variable deja su hueco. */
 function listAfter(text: string, from: number, command: string): Word[] {
   const words: Word[] = [];
   let at = from;
   let isOpened = false;
   const blank = /[ \t\r\n]{0,80}/y;
-  const other = /[\w.$[\]()]{1,60}/y;
   const skip = (after: number) => {
     blank.lastIndex = after;
     blank.exec(text);
@@ -176,10 +220,10 @@ function listAfter(text: string, from: number, command: string): Word[] {
       at = literal.next;
       continue;
     }
-    other.lastIndex = at;
-    if (!other.test(text)) break;
+    const end = expressionEnd(text, at);
+    if (end === at) break;
     words.push({ start: at, text: "" });
-    at = other.lastIndex;
+    at = end;
   }
   return words;
 }
@@ -298,7 +342,9 @@ export function optionKeys(text: string, found: Finding[], isCode: boolean): voi
   for (const match of text.matchAll(PASSWORD_OPTION)) {
     const [whole, sign] = match;
     const value = written(text, match.index + whole.length);
-    if (isText(value.start)) take(found, value, sign !== "=");
+    if (isText(value.start) && !isHelp(text, match.index, sign ?? "", value)) {
+      take(found, value, sign !== "=");
+    }
   }
   isText = prose();
   for (const { at, isLoose } of commandValues(text)) {

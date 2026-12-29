@@ -2,7 +2,7 @@
 // sentencia solo se lee lo que cambia las tablas; los valores se saltan sin guardarlos.
 import type { DataEntity, Diagnostic } from "../../model/project";
 import { type PROBLEMS, Report } from "./report";
-import { Cursor, commaItems, isSign, refOf } from "./sql-cursor";
+import { Cursor, commaItems, isNameToken, isSign, refOf } from "./sql-cursor";
 import { ALTER_MODIFIERS, type Statement, statements, type Token, tokensOf } from "./sql-lexer";
 import { type Column, type Constraint, type Ref, SqlSchema, type Table } from "./sql-tables";
 
@@ -49,6 +49,15 @@ const SHAPES = new Set([
   ...["GEOMETRY", "POINT", "LINESTRING", "POLYGON", "MULTIPOINT", "MULTILINESTRING"],
   ...["MULTIPOLYGON", "GEOMETRYCOLLECTION"],
 ]);
+/** Las que van entre la clase de un índice y su paréntesis, sin ser su nombre. */
+const INDEX_WORDS = ["KEY", "INDEX", "CLUSTERED", "NONCLUSTERED", "COLUMNSTORE"];
+/** Lo que sigue al nombre de una columna y no al de un índice: `key check (…)`. */
+const COLUMN_RULES = [
+  ...["CHECK", "DEFAULT", "REFERENCES", "AS", "GENERATED", "CONSTRAINT", "COLLATE"],
+  ...["NOT", "NULL", "PRIMARY"],
+];
+/** Con una de estas, un `INDEX` de SQL Server: detrás del tipo de una columna no van. */
+const CLUSTERING = ["CLUSTERED", "NONCLUSTERED", "COLUMNSTORE"];
 /** Las que SQLite crea para sí. */
 const OWN_TABLE = /^sqlite_/i;
 /** En una sentencia `DO` o en un `EXEC`, el SQL va dentro de una cadena y no se lee. */
@@ -151,11 +160,15 @@ class Reader {
     let temporary = false;
     let replaces = false;
     let virtual = false;
-    while (!cursor.done && !cursor.is("TABLE")) {
+    while (!cursor.done && !["TABLE", "VIEW", "SEQUENCE"].some((word) => cursor.is(word))) {
       const word = cursor.next()?.upper;
       temporary ||= word === "TEMP" || word === "TEMPORARY";
       replaces ||= word === "REPLACE";
       virtual ||= word === "VIRTUAL";
+    }
+    if (cursor.take("VIEW") || cursor.take("SEQUENCE")) {
+      this.notATable(cursor);
+      return;
     }
     if (!cursor.take("TABLE")) return;
     const ifNot = cursor.take("IF", "NOT", "EXISTS");
@@ -202,6 +215,13 @@ class Reader {
       this.problem("copy", table.name);
     }
     this.tableItems(table, body);
+  }
+
+  /** Un `ALTER TABLE` de una vista o una secuencia no es de una tabla que falte. */
+  private notATable(cursor: Cursor): void {
+    cursor.take("IF", "NOT", "EXISTS");
+    const ref = cursor.tableName();
+    if (ref && !this.schema.find(ref)) this.schema.ignore(ref);
   }
 
   /** `CREATE UNIQUE INDEX` de columnas sueltas y sin `WHERE`: es un `UNIQUE`. */
@@ -295,9 +315,13 @@ class Reader {
     } else if (cursor.take("UNIQUE")) {
       let own: string | null = null;
       while (!cursor.done && !cursor.sign("(")) {
+        if (cursor.take("NULLS", "DISTINCT") || cursor.take("NULLS", "NOT", "DISTINCT")) continue;
+        if (cursor.take("USING")) {
+          cursor.next();
+          continue;
+        }
         const token = cursor.next() as Token;
-        if (!["KEY", "INDEX", "CLUSTERED", "NONCLUSTERED"].includes(token.upper))
-          own ??= token.text;
+        if (!INDEX_WORDS.includes(token.upper)) own ??= token.text;
       }
       const columns = this.columnList(table, cursor);
       if (columns) {
@@ -312,11 +336,24 @@ class Reader {
         return;
       }
       this.references(table, cursor, columns, name);
+    } else if (isInlineIndex(cursor) && cursor.is("UNIQUE", 2)) {
+      this.uniqueIndex(table, cursor);
     } else if (cursor.is("CHECK") || cursor.is("EXCLUDE") || cursor.is("DEFAULT")) {
       const used = name ?? `${table.name}_check`;
       this.schema.constrain(table, { kind: "other", dead: false }, used);
     }
     // Lo demás son índices.
+  }
+
+  /** `INDEX ix UNIQUE … (…)`: sus columnas no se repiten, salvo que lleve `WHERE`. */
+  private uniqueIndex(table: Table, cursor: Cursor): void {
+    cursor.take("INDEX");
+    const name = cursor.identifier();
+    while (!cursor.done && !cursor.sign("(")) cursor.next();
+    const columns = this.columnList(table, cursor);
+    if (columns && !cursor.rest().some(({ upper }) => upper === "WHERE")) {
+      this.schema.constrain(table, { kind: "unique", columns, dead: false }, name);
+    }
   }
 
   /** `null` si no se entiende o nombra columnas que no están; ya queda dicho. */
@@ -538,7 +575,7 @@ class Reader {
     }
     if (cursor.take("PRIMARY", "KEY")) {
       if (table.primary) table.primary.dead = true;
-    } else if (cursor.take("INDEX") || cursor.take("KEY")) {
+    } else if (namesIndex(cursor) && (cursor.take("INDEX") || cursor.take("KEY"))) {
       this.schema.dropIndex(cursor.identifier() ?? "", table);
     } else if (!["CHECK", "DEFAULT", "PARTITION"].some((word) => cursor.is(word))) {
       cursor.take("COLUMN");
@@ -628,7 +665,9 @@ class Reader {
   }
 
   private rename(table: Table, cursor: Cursor): void {
-    const isIndex = cursor.take("INDEX") || cursor.take("KEY");
+    // `RENAME key TO clave` es una columna; `RENAME KEY a TO b`, un índice.
+    const isColumn = cursor.is("TO", 1) && cursor.peek(3) === undefined;
+    const isIndex = !isColumn && (cursor.take("INDEX") || cursor.take("KEY"));
     if (isIndex || cursor.take("CONSTRAINT")) {
       const from = cursor.identifier() ?? "";
       cursor.take("TO");
@@ -704,6 +743,10 @@ class Reader {
       this.dropIndex(cursor);
       return;
     }
+    if (cursor.take("SCHEMA")) {
+      this.dropSchemas(cursor);
+      return;
+    }
     const temporary = cursor.take("TEMPORARY");
     if (!cursor.take("TABLE")) return;
     cursor.take("IF", "EXISTS");
@@ -717,6 +760,18 @@ class Reader {
       // Borrar lo que no está deja el esquema igual.
       const table = this.schema.find(ref);
       if (table) this.schema.drop(table);
+    }
+  }
+
+  /** Solo con `CASCADE` se lleva sus tablas; sin él, un esquema con tablas no se puede borrar. */
+  private dropSchemas(cursor: Cursor): void {
+    cursor.take("IF", "EXISTS");
+    const rest = cursor.rest();
+    if (!rest.some(({ upper }) => upper === "CASCADE")) return;
+    for (const item of commaItems(rest)) {
+      const name = new Cursor(item).identifier();
+      // Delante de un nombre cualquiera, `refOf` sabe cuál es el esquema por defecto.
+      if (name !== null) this.schema.dropSchema(refOf([name, ""], false).schema);
     }
   }
 
@@ -772,6 +827,17 @@ function keepSchema(from: Ref, to: Ref): Ref {
   return { name: `${from.schema}.${to.name}`, schema: from.schema, quoted: to.quoted };
 }
 
+/**
+ * `INDEX ix CLUSTERED …`, `INDEX ix UNIQUE NONCLUSTERED …` o `INDEX ix UNIQUE (…)`, de SQL Server.
+ * Solo con `INDEX`: una columna sí puede llamarse `key`.
+ */
+function isInlineIndex(cursor: Cursor): boolean {
+  if (!cursor.is("INDEX") || !isNameToken(cursor.peek(1))) return false;
+  const isUnique = cursor.is("UNIQUE", 2);
+  const at = isUnique ? 3 : 2;
+  return CLUSTERING.some((word) => cursor.is(word, at)) || (isUnique && cursor.sign("(", at));
+}
+
 /** Si lo que empieza aquí es una restricción y no una columna. */
 function isTableConstraint(cursor: Cursor): boolean {
   if (cursor.is("PRIMARY")) return cursor.is("KEY", 1);
@@ -779,15 +845,26 @@ function isTableConstraint(cursor: Cursor): boolean {
   if (cursor.is("CHECK")) return cursor.sign("(", 1);
   if (cursor.is("DEFAULT")) return true;
   if (cursor.is("EXCLUDE")) return cursor.is("USING", 1) || cursor.sign("(", 1);
-  if (cursor.is("FULLTEXT") || cursor.is("SPATIAL")) return cursor.is("KEY", 1) || isIndex(cursor);
+  if (cursor.is("FULLTEXT") || cursor.is("SPATIAL")) {
+    return cursor.is("KEY", 1) || cursor.is("INDEX", 1) || isIndex(cursor);
+  }
   if (cursor.is("UNIQUE")) {
+    const isNulls = cursor.is("DISTINCT", 2) || (cursor.is("NOT", 2) && cursor.is("DISTINCT", 3));
     return (
-      ["KEY", "INDEX", "CLUSTERED", "NONCLUSTERED"].some((word) => cursor.is(word, 1)) ||
+      INDEX_WORDS.some((word) => cursor.is(word, 1)) ||
+      (cursor.is("NULLS", 1) && isNulls) ||
       isIndex(cursor)
     );
   }
+  // `PERIOD FOR SYSTEM_TIME (a, b)`.
+  if (cursor.is("PERIOD") && cursor.is("FOR", 1) && cursor.sign("(", 3)) return true;
+  if (isInlineIndex(cursor)) return true;
   return (cursor.is("KEY") || cursor.is("INDEX") || cursor.is("PERIOD")) && isIndex(cursor);
 }
+
+/** En `DROP KEY u` se nombra un índice; en `DROP key`, `key` es la columna. */
+const namesIndex = (cursor: Cursor): boolean =>
+  cursor.peek(1) !== undefined && !cursor.is("CASCADE", 1) && !cursor.is("RESTRICT", 1);
 
 /**
  * `KEY (a)` y `KEY nombre (a)` son índices; `key varchar(10)`, una columna: lo que distingue es que
@@ -799,7 +876,11 @@ function isIndex(cursor: Cursor): boolean {
   if (cursor.is("ENUM", at) || cursor.is("SET", at)) return false;
   const isShape = cursor.is("GEOMETRY", at) || cursor.is("GEOGRAPHY", at);
   if (isShape && SHAPES.has(cursor.peek(at + 2)?.upper ?? "")) return false;
+  if (COLUMN_RULES.some((word) => cursor.is(word, at))) return false;
   if (!cursor.sign("(", at)) at += 1;
+  // `INDEX ix NONCLUSTERED (…)` o `CLUSTERED COLUMNSTORE`: como mucho dos palabras.
+  for (let word = 0; word < 2 && INDEX_WORDS.some((name) => cursor.is(name, at)); word += 1)
+    at += 1;
   if (cursor.is("USING", at)) at += 2;
   if (!cursor.sign("(", at)) return false;
   const inside = cursor.peek(at + 1);

@@ -7,6 +7,8 @@ export interface Target {
   file: string;
   /** `null`: la página entera. */
   anchor: string | null;
+  /** El título de un símbolo, si su nombre no basta. */
+  title?: string;
 }
 
 export interface Targets {

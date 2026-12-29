@@ -1,6 +1,6 @@
 "use client";
 
-import type { StoredProject } from "@glosa/engine";
+import type { StoredProject, SymbolKind } from "@glosa/engine";
 import {
   type KeyboardEvent,
   useDeferredValue,
@@ -12,8 +12,9 @@ import {
   useState,
 } from "react";
 import { goTo } from "../navigation/fragment";
+import { loadReference } from "../project/reference";
 import { buildSearchIndex, type Hit, type SearchIndex, searchDocuments } from "../search";
-import { referenceTexts, searchTexts } from "../texts/es-reference";
+import { agreeing, referenceTexts, searchTexts } from "../texts/es-reference";
 import { Button } from "./button";
 import { formatNumber } from "./screens/format";
 
@@ -26,9 +27,24 @@ function loadIndex(project: StoredProject): Promise<SearchIndex> {
   let index = indexes.get(project);
   if (!index) {
     // En otra tarea: el panel se pinta antes de recorrer el modelo.
-    index = new Promise((resolve) => setTimeout(resolve)).then(() =>
-      buildSearchIndex(searchDocuments(project.model)),
-    );
+    index = new Promise((resolve) => setTimeout(resolve))
+      .then(() =>
+        loadReference(project).catch(() => {
+          // Sin el motor se busca igual, sin los `@fileoverview`. No se guarda: la próxima vez
+          // se vuelve a probar.
+          indexes.delete(project);
+          return null;
+        }),
+      )
+      .then((data) =>
+        buildSearchIndex(
+          searchDocuments(
+            project.model,
+            data ? [...data.files.values()].flatMap(({ module }) => module ?? []) : undefined,
+            (id) => data?.symbols.get(id)?.symbol.title,
+          ),
+        ),
+      );
     indexes.set(project, index);
   }
   return index;
@@ -175,7 +191,10 @@ export function SearchDialog({ project, onClose }: SearchDialogProps) {
                 {hit.name}
               </span>
               <span className="block text-faded text-sm">
-                {kindOf(hit.kind)}. <span translate="no">{hit.path}</span>
+                {kindOf(hit.kind)}
+                {hit.isStatic &&
+                  `, ${agreeing(hit.kind as SymbolKind, referenceTexts.modifiers.static)}`}
+                . <span translate="no">{hit.path}</span>
               </span>
               {hit.summary && <span className="block truncate text-sm">{hit.summary}</span>}
             </div>

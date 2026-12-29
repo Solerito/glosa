@@ -3,17 +3,19 @@
 // ningún lenguaje entero: sigue los signos que comparten los cuatro. Solo avanza, con tope de
 // profundidad y de caracteres, y un corchete sin cerrar no se lleva las líneas siguientes.
 import { type Finding, isDone, newGroup } from "./finding";
-import { accepts, type Mode } from "./judge";
+import { accepts, isFragment, type Mode } from "./judge";
 import {
   closesOuter,
   finder,
   isQuote,
   type Literal,
   literalAt,
+  newWalk,
   quoteAt,
   skipBlank,
+  type Walk,
 } from "./literals";
-import { ENDS_AS_KEY } from "./names";
+import { ENDS_AS_KEY, ENV_READER, isLookupName } from "./names";
 
 /** Un texto fijo del valor. */
 export interface Piece {
@@ -43,11 +45,13 @@ export interface Source {
   budget: number;
   /** Hasta dónde ha llegado alguna lectura: lo que hay más allá es nuevo y no se descuenta. */
   covered: number;
-  /** Por comilla, hasta dónde se sabe que no se cierra ninguna. */
-  unclosed: Map<string, number>;
+  /** Por comilla, el tramo en el que se sabe que no se cierra ninguna. */
+  unclosed: Map<string, readonly [number, number]>;
   /** Dónde están el siguiente fin de línea y el siguiente fin de comentario. */
   lineEnd: (from: number) => number;
   commentEnd: (from: number) => number;
+  /** Por dónde ya se ha pasado saltando blancos y comentarios. */
+  walk: Walk;
   /** Las siguientes comillas de cada clase. */
   quotes: readonly ((from: number) => number)[];
   /** Los textos ya recogidos sin presupuesto (comilla y dónde sigue), para no releerlos. */
@@ -69,6 +73,7 @@ export const sourceOf = (text: string, extended: boolean): Source => ({
   unclosed: new Map(),
   lineEnd: finder(text, "\n"),
   commentEnd: finder(text, "*/"),
+  walk: newWalk(),
   quotes: ['"', "'", "`"].map((quote) => finder(text, quote)),
   collected: new Map(),
 });
@@ -83,12 +88,14 @@ function endOfLine(source: Source, at: number, stop: number): number {
 function literalFrom(source: Source, at: number, stop: number): Literal | null {
   const { text, extended, unclosed } = source;
   const quote = text.charAt(at);
-  if (at < (unclosed.get(quote) ?? 0)) return null;
+  // Solo desde la que falló: las de antes, en otra línea, pueden cerrarse (fallo 27 de la 3.9).
+  const known = unclosed.get(quote);
+  if (known && at >= known[0] && at < known[1]) return null;
   const found = literalAt(text, at, extended, stop);
   if (!found) {
     // Si lo ha cortado el tope de esta lectura, otra puede llegar más lejos.
     const end = endOfLine(source, at, stop);
-    if (end < stop || stop === text.length) unclosed.set(quote, end);
+    if (end < stop || stop === text.length) unclosed.set(quote, [at, end]);
   }
   return found;
 }
@@ -108,7 +115,11 @@ const DESCRIPTIVE = new Set(
     "secretname region dbcolumn dbtable verbosename relatedname"
   ).split(" "),
 );
-const DEFAULT_LABEL = /^(?:default|defaultvalue|defaultfactory)$/;
+/** La suma de comprobación de un paquete, como `sha512-…`, en su campo `integrity` (R12 de la 3.6). */
+const CHECKSUM = /^sha\d{1,3}-[A-Za-z0-9+/]{20,}={0,2}$/;
+const isChecksum = (keys: readonly Key[]): boolean =>
+  keys.every((key) => key.every(({ text }) => CHECKSUM.test(text)));
+const DEFAULT_LABEL = /^(?:default|defaultvalue|defaultfactory|fallback)$/;
 const SILENT_LABEL = /^(?:encoding|algorithm|algorithms|alias)$/;
 
 /** Las funciones que solo envuelven su primer argumento. */
@@ -121,13 +132,24 @@ const CONTAINERS =
   /^(?:set|frozenset|list|tuple|dict|freeze|of|Set|Map|List|HashSet|Array|Dictionary)$/;
 /** Las que leen algo por su nombre: el primer texto es el nombre y los demás, el respaldo. */
 const READERS =
-  /^(?:getenv|environ|env|config|get|getItem|getattr|setdefault|require|import|ref|has|GetValue|GetSection|GetEnvironmentVariable|GetConnectionString|getElementById|querySelector|querySelectorAll|getByTestId|getByLabelText|getByPlaceholderText|getByRole|getByText|findByTestId|locator)$/;
+  /^(?:getenv|environ|env|config|get|getItem|getattr|setdefault|pop|require|import|ref|has|GetValue|GetSection|GetEnvironmentVariable|GetConnectionString|getElementById|querySelector|querySelectorAll|getByTestId|getByLabelText|getByPlaceholderText|getByRole|getByText|findByTestId|locator)$/;
+/**
+ * De estas, el nombre es el primer argumento, sea o no un texto: en `get(ENV_VAR, "x")`, lo escrito
+ * es el respaldo. De `getattr`, los dos primeros. De las demás, el primer texto.
+ */
+const NAMED_FIRST =
+  /^(?:getenv|environ|env|str|config|get|getItem|setdefault|pop|GetValue|GetEnvironmentVariable|GetConnectionString)$/;
+/** Lo que envuelve a un tipo anotado. */
+const ANNOTATED = /(?:^|\.)Annotated$/;
+/** Cuánto se mira dentro de unos corchetes para saber si hay un tipo anotado. */
+const ANNOTATED_REACH = 200;
 const JOINERS = /^(?:join|Join|concat|Concat)$/;
 
 const WORD = /[A-Za-z_$][\w$]*/y;
 const NUMBER = /\d[\w.]*/y;
+// El `ref` de Vue puede llevar su tipo, `ref<string | null>("…")`: va con él.
 const UNARY =
-  /(?:!(?!=)|\.\.\.|[-+*&~]{1,3}(?![=/])|(?:await|async|not|ref|yield|typeof)(?![\w$]))/y;
+  /(?:!(?!=)|\.\.\.|[-+*&~]{1,3}(?![=/])|ref<[\w.?, [\]<>|]{0,80}>(?=\()|(?:await|async|not|ref|yield|typeof)(?![\w$]))/y;
 /**
  * Al principio de una línea dentro de un corchete puede ir la marca de un comentario. Se salta si
  * lo que sigue parece parte del valor, como en una lista escrita dentro de un comentario; si no, la
@@ -140,8 +162,22 @@ const CONTINUES =
   /(?:\+(?![+=])|\?(?![?.=])|:(?!:)|\.(?=[A-Za-z_])|\|\||\?\?|&&|(?:if|else|or|and)\b)/y;
 /** Una tira sin nada que pueda abrir, cerrar o separar algo: se salta de una vez. */
 const PLAIN = /[^"'`()[\]{}\\\n/#,;]+/y;
-/** Delante de una comilla que abre una cadena no va una palabra, salvo su letra. */
-const OPENS = /(?:^|[^\w])[rRbBuUfF]{0,2}$/;
+const WORD_CHAR = /\w/;
+const QUOTE_LETTER = /[rRbBuUfF]/;
+/**
+ * Delante de una comilla que abre una cadena no va una palabra, salvo su letra. Sin cortar el texto:
+ * se pregunta por cada comilla de uno enorme.
+ */
+function opensAt(text: string, at: number): boolean {
+  for (let back = at - 1; back >= at - 3; back -= 1) {
+    const char = text.charAt(back);
+    if (back < 0 || !WORD_CHAR.test(char)) return true;
+    if (!QUOTE_LETTER.test(char)) return false;
+  }
+  return false;
+}
+/** El `:` que convierte lo anterior en el nombre de un campo. */
+const FIELD_SIGN = /[ \t]{0,20}:/y;
 /** Detrás de esto, al final de una línea, el valor sigue en la siguiente. */
 const UNFINISHED = /[+\-*%|&?:=(,<>]/;
 /** Lo que separa un respaldo de lo anterior: cada lado es una clave. */
@@ -153,7 +189,7 @@ const COMPARISON =
   /(?:===|!==|==|!=|<=>|<=|>=|<(?![<=/])|>(?![>=])|(?:instanceof|is[ \t]+not|is|not[ \t]+in|in)(?![\w$]))/y;
 /** Cualquier otro signo. Con `//` empieza un comentario. */
 const SIGN = /(?:>>>=?|<<=?|>>=?|\*\*=?|&&=|\|\|=|\?\?=|->|::|:=|\/(?!\/)=?|[-+*%^&|~!@.]=?)/y;
-const GENERIC = /<[\w.?, [\]<>]{0,80}>(?=[ \t\r\n]{0,40}[({[])/y;
+const GENERIC = /<(?:[\w.?, [\]<>]|(?<!\|)\|(?!\|)){0,80}>(?=[ \t\r\n]{0,40}[({[])/y;
 const CAST = /[ \t]{0,10}(?:const|[A-Za-z_$][\w.$]{0,60}(?:<[^<>\n]{0,60}>)?(?:\[\]){0,4})/y;
 const UNION = /[ \t]{0,10}(?:["'`(]|(?:null|undefined|string|number)\b)/y;
 
@@ -211,6 +247,9 @@ function append<T>(into: T[], from: readonly T[]): T[] {
   for (const each of from) into.push(each);
   return into;
 }
+
+const isLookup = (keys: readonly Key[]): boolean =>
+  keys.every((key) => isLookupName(key.map(({ text }) => text).join("")));
 
 const keysOf = (items: readonly Item[]): Key[] => {
   const keys: Key[] = [];
@@ -289,17 +328,41 @@ export class ValueReader {
     return keys.map((key) => key.filter((piece) => piece.start < limit)).filter((key) => key[0]);
   }
 
-  /** Sin una comilla a su alcance no hay nada que tapar, y no se lee. */
-  value(): Key[] {
-    const isNear = this.source.quotes.some((next) => {
+  private get isNearQuote(): boolean {
+    return this.source.quotes.some((next) => {
       const quote = next(this.from);
       // Con el presupuesto gastado, la comilla tiene que estar cerca.
       return quote >= 0 && quote < this.stop;
     });
-    if (!isNear) return [];
+  }
+
+  /** Sin una comilla a su alcance no hay nada que tapar, y no se lee. */
+  value(): Key[] {
+    if (!this.isNearQuote) return [];
     // Sin presupuesto no se entiende el valor: se recogen sus textos (R13).
     if (this.isSpent) return this.firstLine(this.collect(true, false));
     return this.finish(append(this.expression(0, false), this.beyond));
+  }
+
+  /** Solo el operando de aquí, sin lo que se le sume o lo siga: lo que se compara. */
+  single(): Key[] {
+    return this.added(() => this.operand(0, false));
+  }
+
+  /** Lo que sigue a un operando ya leído: su respaldo o sus ramas. */
+  rest(): Key[] {
+    return this.added(() => this.expression(0, false, false));
+  }
+
+  /** Un argumento de una llamada: acaba en su coma o en el paréntesis. */
+  argument(): Key[] {
+    return this.added(() => this.expression(0, true));
+  }
+
+  /** Para las formas que solo añaden: sin presupuesto, no vuelven a leer. */
+  private added(read: () => Key[]): Key[] {
+    if (this.isSpent || !this.isNearQuote) return [];
+    return this.finish(append(read(), this.beyond));
   }
 
   private get isOver(): boolean {
@@ -323,7 +386,7 @@ export class ValueReader {
 
   /** Salta blancos y comentarios; dentro de un corchete, también líneas. */
   private blank(multiline: boolean): void {
-    const { commentEnd, lineEnd } = this.source;
+    const { commentEnd, lineEnd, walk } = this.source;
     const { stop } = this;
     this.at = skipBlank(this.text, this.at, {
       lines: multiline,
@@ -331,6 +394,7 @@ export class ValueReader {
       commentEnd,
       lineEnd,
       leader: LEADER,
+      walk,
     });
   }
 
@@ -383,9 +447,9 @@ export class ValueReader {
     const { start, end, fixed: text } = found;
     const sign = this.before(quote);
     const isCompared = this.text.charAt(sign) === "=" && /[=!]/.test(this.text.charAt(sign - 1));
-    const isField =
-      /[{,]/.test(this.text.charAt(sign)) &&
-      /^[ \t]{0,20}:/.test(this.text.slice(found.next, found.next + 21));
+    FIELD_SIGN.lastIndex = found.next;
+    const before = this.text.charAt(sign);
+    const isField = (before === "{" || before === ",") && FIELD_SIGN.test(this.text);
     if (end <= start || isCompared || isField) return;
     keys.push([{ start, end, text, mode: "item", gap: false, mixed: false }]);
   }
@@ -403,7 +467,7 @@ export class ValueReader {
       if (depth === 0 && (char === ")" || char === "]" || char === "}")) return keys;
       if (depth === 0 && stopsAtComma && (char === "," || char === ";")) return keys;
       // `don't` y `12"` no abren una cadena; `b"…"`, sí.
-      if (isQuote(char) && OPENS.test(this.text.slice(Math.max(0, this.at - 3), this.at))) {
+      if (isQuote(char) && opensAt(this.text, this.at)) {
         if (this.closes(this.at)) return keys;
         this.collectLiteral(keys);
         continue;
@@ -462,7 +526,9 @@ export class ValueReader {
         this.at += 1;
         this.blank(true);
         const value = this.expression(depth + 1, true);
-        if (!DESCRIPTIVE.has(label)) items.push({ label, keys: value });
+        if (!DESCRIPTIVE.has(label) && !(label === "integrity" && isChecksum(value))) {
+          items.push({ label, keys: value });
+        }
         this.blank(true);
       } else items.push({ label: null, keys });
       if (this.char() !== close && this.char() !== ",") this.collect(true, true);
@@ -569,7 +635,7 @@ export class ValueReader {
    * Añade a `receiver` lo que aporta la llamada, sin copiarlo: en `a().b().c()…` copiar en cada
    * paso es cuadrático. Devuelve si al final hay que unir los trozos.
    */
-  private call(name: string, receiver: Key[], depth: number): boolean {
+  private call(name: string, receiver: Key[], depth: number, isTyped = false): boolean {
     const items = this.elements(")", depth);
     const last = name.slice(name.lastIndexOf(".") + 1);
     const owner = name.slice(0, Math.max(0, name.lastIndexOf(".")));
@@ -582,8 +648,9 @@ export class ValueReader {
       return true;
     }
     const arguments_: Key[] = [];
-    if (/(?:^|\.)env\.str$/.test(name)) append(arguments_, this.fallbacks(items, defaults));
-    else if (
+    if (/(?:^|\.)env\.str$/.test(name)) {
+      append(arguments_, this.fallbacks(name, items, defaults));
+    } else if (
       WRAPPERS.test(last) ||
       FIELDS.test(last) ||
       DECODERS.test(last) ||
@@ -592,8 +659,9 @@ export class ValueReader {
       append(arguments_, positional[0]?.keys ?? []);
       append(arguments_, defaults);
     } else if (CONTAINERS.test(last)) append(arguments_, inMode(keysOf(items), "item", "direct"));
-    else if (READERS.test(last)) append(arguments_, this.fallbacks(items, defaults));
-    else if (last === "default") append(arguments_, keysOf(items));
+    else if (READERS.test(last)) {
+      append(arguments_, this.fallbacks(name, items, defaults, isTyped));
+    } else if (last === "default") append(arguments_, keysOf(items));
     else {
       for (const item of items) {
         if (item.label !== null && SILENT_LABEL.test(item.label)) continue;
@@ -605,22 +673,53 @@ export class ValueReader {
     return false;
   }
 
-  /** De una lectura por nombre, todo menos el primer texto, que es el nombre. */
-  private fallbacks(items: readonly Item[], defaults: readonly Key[]): Key[] {
+  /** De una lectura por nombre, todo menos el nombre. */
+  private fallbacks(
+    called: string,
+    items: readonly Item[],
+    defaults: readonly Key[],
+    isTyped = false,
+  ): Key[] {
+    const reader = called.slice(called.lastIndexOf(".") + 1);
+    // Solo en `get(sección, "nombre")` puede no ser el respaldo lo que sigue al nombre: con un tipo,
+    // en `GetValue` o `setdefault` lo es siempre, y en una variable de entorno también.
+    const isOption = reader === "get" && !isTyped && !ENV_READER.test(called);
     const keys: Key[] = [];
-    let named = false;
+    let names = reader === "getattr" ? 2 : NAMED_FIRST.test(reader) ? 1 : 0;
+    let named = names > 0;
+    let isWritten = false;
     for (const item of items) {
       if (item.label !== null) continue;
-      if (!named && item.keys.length > 0) named = true;
-      else append(keys, item.keys);
+      // Hasta la 3.9, el primer texto era el nombre: si además lo parece, no es un respaldo.
+      const isFirst = !isWritten && item.keys.length > 0;
+      isWritten ||= item.keys.length > 0;
+      if (names > 0) names -= 1;
+      else if (!named && item.keys.length > 0) named = true;
+      else if (!(isFirst && isOption && isLookup(item.keys))) append(keys, item.keys);
     }
     return append(keys, defaults);
+  }
+
+  /**
+   * Los corchetes de detrás de un nombre. En `Annotated[str, Field("x")]`, lo que sigue al tipo es
+   * parte del valor; en los demás, un índice.
+   */
+  private subscript(name: string, keys: Key[], depth: number): void {
+    const isAnnotated = ANNOTATED.test(name);
+    const inside = this.text.slice(this.at, this.at + ANNOTATED_REACH);
+    if (depth >= MAX_DEPTH || !(isAnnotated || inside.includes("Annotated["))) {
+      this.skipIndex();
+      return;
+    }
+    const items = this.elements("]", depth + 1);
+    append(keys, keysOf(isAnnotated ? items.slice(1) : items));
   }
 
   /** Lo que sigue a un operando: campos, llamadas, índices y conversiones de tipo. */
   private postfix(keys: Key[], written: string, depth: number, inside: boolean): Key[] {
     let name = written;
     let joins = false;
+    let isTyped = false;
     const done = () => (joins ? joined(keys) : keys);
     while (!this.isOver) {
       const back = this.at;
@@ -640,12 +739,14 @@ export class ValueReader {
         const member = this.take(WORD);
         // Solo importa el final: entero, en una cadena de llamadas crece sin parar.
         if (member !== null) name = `${name}.${member}`.slice(-MAX_LABEL);
-      } else if (char === "<" && isAttached && this.take(GENERIC) !== null) continue;
-      else if (char === "(" && isAttached) {
-        joins = this.call(name, keys, depth) || joins;
+      } else if (char === "<" && isAttached && this.take(GENERIC) !== null) {
+        isTyped = true;
+      } else if (char === "(" && isAttached) {
+        joins = this.call(name, keys, depth, isTyped) || joins;
+        isTyped = false;
         name = `${name}()`.slice(-MAX_LABEL);
         this.lastQuote = "";
-      } else if (char === "[" && isAttached) this.skipIndex();
+      } else if (char === "[" && isAttached) this.subscript(name, keys, depth);
       else if (char === "!" && this.char(1) !== "=") this.at += 1;
       else if (this.word("as") || this.word("satisfies")) {
         this.at += this.word("as") ? 2 : 9;
@@ -742,13 +843,13 @@ export class ValueReader {
    * final de la línea; cualquier otro signo se consume con lo que le sigue, porque ante la duda se
    * tapa (R13).
    */
-  expression(depth: number, inside: boolean): Key[] {
+  expression(depth: number, inside: boolean, hasFirst = true): Key[] {
     if (depth > MAX_DEPTH) {
       append(this.beyond, this.collect(true, inside));
       return [];
     }
     const chain = new Chain();
-    chain.add(this.operand(depth, inside));
+    if (hasFirst) chain.add(this.operand(depth, inside));
     while (true) {
       const back = this.at;
       if (!this.continues(inside)) break;
@@ -842,16 +943,11 @@ export class ValueReader {
 
 /** Cuánto exige cada forma de juzgar. */
 const STRICTNESS: Record<Mode, number> = { direct: 0, item: 1, word: 2, token: 3, call: 4 };
-/** `"user:"` o `"_id"`: junto a una variable, el nombre de algo. */
-const AFFIX = /^[A-Za-z]{0,40}[-_:./=]$|^[-_:./=][A-Za-z]{0,40}$/;
-
 const strictest = (pieces: readonly Piece[], override: Mode | undefined): Mode => {
   let mode: Mode = override ?? "direct";
   for (const piece of pieces) if (STRICTNESS[piece.mode] > STRICTNESS[mode]) mode = piece.mode;
   return mode;
 };
-
-const isFragment = (value: string) => AFFIX.test(value);
 
 /** Los trozos seguidos de una clave: entre dos puede haber una variable. */
 function runsOf(key: Key): Key[] {
@@ -872,6 +968,15 @@ function takenOf(
   isPassword: boolean,
 ): Piece[] {
   const taken: Piece[] = [];
+  // Casi todas las claves son de un solo trozo, y en un texto enorme son miles.
+  const [first] = key;
+  if (key.length === 1 && first) {
+    const { text, mixed } = first;
+    if (isDone(text) || (mixed && isFragment(text))) return taken;
+    const mode = strictest(key, override);
+    if (!isExcluded(text) && accepts(text, mode, isPassword)) taken.push(first);
+    return taken;
+  }
   for (const run of runsOf(key)) {
     const pieces = run.filter((piece) => !isDone(piece.text));
     const whole = pieces.map((piece) => piece.text).join("");
@@ -890,14 +995,10 @@ function takenOf(
   return taken;
 }
 
+/** `pass`, `secret` o `token`, aunque lleven `_` o `-` en medio. */
+const RELAXED = /p[_-]*a[_-]*s[_-]*s|s[_-]*e[_-]*c[_-]*r[_-]*e[_-]*t|t[_-]*o[_-]*k[_-]*e[_-]*n/i;
 const mayBeRelaxed = (key: Key): boolean =>
-  /pass|secret|token/.test(
-    key
-      .map((piece) => piece.text)
-      .join("")
-      .toLowerCase()
-      .replace(/[_-]/g, ""),
-  );
+  RELAXED.test(key.length === 1 ? (key[0] as Piece).text : key.map((piece) => piece.text).join(""));
 
 /**
  * De cada clave, los trozos que hay que tapar. Los seguidos se juzgan juntos, que es como se leen

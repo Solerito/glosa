@@ -5,8 +5,11 @@
 import type {
   ExtractedSymbol,
   PathPiece,
+  RawReference,
   RouteTemplate,
   ScopedAction,
+  ScopedMount,
+  ScopedReturn,
   ScopedRoute,
 } from "../adapters/types";
 import type { Endpoint, SymbolId } from "../model/project";
@@ -22,6 +25,28 @@ const MAX_CLASS_ROUTES = 64;
 /** Constantes unas dentro de otras, y clases unas encima de otras. */
 const MAX_DEPTH = 8;
 const MAX_LEVELS = 64;
+
+/** Lo que un método pone delante de lo que recibe. */
+interface Composed {
+  path: string;
+  isSure: boolean;
+  /** Métodos unos dentro de otros. */
+  depth: number;
+}
+
+/** Un paso ya mirado: un prefijo, o el método al que se llama y si es seguro que sea ese. */
+type Step = { path: string; isSure: boolean } | { id: SymbolId; isSure: boolean };
+
+/** Un método a medio componer, con lo que pide el algoritmo de Tarjan. */
+interface Visit {
+  id: SymbolId;
+  steps: Step[];
+  /** El paso que toca mirar. */
+  at: number;
+  order: number;
+  low: number;
+  callsItself: boolean;
+}
 
 interface Resolved {
   text: string;
@@ -52,6 +77,8 @@ interface Action {
   verbs: Written<ScopedAction["verbs"][number]>[];
   routes: Written<RouteTemplate>[];
   name: string;
+  /** El nombre escrito con una constante que no se conoce. */
+  isNameDoubtful: boolean;
   isRenamed: boolean;
   isExcluded: boolean;
   /** No se sabe seguro a qué método sustituye, o si lo sustituyen. */
@@ -78,11 +105,19 @@ export class ScopedRoutes {
   private readonly values = new Map<SymbolId, Resolved | null>();
   private readonly infos = new Map<Group, Info>();
   private readonly actions = new Map<Group, Action[]>();
+  /** Lo que devuelve cada método que recibe un sitio de rutas. */
+  private readonly returns = new Map<SymbolId, ScopedReturn>();
+  private readonly composed = new Map<SymbolId, Composed>();
+  /** Los que alguien del proyecto llama o pasa a otro sitio. */
+  private readonly called = new Set<SymbolId>();
+  private readonly hosted: [ModuleTable, ScopedMount][] = [];
   private readonly seen = new Set<string>();
   /** Los que heredan de una clase de atributo. */
   private readonly attributes = new Set<SymbolId>();
-  /** Falta alguna ruta: rutas convencionales o un tope. */
+  /** Falta alguna ruta por un tope. */
   missing = false;
+  /** Falta alguna que no se puede leer: las rutas convencionales. */
+  unread = false;
 
   constructor(tables: Tables, names: Names, scoped: Scoped, routes: Routes, steps: Steps) {
     this.tables = tables;
@@ -93,6 +128,9 @@ export class ScopedRoutes {
     for (const table of tables.modules) {
       for (const { symbol, pieces } of table.extraction.scoped?.routes.constants ?? []) {
         this.constants.set(symbol, pieces);
+      }
+      for (const returned of table.extraction.scoped?.routes.returns ?? []) {
+        this.returns.set(returned.symbol, returned);
       }
     }
     for (const table of tables.modules) {
@@ -105,6 +143,7 @@ export class ScopedRoutes {
     }
     for (const table of tables.modules) this.readClasses(table);
     for (const table of tables.modules) this.mount(table);
+    this.host();
   }
 
   /**
@@ -165,12 +204,15 @@ export class ScopedRoutes {
         (isUsed || written.isQualified) &&
         !written.guards.some((name) => this.isOwn(place, name, attributeSuffix));
       const from = symbol.id;
+      const renamed =
+        isFramework && written.nameTemplate ? this.resolve(place, written.nameTemplate) : null;
       const action: Action = {
         written,
         symbol,
         verbs: isFramework ? written.verbs.map((verb) => ({ ...verb, from })) : [],
         routes: isFramework ? written.routes.map((route) => ({ ...route, from })) : [],
-        name: written.name,
+        name: renamed?.text ?? written.name,
+        isNameDoubtful: renamed?.isExact === false,
         isRenamed: written.isRenamed === true,
         isExcluded: written.isExcluded,
         isDoubtful: false,
@@ -181,10 +223,102 @@ export class ScopedRoutes {
     }
   }
 
+  /**
+   * La tubería del `Configure` de una clase de arranque es la aplicación, salvo que alguien en el
+   * proyecto llame o pase el método: entonces cuelga de donde lo diga eso. La de otra clase se queda
+   * sin montar, y sus rutas salen probables.
+   */
+  private host(): void {
+    if (this.hosted.length === 0) return;
+    const startups = this.startups();
+    for (const [table, { child, host }] of this.hosted) {
+      if (child.kind !== "router" || !host || this.called.has(host)) continue;
+      const parent = this.tables.symbol(host)?.parentId;
+      const group = parent ? this.tables.groupOf(parent) : null;
+      if (!group || !startups.has(group)) continue;
+      if (!this.steps.spend()) return;
+      this.routes.attach(this.routes.local(table, child.name), null, "/", true);
+    }
+  }
+
+  /**
+   * Las clases de arranque y aquellas de las que heredan, donde puede estar escrito su `Configure`.
+   * Cada clase se recorre una vez.
+   */
+  private startups(): Set<Group> {
+    const roots: Group[] = [];
+    /** Las que heredan del tipo de arranque del marco: las que heredan de ellas también lo son. */
+    const marked: Group[] = [];
+    for (const table of this.tables.modules) {
+      const found = table.extraction.scoped?.routes;
+      for (const { symbol, base } of found?.startups ?? []) {
+        const group = this.tables.groupOf(symbol);
+        if (!group || !this.steps.spend()) continue;
+        if (base === null) roots.push(group);
+        else if (this.scoped.typeOf(this.scoped.placeOf(table, symbol), base, 0) === null) {
+          marked.push(group);
+        }
+      }
+      for (const { type, from } of found?.started ?? []) {
+        const types = this.scoped.typeOf(this.scoped.placeOf(table, from), type.name, type.arity);
+        const [group] = types?.groups ?? [];
+        if (types?.groups.length === 1 && group) roots.push(group);
+      }
+    }
+    for (const group of this.closure(marked, this.derived(marked.length > 0))) roots.push(group);
+    return this.closure(roots, (group) => group.bases);
+  }
+
+  /** Las que heredan directamente de cada clase. */
+  private derived(isNeeded: boolean): (group: Group) => Iterable<Group> {
+    const found = new Map<Group, Group[]>();
+    const seen = new Set<Group>();
+    for (const table of isNeeded ? this.tables.modules : []) {
+      for (const { kind, from } of table.extraction.references) {
+        if (kind !== "extends" && kind !== "implements") continue;
+        const group = this.tables.groupOf(from as SymbolId);
+        if (!group || seen.has(group) || !this.steps.spend(1 + group.bases.size)) continue;
+        seen.add(group);
+        for (const base of group.bases) {
+          const same = found.get(base);
+          if (same) same.push(group);
+          else found.set(base, [group]);
+        }
+      }
+    }
+    return (group) => found.get(group) ?? [];
+  }
+
+  private closure(from: readonly Group[], next: (group: Group) => Iterable<Group>): Set<Group> {
+    const found = new Set<Group>();
+    const pending = [...from];
+    for (let group = pending.pop(); group; group = pending.pop()) {
+      if (found.has(group) || !this.steps.spend()) continue;
+      found.add(group);
+      for (const other of next(group)) pending.push(other);
+    }
+    return found;
+  }
+
   /** Los enrutadores declarados con llamadas y a quién se entregan. */
   private mount(table: ModuleTable): void {
     for (const written of table.extraction.scoped?.routes.mounts ?? []) {
       if (!this.steps.spend()) return;
+      if (written.host) {
+        this.hosted.push([table, written]);
+        continue;
+      }
+      if (written.isBranch && written.child.kind === "call") {
+        const found = this.scoped.call(table, written.child.reference);
+        for (const target of found?.targets ?? []) {
+          if (target.kind === "symbol") this.called.add(target.id);
+        }
+        continue;
+      }
+      if (written.result) {
+        this.mountResult(table, written, written.result);
+        continue;
+      }
       let child = written.child.kind === "router" ? written.child.name : null;
       let owner = table;
       let isSure = !written.isDoubtful;
@@ -197,6 +331,8 @@ export class ScopedRoutes {
         if (!its) continue;
         owner = its;
         child = `/f${target.id}`;
+        // Llamarse a sí mismo no dice de dónde viene.
+        if (target.id !== written.from) this.called.add(target.id);
         // Solo por el nombre del método no se sabe que sea ese.
         isSure &&=
           found.confidence === "exact" ||
@@ -214,6 +350,118 @@ export class ScopedRoutes {
         prefix.isExact && isSure,
       );
     }
+  }
+
+  /**
+   * El enrutador que devuelve una llamada: el que recibió, con los prefijos que le haya puesto. Si no
+   * se sabe qué método es o qué devuelve, cuelga del mismo sin darlo por seguro.
+   */
+  private mountResult(table: ModuleTable, written: ScopedMount, reference: RawReference): void {
+    if (written.child.kind !== "router") return;
+    const found = this.scoped.call(table, reference);
+    const [target] = found?.targets ?? [];
+    let path = "";
+    let isSure = false;
+    if (found?.targets.length === 1 && target?.kind === "symbol" && this.returns.has(target.id)) {
+      const composed = this.composedOf(target.id);
+      path = composed.path;
+      // Solo por el nombre del método no se sabe que sea ese.
+      isSure =
+        composed.isSure &&
+        (found.confidence === "exact" || this.scoped.isExtensionCall(table, reference, target.id));
+    }
+    this.routes.attach(
+      this.routes.local(table, written.child.name),
+      written.router === null ? null : this.routes.local(table, written.router),
+      pathOf(path),
+      isSure,
+    );
+  }
+
+  /**
+   * El prefijo que pone un método que devuelve un sitio de rutas, con los de aquellos por los que
+   * pasa. Los que se llaman en círculo no dicen cuál es: se quedan sin prefijo y sin darse por
+   * seguros, se empiece por el que se empiece. Con más de `MAX_DEPTH` llamadas unas dentro de otras
+   * tampoco es seguro. Sin recursión y cada método una vez.
+   */
+  private composedOf(start: SymbolId): Composed {
+    const visits = new Map<SymbolId, Visit>();
+    /** Los que aún no se sabe en qué círculo están, y los que se están recorriendo. */
+    const unsettled: Visit[] = [];
+    const stack: Visit[] = [];
+    const enter = (id: SymbolId) => {
+      const order = visits.size;
+      const steps = this.stepsOf(id);
+      const visit = { id, steps, at: 0, order, low: order, callsItself: false };
+      visits.set(id, visit);
+      unsettled.push(visit);
+      stack.push(visit);
+    };
+    if (!this.composed.has(start)) enter(start);
+    for (let visit = stack.at(-1); visit; visit = stack.at(-1)) {
+      const step = visit.steps[visit.at];
+      visit.at += 1;
+      if (step) {
+        if (!("id" in step) || this.composed.has(step.id)) continue;
+        const other = visits.get(step.id);
+        if (!other) enter(step.id);
+        else visit.low = Math.min(visit.low, other.order);
+        visit.callsItself ||= other === visit;
+        continue;
+      }
+      stack.pop();
+      const caller = stack.at(-1);
+      if (caller) caller.low = Math.min(caller.low, visit.low);
+      if (visit.low !== visit.order) continue;
+      // Desde él hasta el final están los que forman círculo con él.
+      const members = unsettled.splice(unsettled.lastIndexOf(visit));
+      if (members.length === 1 && !visit.callsItself) {
+        this.composed.set(visit.id, this.compose(visit.id, visit.steps));
+      } else {
+        for (const { id } of members) this.composed.set(id, { path: "", isSure: false, depth: 0 });
+      }
+    }
+    return this.composed.get(start) as Composed;
+  }
+
+  /** Los de un método, con sus nombres leídos desde él. */
+  private stepsOf(id: SymbolId): Step[] {
+    const symbol = this.tables.symbol(id);
+    const table = symbol && this.tables.module(symbol.moduleId);
+    if (!table) return [{ path: "", isSure: false }];
+    const place = this.scoped.placeOf(table, id);
+    return (this.returns.get(id)?.steps ?? []).map((step): Step => {
+      if (!this.steps.spend()) return { path: "", isSure: false };
+      if ("template" in step) {
+        const { text, isExact } = this.resolve(place, step.template);
+        return { path: text, isSure: isExact };
+      }
+      const found = this.scoped.call(table, step.call);
+      const [target] = found?.targets ?? [];
+      if (
+        found?.targets.length !== 1 ||
+        target?.kind !== "symbol" ||
+        !this.returns.has(target.id)
+      ) {
+        return { path: "", isSure: false };
+      }
+      const isSure =
+        found.confidence === "exact" || this.scoped.isExtensionCall(table, step.call, target.id);
+      return { id: target.id, isSure };
+    });
+  }
+
+  private compose(id: SymbolId, steps: readonly Step[]): Composed {
+    let path = "";
+    let isSure = this.returns.get(id)?.isDoubtful === false;
+    let depth = 0;
+    for (const step of steps) {
+      const its = "id" in step ? (this.composed.get(step.id) as Composed) : { ...step, depth: -1 };
+      isSure &&= step.isSure && its.isSure;
+      path = `${path}/${its.path}`.slice(0, MAX_PATH);
+      depth = Math.max(depth, its.depth + 1);
+    }
+    return { path: pathOf(path), isSure: isSure && depth <= MAX_DEPTH, depth };
   }
 
   private constant(place: Place, ref: string, depth: number): Resolved | null {
@@ -377,6 +625,10 @@ export class ScopedRoutes {
         verbs: this.capped([...merged.verbs, ...pick.action.verbs], verbKey),
         routes: this.capped([...merged.routes, ...pick.action.routes], routeKey),
         name: merged.isRenamed || !pick.action.isRenamed ? merged.name : pick.action.name,
+        isNameDoubtful:
+          merged.isRenamed || !pick.action.isRenamed
+            ? merged.isNameDoubtful
+            : pick.action.isNameDoubtful,
         isRenamed: merged.isRenamed || pick.action.isRenamed,
         isExcluded: merged.isExcluded || pick.action.isExcluded,
         isDoubtful: merged.isDoubtful || best === 1,
@@ -443,7 +695,7 @@ export class ScopedRoutes {
   }
 
   private emit(
-    { written, symbol, verbs, routes, name, isDoubtful }: Action,
+    { written, symbol, verbs, routes, name, isNameDoubtful, isDoubtful }: Action,
     controller: { name: string; area: string | null; routes: readonly Template[] },
     add: (endpoint: Endpoint) => boolean,
   ): boolean {
@@ -459,7 +711,7 @@ export class ScopedRoutes {
     // Sin nada escrito, solo se llega a él si la ruta de la clase lleva su nombre.
     if (verbs.length === 0 && routes.length === 0) {
       // Sin `[Route]` en ningún sitio, se llega por una ruta convencional, que no se adivina.
-      this.missing ||= controller.routes.length === 0;
+      this.unread ||= controller.routes.length === 0;
       if (!controller.routes.some(({ raw }) => /\[action\]/i.test(raw))) return true;
       entries.push({ method: "ANY", template: null, isUnknown: false, from: symbol.id });
     }
@@ -480,7 +732,7 @@ export class ScopedRoutes {
       if (bases.length === 0) {
         // Rutas convencionales: no se adivinan.
         if (!own) {
-          this.missing = true;
+          this.unread = true;
           continue;
         }
         bases = [null];
@@ -493,7 +745,10 @@ export class ScopedRoutes {
           text.replace(/\[[^[\]]{1,40}\]/g, (token) => {
             const key = token.toLowerCase();
             if (key === slots.controller) return controller.name;
-            if (key === slots.action) return name;
+            if (key === slots.action) {
+              if (isNameDoubtful) isExact = false;
+              return name;
+            }
             if (key !== slots.area) return token;
             if (controller.area === null) isExact = false;
             return controller.area ?? token;

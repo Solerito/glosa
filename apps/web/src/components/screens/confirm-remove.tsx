@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { type ReactNode, useEffect, useRef } from "react";
 import { es } from "../../texts/es";
 import { Button } from "../button";
 
@@ -15,7 +15,7 @@ export function ConfirmRemove({
   cancel = es.saved.no,
   confirm = es.saved.yes,
 }: {
-  question: string;
+  question: ReactNode;
   /** Las respuestas, cuando lo que se pierde no es un guardado. */
   cancel?: string;
   confirm?: string;

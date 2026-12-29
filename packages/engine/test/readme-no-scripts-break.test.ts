@@ -33,8 +33,14 @@ describe("R11: manifiestos que están aunque no den nada", () => {
   it.each([
     ["roto", "{"],
     ["vacío", ""],
-    ["demasiado grande", `{"a":"${"x".repeat(3_000_000)}"}`],
   ])("%s", async (_, text) => {
     expect(await usage({ ...code, "package.json": text })).toContain("Se ha mirado en");
+  });
+
+  it("demasiado grande: está, pero no se ha mirado dentro", async () => {
+    const text = `{"a":"${"x".repeat(3_000_000)}"}`;
+    const found = await usage({ ...code, "package.json": text });
+    expect(found).toContain("Ese dato se busca en package.json");
+    expect(found).not.toContain(NONE);
   });
 });

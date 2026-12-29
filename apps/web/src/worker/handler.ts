@@ -56,6 +56,42 @@ const inputKey = (jobId: string) => jobId.split(":")[0];
 const UNREADABLE = { size: 0, arrayBuffer: () => Promise.reject(new Error("unreadable")) };
 
 /**
+ * WebKit compara la fecha del archivo al segundo, y la calcula restando dos relojes: si cae en un
+ * segundo exacto, como al descomprimir un zip, cada lectura falla a suertes con `NotFoundError`. Se
+ * vuelve a leer; `gaveUp` avisa de que ni así.
+ *
+ * En 20 000 lecturas de un archivo así con el WebKit de Playwright falló el 39 %, con rachas de 13
+ * como mucho, a un milisegundo por fallo. Las 40 dejan margen y, si el archivo ya no está, se
+ * rinden enseguida. Si se rinden varios seguidos, es que seguramente faltan de verdad: los demás se
+ * leen 14 veces, una más que la peor racha, para gastar menos del tiempo del análisis sin dar por
+ * perdido uno que sí está. Un acierto devuelve las 40.
+ */
+const READ_TRIES = 40;
+const LATE_TRIES = 14;
+const GIVE_UPS = 3;
+function createRetry() {
+  let lost = 0;
+  return (source: BinarySource, gaveUp?: () => void): BinarySource => ({
+    size: source.size,
+    async arrayBuffer() {
+      for (let left = lost < GIVE_UPS ? READ_TRIES : LATE_TRIES; ; left -= 1) {
+        try {
+          const bytes = await source.arrayBuffer();
+          lost = 0;
+          return bytes;
+        } catch (error) {
+          const gone = (error as { name?: string } | null)?.name === "NotFoundError";
+          if (gone && left > 1) continue;
+          if (gone) lost += 1;
+          gaveUp?.();
+          throw error;
+        }
+      }
+    },
+  });
+}
+
+/**
  * Las fuentes de una carpeta, como las lee el motor: lo que la página marcó como ilegible falla y
  * queda anotado, y el resto se puede pedir por adelantado.
  */
@@ -95,10 +131,17 @@ export function createHandler({ parser, highlighter, post, now, hash }: HandlerC
     const key = inputKey(jobId);
     if (opened && opened.key === key) return opened;
     opened = undefined;
-    const source = input.kind === "files" ? prepare(input, ahead.wrap) : input;
+    /** El zip no se ha podido leer: el motor no lo distingue de uno dañado. */
+    let unread = false;
+    const retried = createRetry();
+    const source =
+      input.kind === "files"
+        ? prepare(input, (data) => ahead.wrap(retried(data)))
+        : { ...input, data: retried(input.data, () => (unread = true)) };
     const result = await openInput(source, languageAdapters);
     if (!result.ok) {
-      post({ type: "failure", jobId, code: result.code, params: result.params });
+      if (unread) postWeb({ type: "failure", jobId, code: "file-unreadable", params: {} });
+      else post({ type: "failure", jobId, code: result.code, params: result.params });
       return null;
     }
     const files = source.kind === "files" ? source.files : [];

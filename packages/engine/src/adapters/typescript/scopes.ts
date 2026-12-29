@@ -33,6 +33,8 @@ export interface Use {
   owner: Draft | null;
   start: number;
   end: number;
+  /** Lo llama el `this` de una clase que no es un símbolo. */
+  isOwn?: boolean;
 }
 
 /** Qué ámbito declara un nombre, visto desde donde se pregunta. `null`: ninguno. */

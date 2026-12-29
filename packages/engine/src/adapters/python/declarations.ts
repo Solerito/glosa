@@ -305,7 +305,7 @@ class Walk {
       ...this.shared(statement, node, name, found),
       kind: kindOfClass(context, node),
       modifiers: modifiersOf(found),
-      typeParameters: typeParameters(context.source, node),
+      typeParameters: typeParameters(context, node),
       callable: null,
       valueType: null,
     });
@@ -337,7 +337,7 @@ class Walk {
     if (node.children.some((child) => child.type === "async")) modifiers.push("async");
     if (facts?.isGenerator) modifiers.push("generator");
 
-    const parameters = parametersOf(context.source, node.childForFieldName("parameters"));
+    const parameters = parametersOf(context, node.childForFieldName("parameters"));
     const isStatic = found.some((item) => item.name === "staticmethod");
     const [first] = parameters;
     if (parent && !isStatic && first && !first.rest && ["self", "cls"].includes(first.name)) {
@@ -351,10 +351,10 @@ class Walk {
       ...fields,
       kind,
       modifiers,
-      typeParameters: typeParameters(context.source, node),
+      typeParameters: typeParameters(context, node),
       callable: {
         parameters,
-        returnType: typeText(context.source, node.childForFieldName("return_type")),
+        returnType: typeText(context, node.childForFieldName("return_type")),
         throws: (facts?.raises ?? []).map((raise) => this.thrown(raise)),
         complexity: facts?.complexity ?? 1,
         lineCount: context.spanOf(node).endLine - node.startPosition.row,
@@ -409,9 +409,7 @@ class Walk {
         typeParameters: [],
         callable: null,
         valueType:
-          accessor === "setter"
-            ? null
-            : typeText(context.source, node.childForFieldName("return_type")),
+          accessor === "setter" ? null : typeText(context, node.childForFieldName("return_type")),
       });
       this.properties.add(draft);
     }
@@ -445,7 +443,7 @@ class Walk {
       signature: context.line(node.startIndex, context.endOf(node)),
       typeParameters: parameters,
       callable: null,
-      valueType: typeText(context.source, right),
+      valueType: typeText(context, right),
       hash: {
         range: { start: node.startIndex, end: context.endOf(node) },
         prefix: "",
@@ -645,7 +643,7 @@ class Walk {
       }
       // `x = None` y, más abajo, `x: int = 1`: el tipo es el que se escriba.
       if (known.valueType === null && input.annotation && VARIABLES.has(known.kind) && input.left) {
-        known.valueType = typeText(context.source, type);
+        known.valueType = typeText(context, type);
         known.signature = context.line(input.left.startIndex, input.annotation.endIndex);
       }
       const docstring = sentence.takeDocstring();
@@ -659,10 +657,10 @@ class Walk {
     const lambda = kind === "function" ? value : null;
     const docstring = sentence.takeDocstring();
     let signature = name;
-    let valueType = typeText(context.source, type);
+    let valueType = typeText(context, type);
     if (kind === "type-alias") {
       signature = sentence.signature();
-      if (value) valueType = typeText(context.source, value);
+      if (value) valueType = typeText(context, value);
     } else if (lambda) {
       const colon = lambda.children.find((child) => child.type === ":");
       signature = context.line(statement.node.startIndex, colon?.startIndex ?? lambda.startIndex);
@@ -684,7 +682,7 @@ class Walk {
       typeParameters: [],
       callable: lambda
         ? {
-            parameters: parametersOf(context.source, lambda.childForFieldName("parameters")),
+            parameters: parametersOf(context, lambda.childForFieldName("parameters")),
             returnType: null,
             throws: [],
             complexity: facts?.complexity ?? 1,

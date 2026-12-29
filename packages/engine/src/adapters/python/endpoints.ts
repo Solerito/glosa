@@ -2,15 +2,20 @@
 // (R12 a R17). Solo cuenta lo que se ve que viene de esos marcos; lo de un nombre importado del
 // proyecto lo decide el enlazador, que sabe qué es en su archivo. Nada es recursivo.
 import type { FilePath } from "../../model/project";
+import { MAX_SYMBOLS } from "../shared/names";
 import { type Chunk, codeOf, type Part, type PathValue, pathOf, Texts } from "../shared/route-path";
 import { firstChildOf, namedChildren, type Range, type SyntaxNode } from "../shared/source";
 import type {
   ExtractedEndpoint,
+  HintedMount,
+  HintedVerbs,
+  RawAlias,
   RawConstant,
+  RawMade,
   RawMount,
   RawPrefix,
   RawRouter,
-  RawVerbs,
+  RawSole,
 } from "../types";
 import { chainOf } from "./annotations";
 import type { Context, Draft } from "./context";
@@ -79,6 +84,12 @@ const DJANGO: ReadonlyMap<string, "path" | "regex" | "include" | "admin"> = new 
   ["django.urls.include", "include"],
   ["django.conf.urls.include", "include"],
   ["django.contrib.admin.site.urls", "admin"],
+]);
+
+/** Los que montan otras aplicaciones de Werkzeug bajo sus prefijos. */
+const DISPATCHERS: ReadonlySet<string> = new Set([
+  "werkzeug.middleware.dispatcher.DispatcherMiddleware",
+  "werkzeug.wsgi.DispatcherMiddleware",
 ]);
 
 const HTTP_DECORATORS = "django.views.decorators.http.";
@@ -188,7 +199,12 @@ export interface Routes {
   endpoints: { endpoint: ExtractedEndpoint; draft: Draft | null }[];
   mounts: RawMount[];
   constants: RawConstant[];
-  verbs: ({ draft: Draft } & Omit<RawVerbs, "symbol">)[];
+  verbs: ({ draft: Draft } & Omit<HintedVerbs, "symbol">)[];
+  made: RawMade[];
+  returned: string[];
+  unsure: string[];
+  sole: RawSole[];
+  aliases: RawAlias[];
   complete: boolean;
 }
 
@@ -200,6 +216,15 @@ interface Arguments {
 }
 
 type Handler = ExtractedEndpoint["handler"];
+
+/** Lo que un nombre guarda de `V.as_view(…)`, o lo escrito en el sitio. */
+interface Held {
+  node: SyntaxNode;
+  /** Desde donde se lee. */
+  scope: Scope;
+  /** Puede no ser lo que hay: el nombre recibe más de un valor, o según una condición. */
+  isDoubtful: boolean;
+}
 
 /** Un elemento de una lista de rutas de Django, pendiente de mirar. */
 interface Listed {
@@ -220,12 +245,24 @@ class Builder {
     mounts: [],
     constants: [],
     verbs: [],
+    made: [],
+    returned: [],
+    unsure: [],
+    sole: [],
+    aliases: [],
     complete: true,
   };
   /** Los enrutadores de cada ámbito, por el nombre de su variable. */
   private readonly declared = new Map<Scope, Map<string, Declared>>();
   /** Los que cada clase guarda en `self`, por el nombre del atributo. */
   private readonly saved = new Map<ClassInfo, Map<string, Referred>>();
+  /** Lo que es lo que da una llamada, por el nombre: uno por cada uno. */
+  private readonly mades = new Map<string, RawMade>();
+  /** No han cabido todos los otros nombres. */
+  private isCut = false;
+  /** Lo que guarda una vista ya hecha, por ámbito y nombre, en orden. */
+  private views: Map<Scope, Map<string, Made[]>> | undefined;
+  private wrappers: Map<Scope, Map<string, SyntaxNode>> | undefined;
   /** Cuántos llevan ya cada nombre: dos de sitios distintos no pueden compartirlo. */
   private readonly taken = new Map<string, number>();
   private readonly routers = new Map<string, RawRouter>();
@@ -441,40 +478,164 @@ class Builder {
   }
 
   declareRouters(): void {
-    const returned = new Map<Scope, Set<string>>();
+    const returned = new Map<Scope, { names: Set<string>; isOther: boolean }>();
     for (const { scope, name } of this.usage.returns) {
-      let names = returned.get(scope);
-      if (!names) {
-        names = new Set();
-        returned.set(scope, names);
+      let found = returned.get(scope);
+      if (!found) {
+        found = { names: new Set(), isOther: false };
+        returned.set(scope, found);
       }
-      names.add(name);
+      if (name === null) found.isOther = true;
+      else found.names.add(name);
     }
     /** Las funciones del archivo que devuelven un enrutador. */
     const creators = new Map<string, Target>();
-    for (const [scope, names] of this.creations()) {
+    /** Los que se devuelven, con si lo que da su función puede ser otra cosa. */
+    const given: { scope: Scope; name: string; router: string; isOther: boolean }[] = [];
+    const creations = this.creations();
+    const ofModule = creations.get(this.module);
+    for (const [scope, names] of creations) {
+      // A las de primer nivel y a los métodos de sus clases se les puede llamar desde fuera.
+      const { parent } = scope;
+      const isMethod = parent?.kind === "class" && parent.parent?.kind === "module";
+      const isCallable =
+        scope.kind === "function" && scope.fn !== "" && (parent?.kind === "module" || isMethod);
+      const returns = returned.get(scope);
+      const written = [...(returns?.names ?? [])];
+      // Devuelve algo que se sabe lo que es: un enrutador suyo, lo que recibe o uno del módulo.
+      const isSeen = written.some(
+        (name) =>
+          names.has(name) ||
+          (scope.names.has(name) ? scope.names.get(name)?.writes === 0 : !!ofModule?.has(name)),
+      );
+      // Además de los suyos, puede dar otra cosa; y con dos suyos no se sabe cuál.
+      const mine = written.filter((name) => names.has(name)).length;
+      const isOther = returns?.isOther === true || mine < written.length || mine > 1;
+      let sole: string | null = null;
+      let shared: { router: string; own: RawPrefix | undefined } | null = null;
       for (const [name, list] of names) {
-        // El que devuelve una función de primer nivel se conoce fuera por el nombre de esta.
-        const isCreated =
-          scope.kind === "function" &&
-          scope.parent?.kind === "module" &&
-          returned.get(scope)?.has(name) === true;
+        // El que devuelve una de ellas se conoce fuera por el nombre de esta.
+        const isCreated = isCallable && returns?.names.has(name) === true;
         const plain = isCreated ? scope.fn : this.localName(scope, name);
-        const target = this.declareName(scope, name, plain, list);
-        if (isCreated) creators.set(scope.fn, target);
+        const found = this.declareName(scope, name, plain, list, isCreated ? shared : null);
+        const { router } = found.target;
+        if (isCreated) {
+          shared ??= { router, own: found.own };
+          creators.set(scope.fn, found.target);
+          this.routes.returned.push(router);
+          // Con una condición puede ser el que se crea o el que ya había.
+          const isMaybe = list.some(({ isConditional }) => isConditional);
+          given.push({ scope, name, router, isOther: isOther || isMaybe });
+        } else if (isCallable && names.size === 1) sole = router;
+      }
+      // Solo es el último recurso: si se ve lo que devuelve, es eso.
+      if (sole !== null && !isSeen && this.routers.has(sole)) {
+        this.routes.sole.push({ maker: scope.fn, name: sole });
       }
     }
-    // `app = create_app()`, con la función en el mismo archivo.
-    for (const { name, scope, call, at } of this.usage.made) {
-      const callee = call.childForFieldName("function");
-      if (callee?.type !== "identifier") continue;
-      const creator = creators.get(this.text(callee));
-      if (!creator || find(scope, this.text(callee)) !== this.module) continue;
-      this.record(scope, name, at, creator);
-    }
+    this.declareMade(creators);
     this.declareParameters();
-    this.settle();
+    this.declareAliases();
     this.declareSaved();
+    for (const { scope, name, router, isOther } of given) {
+      const writes = scope.names.get(name)?.writes ?? 0;
+      const isDoubtful = this.declared.get(scope)?.get(name)?.isDoubtful === true;
+      if (isOther || writes > 1 || isDoubtful) this.routes.unsure.push(router);
+    }
+    this.routes.made = [...this.mades.values()];
+  }
+
+  /** `r = r0` y `app = application = Flask(…)`: otro nombre del mismo enrutador. */
+  private declareAliases(): void {
+    this.settle();
+    const doubtful: Declared[] = [];
+    // Los de algo que no se sabe si es un enrutador no quitan el sitio a los que sí.
+    let sure = 0;
+    let others = 0;
+    this.isCut = this.usage.aliasesCut === true;
+    for (const { name, scope, of, from, at, isConditional } of this.usage.aliases) {
+      if (name === of || name.length > MAX_NAME) continue;
+      const source = find(from, of);
+      const known = source && this.declaredAt(from, source, of, at);
+      const isImported = !known && meaningOf(from, of).kind === "import";
+      // Puede ser lo que dé una función de otro archivo: lo sabe el enlazador.
+      const isMade = !known && !isImported && source === this.module && this.isMade(of);
+      if (known) {
+        const { framework, router, isRoot } = known;
+        this.record(scope, name, at, { framework, router, isRoot });
+      } else if (isImported) {
+        this.record(scope, name, at, { framework: null, router: of, isRoot: false });
+      } else if (!isMade) continue;
+      // Con dos valores no se sabe de cuál es otro nombre, y con una condición, si lo es.
+      const isTwice = isConditional || (scope.names.get(name)?.writes ?? 0) > 1;
+      if (scope === this.module) {
+        if ((known ? ++sure : ++others) <= MAX_SYMBOLS) {
+          this.routes.aliases.push({ name, of: known?.router ?? of });
+          if (isTwice) this.routes.unsure.push(name);
+        } else this.isCut = true;
+      }
+      const declared = this.declared.get(scope)?.get(name);
+      if (!declared) continue;
+      declared.list.sort((a, b) => a.at - b.at);
+      if (known?.isDoubtful || isTwice) doubtful.push(declared);
+    }
+    this.settle();
+    for (const declared of doubtful) declared.isDoubtful = true;
+  }
+
+  /** Lo que no ha cabido de los otros nombres solo importa si el archivo tiene rutas. */
+  cuts(): void {
+    const { routers, mounts, endpoints } = this.routes;
+    const hasRoutes = routers.length + mounts.length + endpoints.length > 0;
+    if (this.isCut && hasRoutes) this.routes.complete = false;
+  }
+
+  private isMade(name: string): boolean {
+    return this.mades.has(name);
+  }
+
+  /**
+   * `app = create_app()`: cada constante es un enrutador suyo, que es el que devuelva la función.
+   * Con la función en otro archivo, lo busca el enlazador.
+   */
+  private declareMade(creators: ReadonlyMap<string, Target>): void {
+    const subclasses = this.subclasses();
+    const own = new Map<string, Target>();
+    for (const { name, scope, call, at } of this.usage.made) {
+      // Fuera del módulo solo importan las funciones del archivo.
+      if (scope !== this.module && creators.size === 0) continue;
+      const callee = call.childForFieldName("function");
+      const chain = callee && chainOf(this.context.source, callee);
+      if (!chain || name.length > MAX_NAME || this.creates(scope, callee, subclasses)) continue;
+      const [root = ""] = chain;
+      const isLocal = chain.length === 1 && find(scope, root) === this.module;
+      const creator = isLocal ? creators.get(root) : undefined;
+      const isUnsure = (scope.names.get(name)?.writes ?? 0) > 1;
+      if (!creator) {
+        if (scope === this.module) this.addMade(name, chain.join("."), isUnsure);
+        continue;
+      }
+      const plain = this.localName(scope, name);
+      let target = own.get(`${plain} ${root}`);
+      if (!target) {
+        target = { ...creator, router: this.unique(plain) };
+        own.set(`${plain} ${root}`, target);
+        this.addRouterFor(target);
+        this.addMade(target.router, root, isUnsure);
+      }
+      this.record(scope, name, at, target);
+    }
+  }
+
+  /** El tope no es más estrecho que el de símbolos, que ya avisa. */
+  private addMade(name: string, maker: string, isUnsure: boolean): void {
+    if (maker.length > MAX_NAME) return;
+    const known = this.mades.get(name);
+    if (known) {
+      if (known.maker !== maker) known.isUnsure = true;
+    } else if (this.mades.size < MAX_SYMBOLS) {
+      this.mades.set(name, { name, maker, ...(isUnsure && { isUnsure }) });
+    }
   }
 
   /** Lo que crea algo de los marcos, por el nombre al que se asigna y en orden. */
@@ -514,12 +675,15 @@ class Builder {
     name: string,
     plain: string,
     list: readonly (Made & { kind: RouterKind })[],
-  ): Target {
+    /** El que ya devuelve la función: con el mismo prefijo, los dos llevan su nombre. */
+    shared: { router: string; own: RawPrefix | undefined } | null,
+  ): { target: Target; own: RawPrefix | undefined } {
     const last = list.at(-1) as Made & { kind: RouterKind };
     const isOne = list.some(({ isConditional }) => isConditional);
     const prefixes = list.map(({ call, kind }) => this.ownPrefix(call, kind, scope));
     const own = isOne ? samePrefix(prefixes) : prefixes.at(-1);
-    const unique = this.unique(plain);
+    const isShared = shared && JSON.stringify(shared.own) === JSON.stringify(own);
+    const unique = isShared ? shared.router : this.unique(plain);
     let target: Target = { ...last.kind, router: unique };
     for (const [index, { at, kind }] of list.entries()) {
       const isLast = index === list.length - 1;
@@ -530,7 +694,7 @@ class Builder {
       this.record(scope, name, at, target);
     }
     this.addRouterFor(target, own);
-    return target;
+    return { target, own };
   }
 
   private addRouterFor({ router, framework, isRoot }: Target, own?: RawPrefix): void {
@@ -731,25 +895,29 @@ class Builder {
   }
 
   private addMount(
-    router: string,
+    router: string | null,
     child: RawMount["child"],
     prefix: RawPrefix,
     call: SyntaxNode,
     replaces = false,
+    /** Lo que se monta es lo que da una llamada. */
+    isResult = false,
   ): void {
     if (this.routes.mounts.length >= MAX_ROUTES) {
       this.routes.complete = false;
       return;
     }
     const span = this.context.spanOf(call);
-    this.routes.mounts.push({
+    const mount: HintedMount = {
       router,
       child,
       ...prefix,
       passes: false,
       span,
       ...(replaces && { replaces }),
-    });
+      ...(isResult && { isResult }),
+    };
+    this.routes.mounts.push(mount);
   }
 
   /** Los métodos de `methods=[…]`; `null` si no se saben. */
@@ -766,20 +934,17 @@ class Builder {
     return [...found];
   }
 
-  /**
-   * La función o la clase que atiende, escrita como argumento. `onSelf`: la ruta es de un enrutador
-   * de `self`, y `self.x` es el método de la clase.
-   */
-  private handler(written: SyntaxNode, scope: Scope, onSelf = false): Handler {
+  /** Quita los envoltorios de una vista. `isClass`: era `X.as_view(…)`, y `node` es `X`. */
+  private unwrapped(written: SyntaxNode): { node: SyntaxNode; isClass: boolean } | null {
     let node: SyntaxNode | null = written;
     for (let wrapper = 0; node && wrapper <= MAX_WRAPPERS; wrapper += 1) {
-      if (node.type !== "call") return this.named(node, scope, false, onSelf);
+      if (node.type !== "call") return { node, isClass: false };
       const callee: SyntaxNode | null = node.childForFieldName("function");
       if (callee?.type === "attribute") {
         const attribute = callee.childForFieldName("attribute");
         const object = callee.childForFieldName("object");
         if (attribute && this.text(attribute) === "as_view" && object) {
-          return this.named(object, scope, true, onSelf);
+          return { node: object, isClass: true };
         }
       }
       // Con más de un argumento no se sabe cuál es la vista: no es un envoltorio.
@@ -787,6 +952,65 @@ class Builder {
       node = positional.length === 1 ? (positional[0] ?? null) : null;
     }
     return null;
+  }
+
+  /**
+   * La función o la clase que atiende, escrita como argumento. `onSelf`: la ruta es de un enrutador
+   * de `self`, y `self.x` es el método de la clase.
+   */
+  private handler(written: SyntaxNode, scope: Scope, onSelf = false): Handler {
+    const found = this.unwrapped(written);
+    return found && this.named(found.node, scope, found.isClass, onSelf);
+  }
+
+  private savedViews(): Map<Scope, Map<string, Made[]>> {
+    if (this.views) return this.views;
+    this.views = new Map();
+    for (const made of this.usage.made) {
+      if (!this.unwrapped(made.call)?.isClass) continue;
+      let names = this.views.get(made.scope);
+      if (!names) {
+        names = new Map();
+        this.views.set(made.scope, names);
+      }
+      const list = names.get(made.name);
+      if (list) list.push(made);
+      else names.set(made.name, [made]);
+    }
+    for (const names of this.views.values()) {
+      for (const list of names.values()) list.sort((a, b) => a.at - b.at);
+    }
+    return this.views;
+  }
+
+  /** `v = V.as_view(…)` y luego `v`: cuenta como la llamada escrita en el sitio. */
+  private held(written: SyntaxNode, scope: Scope): Held {
+    const itself = { node: written, scope, isDoubtful: false };
+    const inner = this.unwrapped(written);
+    if (inner?.node.type !== "identifier" || inner.isClass) return itself;
+    const name = this.text(inner.node);
+    const found = find(scope, name);
+    const list = found && this.savedViews().get(found)?.get(name);
+    if (!found || !list) return itself;
+    // En su ámbito, el último que hay antes; desde dentro de una función, el último de todos.
+    let from = 0;
+    let to = list.length;
+    if (found === scope) {
+      while (from < to) {
+        const middle = (from + to) >> 1;
+        if ((list[middle]?.at ?? 0) < written.startIndex) from = middle + 1;
+        else to = middle;
+      }
+    } else from = list.length;
+    const picked = list[from - 1];
+    if (!picked) return itself;
+    const bound = found.names.get(name);
+    const isDoubtful =
+      picked.isConditional ||
+      !!bound?.isDefinition ||
+      (bound?.imports.length ?? 0) > 0 ||
+      (bound?.writes ?? 0) > 1;
+    return { node: picked.call, scope: picked.scope, isDoubtful };
   }
 
   private named(node: SyntaxNode, scope: Scope, isClass: boolean, onSelf: boolean): Handler {
@@ -843,13 +1067,15 @@ class Builder {
     }
     const argument = isRule ? (named.get("view_func") ?? positional[2]) : added;
     const view = applied ?? argument;
-    const handler = view ? this.handler(view, scope, onSelf) : null;
+    const held = view && this.held(view, scope);
+    const handler = held ? this.handler(held.node, held.scope, onSelf) : null;
     // `**opciones` puede traer los métodos que no se han escrito.
     const isOpen = hasSplat && !single && !named.has("methods");
     // Una clase dada sin `methods` atiende los verbos que tenga.
     const byClass = isRule && handler?.isClass === true && !named.has("methods");
     if (byClass) methods = ["ANY"];
-    const isSure = isExact && methods !== null && !isOpen && !target.isDoubtful;
+    const isDoubtful = target.isDoubtful || held?.isDoubtful === true;
+    const isSure = isExact && methods !== null && !isOpen && !isDoubtful;
     // De un objeto de otro archivo se sabrá al enlazar: esto solo lo declara FastAPI.
     const isFastapi = isAdded || WEBSOCKET.has(verb);
     for (const method of methods ?? ["ANY" as const]) {
@@ -873,7 +1099,7 @@ class Builder {
   private child(
     node: SyntaxNode,
     scope: Scope,
-  ): { child: RawMount["child"]; isDoubtful: boolean } | null {
+  ): { child: RawMount["child"]; isDoubtful: boolean; isResult?: boolean } | null {
     const call = node.type === "call" ? node.childForFieldName("function") : null;
     const chain = chainOf(this.context.source, call ?? node);
     if (!chain) return null;
@@ -895,7 +1121,77 @@ class Builder {
     if (kind === "local" || kind === "unsafe" || name.length > MAX_NAME) return null;
     // Una clase de un paquete, como `StaticFiles`, no es de nadie.
     if (fullName(scope, chain)?.startsWith("fastapi.")) return null;
-    return { child: { kind: "name", name }, isDoubtful: false };
+    return { child: { kind: "name", name }, isDoubtful: false, isResult: call !== null };
+  }
+
+  /** `x.wsgi_app` es `x`. */
+  private application(node: SyntaxNode): SyntaxNode {
+    const attribute = node.type === "attribute" ? node.childForFieldName("attribute") : null;
+    const object = attribute && node.childForFieldName("object");
+    return object && this.text(attribute as SyntaxNode) === "wsgi_app" ? object : node;
+  }
+
+  /** Lo que se le da a la llamada que se monta, o a las que lleva dentro. */
+  private wrapped(written: SyntaxNode, scope: Scope) {
+    const found: { child: RawMount["child"]; isDoubtful: boolean }[] = [];
+    const pending = [{ node: written, depth: 0 }];
+    let looked = 0;
+    for (let item = pending.pop(); item; item = pending.pop()) {
+      const { node, depth } = item;
+      if (node.type !== "call") continue;
+      const { positional, named } = this.argumentsOf(node);
+      for (const argument of [...positional, ...named.values()]) {
+        looked += 1;
+        if (looked > MAX_NODES) return found;
+        const value = this.application(argument);
+        if (!["identifier", "attribute", "call"].includes(value.type)) continue;
+        const child = this.child(value, scope);
+        if (child) found.push(child);
+        if (depth < MAX_WRAPPERS) pending.push({ node: value, depth: depth + 1 });
+      }
+    }
+    return found;
+  }
+
+  /** En `w = Envoltorio(sub)`, al montar `w` se monta lo que esa llamada lleva. */
+  private calledAs(node: SyntaxNode, scope: Scope): SyntaxNode {
+    if (node.type !== "identifier") return node;
+    const name = this.text(node);
+    const found = find(scope, name);
+    if (!found || this.declaredAt(scope, found, name, node.startIndex)) return node;
+    if (!this.wrappers) {
+      this.wrappers = new Map();
+      for (const made of this.usage.made) {
+        const names = this.wrappers.get(made.scope) ?? new Map<string, SyntaxNode>();
+        this.wrappers.set(made.scope, names.set(made.name, made.call));
+      }
+    }
+    return this.wrappers.get(found)?.get(name) ?? node;
+  }
+
+  /** `DispatcherMiddleware(app, {"/x": otra})`. `false` si la llamada no es esa. */
+  private dispatch({ node, scope }: CallSite, callee: SyntaxNode | null): boolean {
+    const full = this.fullName(scope, callee);
+    if (full === null || !DISPATCHERS.has(full)) return false;
+    const { positional, named } = this.argumentsOf(node);
+    let mounts = positional[1] ?? named.get("mounts");
+    if (mounts?.type === "identifier") mounts = this.values.get(this.text(mounts)) ?? mounts;
+    if (mounts?.type !== "dictionary") return true;
+    for (const pair of mounts.namedChildren.slice(0, MAX_NODES)) {
+      const key = pair.childForFieldName("key");
+      const value = pair.childForFieldName("value");
+      if (!key || !value) continue;
+      const prefix = this.prefix(key, scope);
+      const child = this.child(this.application(value), scope);
+      if (child) {
+        const isExact = prefix.isExact && !child.isDoubtful;
+        this.addMount(null, child.child, { ...prefix, isExact }, node, false, child.isResult);
+      }
+      for (const inner of this.wrapped(value, scope)) {
+        this.addMount(null, inner.child, { ...prefix, isExact: false }, node);
+      }
+    }
+    return true;
   }
 
   private mount(site: CallSite, method: string, target: Referred): void {
@@ -910,9 +1206,17 @@ class Builder {
       // `session.mount("https://", …)` no es de ningún marco.
       if (target.framework === null && literalValue(this.context.source, path)?.[0] !== "/") return;
       const child = this.child(mounted, scope);
-      if (!child) return;
-      const isExact = prefix.isExact && !target.isDoubtful && !child.isDoubtful;
-      this.addMount(target.router, child.child, { ...prefix, isExact }, node);
+      if (child) {
+        const isExact = prefix.isExact && !target.isDoubtful && !child.isDoubtful;
+        const written = { ...prefix, isExact };
+        this.addMount(target.router, child.child, written, node, false, child.isResult);
+      }
+      // `WSGIMiddleware(app)`: lo envuelto queda ahí, sin saber qué hace con ello quien lo envuelve.
+      for (const inner of this.wrapped(this.calledAs(mounted, scope), scope)) {
+        // Montarse en sí mismo dejaría sus propias rutas sin saber dónde quedan.
+        if (inner.child.kind === "name" && inner.child.name === target.router) continue;
+        this.addMount(target.router, inner.child, { ...prefix, isExact: false }, node);
+      }
       return;
     }
     const isBlueprint = method === "register_blueprint";
@@ -924,7 +1228,8 @@ class Builder {
     const prefix = this.prefix(argument, scope);
     const isOpen = hasSplat && !argument;
     const isExact = prefix.isExact && !isOpen && !target.isDoubtful && !child.isDoubtful;
-    this.addMount(target.router, child.child, { ...prefix, isExact }, node, replaces);
+    const found = { ...prefix, isExact };
+    this.addMount(target.router, child.child, found, node, replaces, child.isResult);
   }
 
   calls(): void {
@@ -932,6 +1237,7 @@ class Builder {
       const { node, scope, decorates } = site;
       const callee = node.childForFieldName("function");
       if (decorates) this.decorator(site, callee);
+      if (this.dispatch(site, callee)) continue;
       if (callee?.type !== "attribute") continue;
       const attribute = callee.childForFieldName("attribute");
       if (!attribute) continue;
@@ -1002,8 +1308,34 @@ class Builder {
       }
       methods.add(method);
     }
+    this.viewMethods();
     for (const [draft, methods] of classes) {
       this.routes.verbs.push({ draft, methods: [...methods] });
+    }
+  }
+
+  /**
+   * El `methods = […]` de una clase manda sobre los nombres de sus métodos, pero solo si es una
+   * vista de Flask: Django no lo mira. Eso lo dice la ruta, que puede estar en otro archivo, así que
+   * se apunta aparte, para ese marco.
+   */
+  private viewMethods(): void {
+    const written = new Map<Draft, Usage["viewMethods"]>();
+    for (const each of this.usage.viewMethods) {
+      // `methods = None` es como no escribirlo.
+      if (each.value?.type === "none") continue;
+      const known = written.get(each.draft);
+      if (known) known.push(each);
+      else written.set(each.draft, [each]);
+    }
+    for (const [draft, list] of written) {
+      const value = list.at(-1)?.value;
+      const isDoubtful = list.some((each) => each.isDoubtful);
+      const methods = !isDoubtful && value ? this.methods(value) : null;
+      const onlyFor = "flask";
+      // Una lista sin ningún verbo es de otra cosa.
+      if (!methods) this.routes.verbs.push({ draft, methods: [], isUnknown: true, onlyFor });
+      else if (methods.length > 0) this.routes.verbs.push({ draft, methods, onlyFor });
     }
   }
 
@@ -1081,15 +1413,16 @@ class Builder {
       if (declared && isAdmin !== null && DJANGO.get(isAdmin) === "admin") declared.isRoot = true;
       return;
     }
+    const held = this.held(view, this.module);
     this.addEndpoint(
       {
         method: "ANY",
         path: value.path,
         rawPath: value.rawPath,
         framework: "django",
-        confidence: isExact ? "exact" : "inferred",
+        confidence: isExact && !held.isDoubtful ? "exact" : "inferred",
         router,
-        handler: this.handler(view, this.module),
+        handler: this.handler(held.node, held.scope),
         methodsFromHandler: true,
       },
       this.rangeOf(node, name),
@@ -1191,6 +1524,7 @@ export function readRoutes(
   builder.django();
   builder.verbs();
   builder.constants();
+  builder.cuts();
   const { routes } = builder;
   routes.endpoints.sort((a, b) => a.endpoint.at.span.startOffset - b.endpoint.at.span.startOffset);
   return routes;

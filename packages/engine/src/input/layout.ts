@@ -24,7 +24,7 @@ export function layOut(
   const diagnostics: Diagnostic[] = [];
   const omitted = new Map<string, SkipReason>();
   const files = new Map<string, SourceEntry>();
-  const repeated = new Set<string>();
+  const repeated = new Map<string, number>();
 
   const reject = (raw: string) => {
     diagnostics.push({
@@ -67,7 +67,7 @@ export function layOut(
       const reason = omittedFolderReason(names[at] ?? "") as SkipReason;
       omitted.set(names.slice(0, at + 1).join("/"), reason);
     } else if (!entry.isFolder) {
-      if (files.has(path)) repeated.add(path);
+      if (files.has(path)) repeated.set(path, (repeated.get(path) ?? 1) + 1);
       files.set(path, entry);
     }
   }
@@ -79,11 +79,12 @@ export function layOut(
     else omitted.set(path, folder.reason);
   }
   // Como al descomprimir, vale la última.
-  for (const path of repeated) {
+  for (const [path, copies] of repeated) {
     diagnostics.push({
       severity: "warning",
       code: "read-error",
-      params: { path },
+      // Con `copies` no es un archivo sin leer: se lee la última.
+      params: { path, copies },
       at: { path, span: null },
     });
   }

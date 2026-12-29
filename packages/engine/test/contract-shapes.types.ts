@@ -293,7 +293,13 @@ interface SpecFileExtraction {
   routers: SpecRawRouter[];
   constants: SpecRawConstant[];
   diagnostics: Diagnostic[];
-  open?: { passesStars: boolean; seesStatic: boolean; mayConstruct: boolean };
+  open?: {
+    passesStars: boolean;
+    seesStatic: boolean;
+    mayConstruct: boolean;
+    /** De la 3.9. */
+    bindsSubmodules?: boolean;
+  };
   verbs?: { symbol: SymbolId; methods: Endpoint["method"][]; isUnknown?: boolean }[];
   /** De la 3.4: lo de los lenguajes que ven los tipos por su espacio de nombres. */
   scoped?: ScopedModule;

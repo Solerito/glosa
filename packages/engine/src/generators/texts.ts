@@ -30,7 +30,7 @@ export const CERTAINTY: Record<Confidence, string> = {
 export const REASONS: Record<CoverageReason, string> = {
   exported: "se exporta",
   endpoint: "atiende un endpoint",
-  called: "lo llaman",
+  called: "se llama desde otras partes",
   complex: "complejo",
 };
 
@@ -54,6 +54,7 @@ export const TEXTS = {
   line: "línea",
   lineHeader: "Línea",
   lines: "líneas",
+  unknownError: "Un error sin tipo escrito",
   deprecated: "Obsoleto",
   parameter: "Parámetro",
   rest: "resto",
@@ -63,11 +64,11 @@ export const TEXTS = {
   errors: "Errores",
   example: "Ejemplo",
   inherits: "Hereda de",
-  inheritedBy: "Lo heredan",
+  inheritedBy: "Heredan de aquí",
   calls: "Llama a",
   maybeCalls: "Puede que llame a",
-  calledBy: "Lo llaman",
-  maybeCalledBy: "Puede que lo llamen",
+  calledBy: "Se llama desde",
+  maybeCalledBy: "Puede que se llame desde",
   possible: "posible",
   method: "Método",
   path: "Ruta",
@@ -84,10 +85,15 @@ export const TEXTS = {
   nothingToCount: "No hay símbolos que contar.",
   nothingToCountInRead: "No hay símbolos que contar en lo que se ha podido leer.",
   nothingRead: "No se ha podido leer ningún archivo de código, así que no se sabe qué hay dentro.",
+  cutByTime: "El análisis se cortó por tiempo: falta parte del proyecto.",
   someUnread: (count: number) =>
     count === 1
       ? "1 archivo de código no se ha podido leer: lo que tenga dentro no está aquí."
       : `${count} archivos de código no se han podido leer: lo que tengan dentro no está aquí.`,
-  summary: (documented: number, total: number) =>
-    `Documentados: ${documented} de ${total} (${Math.floor((documented * 100) / total)} %).`,
+  summary: (documented: number, total: number) => {
+    // Como en la web (1.11, R9): ni 100 % si falta algo, ni 0 % si hay algo.
+    const floor = Math.floor((documented * 100) / total);
+    const percent = documented > 0 ? Math.max(1, floor) : floor;
+    return `Documentados: ${documented} de ${total} (${percent} %).`;
+  },
 };

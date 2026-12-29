@@ -1,3 +1,4 @@
+// biome-ignore-all lint/suspicious/noTemplateCurlyInString: son plantillas del código analizado
 // R11 de la 3.6, con 1 MB de cualquier texto en menos de 1 s, y las propiedades que valen para
 // cualquiera: no mueve líneas, tapar dos veces es como una y `hideSecrets` mide lo mismo.
 import * as fc from "fast-check";
@@ -159,13 +160,75 @@ describe("R12 de la 3.8: 1 MB de las formas nuevas en menos de 1 s", () => {
   });
 });
 
+/** Las formas del repaso de la 3.9: huecos, respaldos, declaraciones y lo que se lee entero. */
+const HOSTILE_39: [string, string][] = [
+  ["huecos sin cerrar", fill("${")],
+  ["huecos con respaldo", fill("password: ${X:-a1b2c}\n")],
+  ["huecos en una línea", fill("${a:-abcd1}")],
+  ["huecos con guiones", fill("${a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a")],
+  ["expresiones en huecos", fill('${a ?? "abcd1"} ')],
+  ["plantillas sin cerrar", fill("{{")],
+  ["plantillas con respaldo", fill("password: {{ x | default('abcd1') }}\n")],
+  ["cadenas interpoladas sin cerrar", fill('f"{')],
+  ["cadenas interpoladas", fill("password = f\"{a or 'abcd1'}\" ")],
+  ["respaldos", fill('password || "abcd1" ')],
+  ["respaldos sin valor", fill("password || ")],
+  ["respaldos con paréntesis", fill("password || (")],
+  ["lecturas por constante", fill("get(password, ")],
+  ["ternarios del mismo nombre", fill("password ? password : ")],
+  ["or tras paréntesis", fill('PASSWORD")) or ')],
+  ["decoradores sin cerrar", fill("@a(default password ")],
+  ["decoradores seguidos", fill('@a(default: "password") ')],
+  ["atributos sin cerrar", fill("[DefaultValue( password ")],
+  ["opciones sin cerrar", fill('option("--password", ')],
+  ["opciones encadenadas", fill('option("--password").a(')],
+  ["argumentos enteros", fill("set_password(x, ")],
+  ["argumentos compuestos", fill('set("password", (')],
+  ["comparado entre paréntesis", fill("password == (")],
+  ["métodos comparados", fill("password.a()")],
+  ["tipos anotados", fill("token: Annotated[")],
+  ["Equals con respaldo", fill("password.Equals(x ?? ")],
+  ["comentarios de bloque en una declaración", fill("option( /* password default")],
+  // Cada comilla de un bloque de comentarios lo volvía a recorrer entero (3,5 s antes del repaso).
+  ["comentarios seguidos con comillas", fill("# 'a' +\n")],
+  // Fallo 176: tras cada valor se recorría entero el bloque de comentarios y se volvía atrás.
+  ["comentarios de línea con un valor", fill('/// <a> password="abcd1"\n')],
+  ["comentarios con un valor antiguo", fill('# old password: "abcd1x"\n')],
+  ["comentarios con una lectura", fill('// <a> env("password") or "abcd1"\n')],
+  // Y dentro de unos corchetes con otro comentario más abajo, la lectura de fuera borraba la memoria.
+  ["comentarios en corchetes", `password = [\n${fill('# old password: "abcd1x"\n')}"x",\n# e\n]`],
+  [
+    "comentarios en una llamada",
+    `password = f(\n${fill('# old password: "abcd1x"\n')}"x",\n# e\n)`,
+  ],
+  [
+    "comentarios en un objeto",
+    `const password = {\n${fill('// old password: "abcd1x"\n')}a: "x",\n// e\n};`,
+  ],
+  [
+    "dos tramos de comentarios",
+    `password = [\n${fill('# old password: "abcd1x"\n').slice(0, MB / 2)}\n"x",\n${fill(
+      '# old password: "abcd1x"\n',
+    ).slice(0, MB / 2)}\n"y",\n# e\n]`,
+  ],
+  [
+    "tramos alternos de comentarios",
+    fill(
+      `password = [\n${'# old password: "abcd1x"\n'.repeat(200)}"x",\n# e\n${'# old password: "abcd1x"\n'.repeat(200)}]\n`,
+    ),
+  ],
+];
+
+describe("3.9: 1 MB de las formas del repaso en menos de 1 s", () => {
+  it.each(HOSTILE_39)("3.9: %s", { timeout: SECRETS_TIMEOUT }, (_, text) => {
+    expect(fastest(() => redactSecrets(text), SECRETS_LIMIT)).toBeLessThan(SECRETS_LIMIT);
+    expect(fastest(() => hideSecrets(text), SECRETS_LIMIT)).toBeLessThan(SECRETS_LIMIT);
+  });
+});
+
 const half = (unit: string) => fill(unit).slice(0, MB / 2);
 
-/**
- * Las tres parejas más lentas de dos formas de esta prueba, media cada una. La 3.6 sola tarda en
- * ellas cerca de 0,9 s, así que el segundo de R12 no está asegurado (queda para la 3.9): el tope
- * solo vigila que no empeoren.
- */
+/** Las parejas más lentas de dos formas de esta prueba, media cada una. */
 const WORST_PAIRS: [string, string][] = [
   [
     "corchetes y comillas sueltas",
@@ -173,13 +236,15 @@ const WORST_PAIRS: [string, string][] = [
   ],
   ["corchetes y comparaciones comentadas", half('password=["a1b2",') + half('// pwd=="a1b2"\n')],
   ["llamadas y genéricos sin cerrar", half('password=a("x",') + half('>("pwd","a1b2") ')],
+  // La de arriba pasaba también antes del repaso; esta tardaba entonces 1,9 s.
+  ["llamadas sin cerrar y comentarios", half('password=a("x",') + half("# 'a' +\n")],
+  ["comparaciones comentadas y sumas", half('// pwd=="a1b2"\n') + half('pwd="a1b2"+')],
 ];
-const PAIR_LIMIT = SECRETS_LIMIT * 1.6;
 
-describe("R12 de la 3.8: las peores parejas de formas", () => {
-  it.each(WORST_PAIRS)("R12 de la 3.8: %s", { timeout: SECRETS_TIMEOUT }, (_, text) => {
-    expect(fastest(() => redactSecrets(text), PAIR_LIMIT)).toBeLessThan(PAIR_LIMIT);
-    expect(fastest(() => hideSecrets(text), PAIR_LIMIT)).toBeLessThan(PAIR_LIMIT);
+describe("Fallo 19 (R12 de la 3.8): las peores parejas de formas en menos de 1 s", () => {
+  it.each(WORST_PAIRS)("Fallo 19: %s", { timeout: SECRETS_TIMEOUT }, (_, text) => {
+    expect(fastest(() => redactSecrets(text), SECRETS_LIMIT)).toBeLessThan(SECRETS_LIMIT);
+    expect(fastest(() => hideSecrets(text), SECRETS_LIMIT)).toBeLessThan(SECRETS_LIMIT);
   });
 });
 
@@ -190,6 +255,9 @@ const piece = fc.oneof(
   fc.constantFrom('"', "'", "`", '"""', "\\", "\\n", "\n", "\r\n", " ", "// ", "# ", "/* ", "*/"),
   fc.constantFrom("abc123", "hunter2!", "letmein", RANDOM.mixed, RANDOM.hex32, KNOWN.aws[0]),
   fc.constantFrom(KNOWN.aws[1], "Authorization: Basic ", "dXNlcjpwYXNz", "-----BEGIN ", "***"),
+  fc.constantFrom("${X:-", "${", "{{", "}}", " | default(", 'f"{', "process.env.DB_PASSWORD"),
+  fc.constantFrom(" || ", " ?? ", " or ", "Annotated[", "@Column(", "default: ", '"--password"'),
+  fc.constantFrom(".option(", "add_argument(", "setPassword(", ".FirstOrDefault()", " == "),
   fc.string({ maxLength: 4 }),
 );
 const source = fc.array(piece, { maxLength: 30 }).map((pieces) => pieces.join(""));

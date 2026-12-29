@@ -2,6 +2,8 @@
  * El texto de un comentario como párrafos, listas y código. Todo lo demás es texto: no se interpreta
  * HTML ni los enlaces de Markdown. Una pasada por línea, sin expresiones que puedan atascarse.
  */
+import { closesFence, openingFence } from "./docs";
+
 export type Inline =
   | { kind: "text"; text: string }
   | { kind: "code"; text: string }
@@ -10,20 +12,38 @@ export type Inline =
 
 export type Block =
   | { kind: "paragraph"; parts: Inline[] }
-  | { kind: "list"; ordered: boolean; items: Inline[][] }
+  /** `start`, solo si no empieza en 1. */
+  | { kind: "list"; ordered: boolean; start?: number; items: Inline[][] }
   | { kind: "code"; text: string };
 
-/** El código va entre acentos simples o dobles, que son los normales en Python. */
-const INLINE = /(``[^`\n]+(?:`[^`\n]+)*`?``(?!`)|`[^`\n]+`|\{@link(?:code|plain)?\s[^{}]*\})/;
+/** El código va entre acentos simples, dobles (los normales en Python) o triples en una línea. */
+const INLINE =
+  /(```[^`]+(?:`{1,2}[^`]+)*```(?!`)|``[^`]+(?:`[^`]+)*`?``(?!`)|`[^`]+`|\{@link(?:code|plain)?\s[^{}]*\})/;
 // `[\s\S]` y no `.`: con un separador de línea dentro, `.*$` retrocedía espacio a espacio.
-const BULLET = /^\s{0,8}(?:([-*+])|\d{1,4}[.)])\s+([\s\S]*)$/;
+const BULLET = /^\s{0,8}(?:([-*+])|(\d{1,4})[.)])\s+([\s\S]*)$/;
 
 export function parseInline(text: string): Inline[] {
+  // Un código puede partirse en dos líneas, pero nada se empareja por encima de una en blanco.
+  return text
+    .split(/(\r?\n[ \t]*\r?\n)/)
+    .flatMap((piece, at): Inline[] =>
+      at % 2 === 0 ? inlineOf(piece) : [{ kind: "text", text: piece }],
+    );
+}
+
+const trimmed = (part: Inline): Inline =>
+  part.kind === "code" ? { ...part, text: part.text.trim() } : part;
+
+function inlineOf(text: string): Inline[] {
   return text.split(INLINE).flatMap((part, index): Inline[] => {
     if (part === "") return [];
     if (index % 2 === 0) return [{ kind: "text", text: part }];
-    if (part.startsWith("``")) return [{ kind: "code", text: part.slice(2, -2).trim() }];
-    if (part.startsWith("`")) return [{ kind: "code", text: part.slice(1, -1) }];
+    const code = (marks: number): Inline[] => [
+      { kind: "code", text: part.slice(marks, -marks).replace(/\r?\n/g, " ") },
+    ];
+    if (part.startsWith("```")) return code(3).map(trimmed);
+    if (part.startsWith("``")) return code(2).map(trimmed);
+    if (part.startsWith("`")) return code(1);
     const inside = part.slice(part.search(/\s/), -1).trim();
     const space = inside.search(/[\s|]/);
     const target = space < 0 ? inside : inside.slice(0, space);
@@ -32,11 +52,40 @@ export function parseInline(text: string): Inline[] {
   });
 }
 
+const NUMBER = /^\d{1,4}[.)]\s/;
+
+/** Las columnas de sangría de una línea; un tabulador cuenta como cuatro. */
+const indentOf = (line: string): number =>
+  line.slice(0, line.length - line.trimStart().length).replaceAll("\t", "    ").length;
+
+/** Un trozo de un elemento de lista: sus líneas seguidas y lo que lo separa del trozo anterior. */
+type Piece = { gap: "\n" | "\n\n"; lines: string[] };
+
+type List = { ordered: boolean; start: number; indent: number; items: Piece[][] };
+
+/** Un número más sangrado que la marca de su lista numerada: no es un elemento más. */
+const isNestedNumber = (list: List | null, line: string): boolean =>
+  list?.ordered === true && NUMBER.test(line.trimStart()) && indentOf(line) >= list.indent + 2;
+
+// Cada trozo se lee por separado: un acento suelto no se empareja con el de otra línea propia.
+const itemParts = (pieces: Piece[]): Inline[] =>
+  pieces.flatMap(({ gap, lines }, at): Inline[] => {
+    const parts = parseInline(lines.join(" "));
+    return at === 0 ? parts : [{ kind: "text", text: gap }, ...parts];
+  });
+
+/**
+ * Las listas siguen la regla de Markdown, simplificada: una línea pegada, o sangrada tras una en
+ * blanco, es del último elemento. Dentro de una numerada, un número más sangrado no cuenta: se queda
+ * en ese elemento, en su línea.
+ */
 export function parseComment(text: string): Block[] {
   const blocks: Block[] = [];
   let paragraph: string[] = [];
-  let list: { ordered: boolean; items: string[] } | null = null;
-  let fence: string[] | null = null;
+  let list: List | null = null;
+  /** Una línea en blanco dentro de una lista: aún puede seguir. */
+  let isLoose = false;
+  let fence: { mark: string; lines: string[] } | null = null;
 
   function close() {
     if (paragraph.length > 0) {
@@ -44,45 +93,61 @@ export function parseComment(text: string): Block[] {
       paragraph = [];
     }
     if (list) {
-      blocks.push({ kind: "list", ordered: list.ordered, items: list.items.map(parseInline) });
+      const { ordered, start, items } = list;
+      blocks.push({
+        kind: "list",
+        ordered,
+        ...(start !== 1 && { start }),
+        items: items.map(itemParts),
+      });
       list = null;
     }
   }
 
   for (const line of text.split("\n")) {
     const trimmed = line.trim();
-    if (trimmed.startsWith("```")) {
-      if (fence) {
-        blocks.push({ kind: "code", text: fence.join("\n") });
+    if (fence) {
+      if (closesFence(trimmed, fence.mark)) {
+        blocks.push({ kind: "code", text: fence.lines.join("\n") });
         fence = null;
-      } else {
-        close();
-        fence = [];
-      }
+      } else fence.lines.push(line);
       continue;
     }
-    if (fence) {
-      fence.push(line);
+    const mark = openingFence(trimmed);
+    if (mark !== null) {
+      close();
+      fence = { mark, lines: [] };
       continue;
     }
     if (trimmed === "") {
-      close();
+      if (list) isLoose = true;
+      else close();
       continue;
     }
-    const bullet = BULLET.exec(line);
-    if (bullet) {
+    const isNested = isNestedNumber(list, line);
+    const bullet = isNested ? null : BULLET.exec(line);
+    const start = Number(bullet?.[2] ?? 1);
+    const wasLoose = isLoose;
+    isLoose = false;
+    // Como en Markdown: a mitad de un párrafo, «2024. Usa la otra» es prosa.
+    if (bullet && !(paragraph.length > 0 && start !== 1)) {
       const ordered = bullet[1] === undefined;
       if (paragraph.length > 0 || (list && list.ordered !== ordered)) close();
-      list ??= { ordered, items: [] };
-      list.items.push(bullet[2] ?? "");
-    } else if (list && /^\s/.test(line)) {
-      list.items[list.items.length - 1] += ` ${trimmed}`;
+      list ??= { ordered, start, indent: indentOf(line), items: [] };
+      const said = (bullet[3] ?? "").trim();
+      list.items.push(said ? [{ gap: "\n", lines: [said] }] : []);
+    } else if (list && (!wasLoose || /^\s/.test(line))) {
+      const item = list.items.at(-1) as Piece[];
+      const last = item.at(-1);
+      const gap = wasLoose ? "\n\n" : "\n";
+      if (last && !wasLoose && !isNested) last.lines.push(trimmed);
+      else item.push({ gap, lines: [trimmed] });
     } else {
       if (list) close();
       paragraph.push(trimmed);
     }
   }
-  if (fence) blocks.push({ kind: "code", text: fence.join("\n") });
+  if (fence) blocks.push({ kind: "code", text: fence.lines.join("\n") });
   close();
   return blocks;
 }

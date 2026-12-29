@@ -90,10 +90,14 @@ describe("R12: un texto con pinta de clave, se llame como se llame", () => {
     `const a = require("${RANDOM.mixed}");`,
     `const a = { "${RANDOM.mixed}": 1 };`,
     `const a = table["${RANDOM.mixed}"];`,
-    `app.get("${RANDOM.mixed}", handler);`,
     `@Controller("${RANDOM.mixed}")`,
   ])("R12 y R7: se queda %j", (text) => {
     expectKept(text);
+  });
+
+  // Con el fallo 56 de la 3.9, un método cualquiera ya no basta para que sea una ruta.
+  it("R12 y R7: sin forma de ruta, en `.get(` se tapa", () => {
+    expectMasked(`app.get("«${RANDOM.mixed}»", handler);`, 1);
   });
 
   it("R12: con menos de 32 caracteres no basta", () => {

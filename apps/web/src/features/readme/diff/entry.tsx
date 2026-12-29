@@ -8,6 +8,7 @@ import type { ReadmeChoice, ReadmeMergeEntry, ReadmeSectionId } from "@glosa/eng
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { FlowBrace } from "../../../components/annotated-code";
 import { Button } from "../../../components/button";
+import { useKeepFocus } from "../../../components/keep-focus";
 import { type Heading, readHeadings, SafeMarkdown } from "../../../components/safe-markdown";
 import { formatNumber } from "../../../components/screens/format";
 import { useReveal } from "../../../components/screens/use-reveal";
@@ -155,6 +156,7 @@ function Choices({
             type="button"
             className="choice"
             aria-pressed={value === option}
+            data-focus-home={value === option || undefined}
             onClick={() => onPick(option)}
           >
             <svg viewBox="0 0 16 16" aria-hidden="true">
@@ -206,6 +208,8 @@ export function Entry({
   const replace = useRef<HTMLButtonElement>(null);
   const edit = useRef<HTMLButtonElement>(null);
   const titleId = useId();
+  /** «Ver», «Editar» o las notas pueden desaparecer con el foco: pasa a lo elegido. */
+  const keep = useKeepFocus();
   const { existing, generated, coveredBy } = entry;
 
   const yourTitle = existing ? (existing.heading ?? (first ? merge.preamble : merge.untitled)) : "";
@@ -307,7 +311,9 @@ export function Entry({
       aria-labelledby={titleId}
       data-entry={entry.id}
       data-origin={origin}
+      data-focus-region=""
       className="readme-section"
+      {...keep}
     >
       <div className="readme-sheet">
         <div className="flex flex-wrap items-center gap-x-1">

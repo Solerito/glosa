@@ -1,6 +1,6 @@
 # Arquitectura
 
-Describe lo que hay hoy (hasta la tarea 3.8). Lo planeado está en `PLAN.md`. Desplegado en <https://glosa-liard.vercel.app>; ver `docs/despliegue.md`.
+Describe lo que hay hoy (hasta la tarea 3.9). Lo planeado está en `PLAN.md`. Desplegado en <https://glosa-liard.vercel.app>; ver `docs/despliegue.md`.
 
 ## Monorepo
 - Gestor: pnpm 12.30.1. `pnpm-workspace.yaml` declara `packages/*` y `apps/*`; hoy existen `packages/engine` y `apps/web`.
@@ -38,7 +38,7 @@ Carpetas y archivos:
 - `src/parsing`: `code-parser.ts`, `highlighter.ts`, `runtime.ts`, `grammar-loader.ts` y `grammar-host.ts`.
 - `src`: código del motor. Su `tsconfig.json` hereda la base y añade `skipLibCheck`.
 - `test`: pruebas con Vitest. Su `tsconfig.json` añade `types: ["node"]` y `skipLibCheck`.
-- `vitest.config.ts` lleva `fsModuleCache: false`: con la caché, los archivos nuevos no se prueban y no avisa. Lleva también `server.deps.inline: ["web-tree-sitter"]`, para que `vi.resetModules` arranque un runtime nuevo. Tiene dos proyectos: `motor` y `tiempos`. El segundo (`test/secrets-time.test.ts` y `test/secrets-break-time.test.ts`) se ejecuta al final y de una en una. `test/timing.ts` se queda con la mejor de hasta tres medidas; el límite es 1 s y, en la CI, 3 s.
+- `vitest.config.ts` lleva `fsModuleCache: false`: con la caché, los archivos nuevos no se prueban y no avisa. Lleva también `server.deps.inline: ["web-tree-sitter"]`, para que `vi.resetModules` arranque un runtime nuevo. Tiene dos proyectos: `motor` y `tiempos`. El segundo (`test/secrets-time.test.ts`, `test/secrets-break-time.test.ts`, `test/secrets-visible-time.test.ts` y `test/csharp-limits.test.ts`) se ejecuta al final y de una en una. `test/timing.ts` se queda con la mejor de hasta tres medidas; el límite es 1 s y, en la CI, 3 s.
 - Dependencias: `web-tree-sitter` 0.27.3, `zod` 4.6.7, `fflate` 0.8.4 (solo en `generators/export`), `smol-toml` 1.9.1 (en `analysis/` y `adapters/python`), `yaml` 2.9.1 (solo en `analysis/`), `markdown-it` 15.2.0 (solo en `generators/readme`) y `@dagrejs/dagre` 3.1.5 (solo en `generators/diagrams`).
 - `package.json` declara `sideEffects`, para que el empaquetador de la web pueda quitar lo que no se usa. La única excepción es `src/model/schema.ts`, que configura `zod` al importarse (ver «`zod` sin JIT»): si se quitara, saltaría la CSP. `test/side-effects.test.ts` comprueba que ningún otro módulo de `src` hace nada al importarse.
 
@@ -130,6 +130,7 @@ Ningún valor: `DEFAULT`, `CHECK`, `INSERT`, datos de `COPY`, la `url` del `data
 - En el árbol, los exportados van primero y las sobrecargas juntas (`declarations`).
 - De cada símbolo: `inherits`, `inheritedBy`, `calls` y `calledBy`. Las llamadas separan las `exact` de las `possible`.
 - Si el comentario de un archivo no tiene resumen ni descripción, usa el texto de `@fileoverview`, `@file`, `@overview` o `@packageDocumentation`.
+- `generators/identity.ts` decide qué declaraciones son un mismo símbolo, para la referencia, la cobertura, el diagrama de clases y la web. `symbolKeys` junta sobrecargas y tipos en partes, y separa `Result` de `Result<T>`; entonces el título es `Result<T>`. `nameKey` es lo que comparten los que se leen igual. `shownDeclarations` da las que se enseñan.
 
 ## Markdown
 `exportProject(project, options, onProgress?)` devuelve `{ ok: true, fileName, mimeType, bytes }` con un `.zip`. Otro formato que no sea `markdown` da `unsupported-format`. La web lo llama desde su worker (ver «Exportar y copiar»). El nombre del archivo es el del proyecto, saneado, con `-docs.zip`.
@@ -147,7 +148,7 @@ Ningún valor: `DEFAULT`, `CHECK`, `INSERT`, datos de `COPY`, la `url` del `data
 | `names.ts` | Nombres de página válidos en los tres sistemas (rutas de 180 caracteres como mucho) y anclas como las de GitHub. |
 | `links.ts` | Enlaces relativos entre páginas. |
 
-El escape está en `generators/markdown.ts`: escapa el texto del código y solo reconstruye código, listas, negrita y enlaces seguros.
+El escape está en `generators/markdown.ts`: escapa el texto del código y solo reconstruye código, listas, negrita y enlaces seguros. Los enlaces se añaden por un único sitio (`addLink`), que escapa el `!` de delante: ningún texto acaba en imagen.
 
 - El zip lleva `indice.md` y `cobertura.md` siempre, `modulos/<ruta>.md` y `endpoints.md` (si hay) con `include.reference`, y `README.md` si se le da uno. Ese README va tal cual, sin escapar.
 - Un miembro privado no tiene sección.
@@ -333,6 +334,10 @@ Los tipos y sus requisitos están en `docs/specs/fase-1/1.1-modelo-y-contratos.m
 | `schema.ts` | Esquema de `zod` del proyecto guardado. |
 | `references.ts` | Comprobaciones entre datos que el esquema no ve. |
 | `stored-project.ts` | `readStoredProject`. |
+
+Dos campos son opcionales, y un proyecto guardado sin ellos vale:
+- `onDemand`, en un servicio de `facts.docker`: `docker compose up` no lo arranca si no se pide.
+- `sought`, en un dato que falta: `lookedIn` son los nombres que se buscan, no archivos en los que se haya mirado.
 
 Son contratos. El adaptador saca la parte de cada archivo (`FileExtraction`), el enlazador las une (`LinkResult`) y `analyzeProject` monta el `ProjectModel`.
 
@@ -615,7 +620,7 @@ Los dos salen con `framework: "aspnet"`. Las rutas se normalizan: `{id:int}`, `{
 - `[HttpGet]` y compañía y `[AcceptVerbs]` dan el método; con ruta y sin verbo, `ANY`.
 - No son acciones las de `[NonAction]`, los métodos estáticos o genéricos ni `ToString`, `GetHashCode`, `Equals` y los filtros de `Controller`.
 - Un método sin atributos solo sale si la ruta de la clase lleva `[action]`.
-- Sin `[Route]` en ningún sitio, la ruta es convencional: no se publica y sale `limit-reached`, `params.limit: "endpoints"`.
+- Sin `[Route]` en ningún sitio, la ruta es convencional: no se publica y sale `limit-reached`, `params.limit: "unread-routes"`. La web dice que hay rutas que no se han podido leer.
 - Las acciones y rutas se heredan entre archivos. Un `override` suma los verbos y rutas de su base. Si no se sabe a qué método sustituye, la ruta es `inferred`.
 - Como mucho, 64 rutas distintas por clase, con aviso.
 
@@ -624,8 +629,14 @@ Los dos salen con `framework: "aspnet"`. Las rutas se normalizan: `{id:int}`, `{
 - Valen sobre la aplicación y sobre un parámetro `IEndpointRouteBuilder` o `RouteGroupBuilder` de un método, llamado desde cualquier archivo.
 - Un método que se pasa por su nombre es quien atiende, solo si es seguro.
 - Un prefijo que llega a un método hallado solo por su nombre deja la ruta `inferred`.
-- En `app.MapGroup("/c").MapUsers().MapOrders()`, las de la segunda salen `inferred` y sin `/c`.
+- El prefijo pasa por los métodos que devuelven un sitio de rutas, también en cadena (`app.MapGroup("/c").MapUsers().MapOrders()`). Si no se sabe qué método es o qué devuelve, la ruta es `inferred`. Los que se llaman en círculo quedan sin su prefijo e `inferred`.
 - Una lambda con un parámetro `RouteGroupBuilder` no publica sus rutas.
+
+**Arranque y ramas**
+- La tubería de un `IApplicationBuilder` es la aplicación si viene de un `WebApplication`, de la lambda de un `.Configure(…)` o del método de instancia `Configure` de una clase de arranque que no reciba además un sitio de rutas. Sobre ella solo `UseEndpoints` da un sitio de rutas. La de un método corriente cuelga de donde se le llame.
+- Es clase de arranque la que se llama `Startup`, la que escribe `IStartup` o `StartupBase` (si el proyecto no tiene un tipo propio con ese nombre) y la de `UseStartup<T>()` o `UseStartup(typeof(T))`. Cuentan también sus bases. Las derivadas cuentan si la base escribe `IStartup` o `StartupBase` sin espacio de nombres; escrito entero, cuenta esa clase y no las que heredan de ella.
+- Si el proyecto llama a ese `Configure`, o lo pasa a `Map` o `MapWhen`, manda eso; pasado a otro método, sigue contando como el del arranque. El de otra clase queda sin montar: sus rutas salen probables y sin prefijo.
+- `Map` y `MapWhen` sobre una tubería, un sitio de rutas o el parámetro de otra rama abren una rama que no se entiende: si es una lambda, las rutas de su `UseEndpoints` no salen y no hay aviso (fallo 186 de la 3.9, pendiente). Un `Map` sobre el parámetro de `UseWhen` abre también una rama. El `UseEndpoints` de ese parámetro tampoco da rutas, salvo que escriba `IApplicationBuilder`: entonces salen probables y sin prefijo.
 
 Una constante del proyecto en una ruta se sustituye por su valor. Si no se conoce, la ruta es `inferred`.
 
@@ -831,6 +842,10 @@ Primero, cada archivo. En TypeScript y JavaScript, en `adapters/typescript/endpo
 
 Después, el proyecto entero, en `linking/routes.ts`. No conoce ningún marco: usa lo que dicen los enrutadores y montajes. Aplica los prefijos, también entre archivos, sin recursión (los montajes en círculo terminan). Rellena `handlerId` solo si es seguro y se puede llamar. Si no se conoce todo hasta la aplicación, el endpoint es `inferred`. Si el endpoint trae `requiredFramework` y su enrutador es de otro marco, se descarta.
 
+- **A través de una función:** el adaptador dice qué devuelve (un enrutador suyo o el que recibe), y el prefijo del montaje llega a sus rutas. Si no se ve que lo devuelva y solo crea uno, ese es el último recurso.
+- **Baja a `inferred`, con su prefijo:** cuando el valor no es seguro. Por ejemplo, una función que además puede devolver otra cosa, o un nombre que recibe dos valores.
+- **`methods` de una vista de Flask:** la lista que escribe la clase solo cuenta en rutas de Flask. En ellas sustituye a los nombres de sus métodos y a lo de sus bases.
+
 El método de un endpoint es un verbo HTTP, `ANY` o `WEBSOCKET` (FastAPI).
 
 Topes principales: 1.000 endpoints y 1.000 montajes por archivo, 50.000 combinaciones por archivo, 20.000 endpoints por proyecto, 100 prefijos por enrutador, nombres de 500 caracteres y rutas de 1.000 con prefijos. Al faltar rutas sale `limit-reached`, `params.limit: "endpoints"`.
@@ -887,6 +902,8 @@ Con `extended`, además, las formas de C#. El motor lo activa solo en los archiv
 - Cadenas de conexión con espacios alrededor del `=`. Una llamada, como `pwd=Leer()`, no se toma por contraseña.
 - La etiqueta XML que cierra no se tapa con la clave.
 
+`security/comments.ts` (`commentKeys`, llamado desde `redact.ts`) lee además una segunda vez el texto de los comentarios, sin sangría, marcas de lista, casilla, cita o título, barras de escape ni énfasis pegado a un nombre de clave, y tapa un valor con forma de clave que vaya solo en la línea siguiente a `password:`, o que siga al nombre en su línea con más texto detrás (`password: *** (solo en desarrollo)`). Solo añade hallazgos, y no se usa con el código.
+
 `redactSecrets` y `hideSecrets` llevan `extended` activado si no se dice otra cosa. El aviso de clave del editor de README de la web lo usa así.
 
 ### Formas de la 3.8
@@ -914,9 +931,9 @@ Con `extended`, además, las formas de C#. El motor lo activa solo en los archiv
 
 ### Límites
 Quedan a la vista, entre otros:
-- **Sin comillas en texto suelto:** si la línea acaba en `{`, `(`, `,` o `;`, o la anterior en coma; si hay una llave o un paréntesis sin cerrar antes; bajo `class` o `def`; en PascalCase bajo `Args:`, `Parameters:` y parecidos; `NOMBRE=valor` con sangría y sin `export`, `ENV` ni `ARG`; el valor en la línea siguiente de `password:`; `{password: X}` en una línea; mapas bajo `passwords:`; contraseñas con espacios en YAML o XML; `# password: x` en un comentario.
+- **Sin comillas en texto suelto:** si la línea acaba en `{`, `(`, `,` o `;`, o la anterior en coma; si hay una llave o un paréntesis sin cerrar antes; bajo `class` o `def`; en PascalCase bajo `Args:`, `Parameters:` y parecidos; `NOMBRE=valor` con sangría y sin `export`, `ENV` ni `ARG`; el valor en la línea siguiente de `password:`, fuera de un comentario de código; `{password: X}` en una línea; mapas bajo `passwords:`; contraseñas con espacios en YAML o XML; `# password: x` fuera de un comentario de código.
 - **Con comillas:** `password = hash("supersecret")` (solo letras dentro de una llamada); los que empiezan por `my`; tuplas `("SECRET_KEY", "…")`; dos nombres en mayúsculas seguidos; `(password) == "…"`, `compare(password, "…")` y comparaciones partidas en más de una línea.
-- **Órdenes:** `--db-password x` y `--token x` con espacio; `podman login`, `mysqladmin`, `mariadb-dump` y `docker -H h login`.
+- **Órdenes:** se leen `set X=`, `cross-env`, `config:set`, `config set`, `--build-arg`, `--from-literal`, `-Dx=` y `user-secrets set` (`commands.ts`), pero no `helm --set`, `terraform -var`, `npm run x -- X=` ni `vercel env add`; `--db-password x` y `--token x` con espacio; `podman login`, `mysqladmin`, `mariadb-dump` y `docker -H h login`.
 - **XML:** `<property name="password">x</property>`, `<setting><value>`, `<entry key>` y `<string name="password">` de Android.
 - `password_v2`; claves en prosa y en tablas de Markdown; textos al azar de menos de 32 caracteres sin nombre de clave; direcciones con el token en la ruta, salvo Slack y Discord.
 - En C#, `new("u", "…")` sin el tipo delante.
@@ -1440,7 +1457,7 @@ Un valor desconocido se dice y se usa el de por defecto.
 ### Preparar el grafo
 - Hasta 20.000 módulos, símbolos y relaciones en total (`LARGE_MODEL`), se prepara en la página.
 - Con más, lo prepara el worker de colocación (ver «Colocación»), también los ciclos.
-- El worker recibe una copia recortada del modelo (`worker/diagram-model.ts`), en trozos de 4.000 (`PART_SIZE`), soltando el hilo entre uno y otro. Lleva módulos, símbolos, relaciones, archivos, endpoints, entidades y los datos de Docker. De módulos, símbolos y archivos solo van algunos campos: sin comentarios ni parámetros.
+- El worker recibe una copia recortada del modelo (`worker/diagram-model.ts`), en trozos de 4.000 (`PART_SIZE`), soltando el hilo entre uno y otro. Lleva módulos, símbolos, relaciones, archivos, endpoints, entidades y los datos de Docker. De módulos, símbolos y archivos solo van algunos campos: sin comentarios ni parámetros. De cada símbolo viajan también `typeParameters` y `decorators`, que `symbolKeys` necesita.
 - La copia se manda una vez y sirve para las peticiones siguientes.
 - Se suelta al cambiar de proyecto o dejar de verlo (`forgetDiagram`, desde `project/store.ts`). También se pierde si el worker se termina.
 

@@ -1,5 +1,5 @@
 // De qué está hecho el proyecto por dentro: variables, Docker, endpoints y carpetas.
-import { ENV_EXAMPLE_FILES, isExampleEndpoint } from "../../model/conventions";
+import { composeRead, ENV_EXAMPLE_FILES, isExampleEndpoint } from "../../model/conventions";
 import type { Endpoint, ProjectModel, SourceRef } from "../../model/project";
 import { codeSpan, table } from "../markdown";
 import { CERTAINTY } from "../texts";
@@ -16,13 +16,15 @@ import {
   pathsOf,
   placeByFolder,
 } from "./folders";
+import { presentFiles, searched } from "./searched";
 import { README_TEXTS as TEXTS } from "./texts";
 
-export function environment({ facts }: ProjectModel): Draft {
+export function environment(model: ProjectModel): Draft {
+  const { facts } = model;
   const draft = new Draft();
   const items = itemsOf(facts.environment);
   if (items.length === 0) {
-    draft.ask(TEXTS.noVariables, ...lookedIn(lookedInOf(facts.environment)));
+    draft.ask(TEXTS.noVariables, ...searched(model, lookedInOf(facts.environment)));
     return draft;
   }
   const rows = draft.cap(items).map(({ value: { name, hasExample }, sources, conflict }) => {
@@ -41,63 +43,115 @@ export function environment({ facts }: ProjectModel): Draft {
   });
   draft.add(table([TEXTS.variable, TEXTS.example], rows));
   const without = items.filter(({ value }) => !value.hasExample).length;
-  if (without > 0) draft.ask(TEXTS.withoutExample(without), ...lookedIn(ENV_EXAMPLE_FILES));
+  if (without > 0) {
+    // Solo los que han dado algún ejemplo; sin ninguno, dónde se buscan.
+    const gave = pathsOf(
+      items.filter(({ value }) => value.hasExample).flatMap((one) => one.sources),
+    );
+    const where =
+      gave.length > 0 ? { lookedIn: gave } : { lookedIn: ENV_EXAMPLE_FILES, sought: true as const };
+    draft.ask(TEXTS.withoutExample(without), ...searched(model, where, ENV_EXAMPLE_FILES));
+  }
   return draft;
 }
 
-/** Sin opciones, `docker compose up` lee el primero de estos que haya (R9)… */
-const COMPOSE_FILES = ["compose.yaml", "compose.yml", "docker-compose.yaml", "docker-compose.yml"];
-/** …y, con él, sus ajustes. */
-const OVERRIDE_FILES = [
-  "compose.override.yaml",
-  "compose.override.yml",
-  "docker-compose.override.yaml",
-  "docker-compose.override.yml",
-];
-
 const nameOf = ({ path }: SourceRef) => path.slice(path.lastIndexOf("/") + 1);
 
-type Docker = { kind: "service" | "dockerfile"; name: string };
+type Docker = { kind: "service" | "dockerfile"; name: string; onDemand?: true };
 
-/** Los de una carpeta, separados según `up` los levante o no. */
-function split(placed: readonly Placed<Docker>[]) {
-  const names = new Set(placed.flatMap(({ sources }) => sources.map(nameOf)));
-  const main = COMPOSE_FILES.find((name) => names.has(name));
-  const read = new Set(main === undefined ? [] : [main, ...OVERRIDE_FILES]);
-  const lifted: Placed<Docker>[] = [];
-  const rest: Placed<Docker>[] = [];
-  for (const one of placed) {
-    if (one.sources.some((source) => read.has(nameOf(source)))) lifted.push(one);
-    else rest.push(one);
+/** `asked`: dónde se dice que solo arranca si se pide. */
+type Service = Placed<Docker> & { asked: readonly SourceRef[] };
+
+/**
+ * Un servicio dicho de dos maneras, con perfil y sin él, es una fila. Se junta antes del tope: si
+ * no, podría caber solo la declaración sin perfil.
+ */
+function byService(placed: readonly Placed<Docker>[]): Service[] {
+  type Found = { folder: string; value: Docker; conflict: boolean } & {
+    [list in "sources" | "all" | "asked"]: SourceRef[];
+  };
+  const found = new Map<string, Found>();
+  for (const { folder, sources, item } of placed) {
+    const key = JSON.stringify([folder, item.value.name]);
+    let same = found.get(key);
+    if (!same) {
+      same = { folder, value: item.value, conflict: false, sources: [], all: [], asked: [] };
+      found.set(key, same);
+    }
+    same.conflict ||= item.conflict;
+    for (const source of sources) same.sources.push(source);
+    for (const source of item.sources) same.all.push(source);
+    if (item.value.onDemand) for (const source of sources) same.asked.push(source);
   }
-  return { lifted, rest };
+  return [...found.values()].map(({ folder, sources, value, all, conflict, asked }) => ({
+    folder,
+    sources,
+    item: { value, sources: all, conflict },
+    asked,
+  }));
 }
 
-function services(draft: Draft, placed: readonly Placed<Docker>[]): void {
-  const groups = groupByFolder(placed);
+/**
+ * Los de una carpeta, separados según `up` los levante, los levante solo si se piden o no los vea.
+ * Cuáles arrancan solo si se piden ya viene dicho en los hechos.
+ */
+function split(folder: string, placed: readonly Service[], present: ReadonlySet<string>) {
+  const names = new Set(placed.flatMap(({ sources }) => sources.map(nameOf)));
+  const inFolder = (name: string) => (folder === "" ? name : `${folder}/${name}`);
+  const read = new Set(composeRead((name) => names.has(name) || present.has(inFolder(name))));
+  const isRead = (source: SourceRef) => read.has(nameOf(source));
+  const lifted: Service[] = [];
+  const onDemand: Service[] = [];
+  const rest: Service[] = [];
+  for (const one of placed) {
+    if (!one.sources.some(isRead)) rest.push(one);
+    else if (one.asked.some(isRead)) onDemand.push(one);
+    else lifted.push(one);
+  }
+  return { lifted, onDemand, rest };
+}
+
+/**
+ * `all`: todos, que son los que deciden si hay orden. `shown`: los que caben, que son las filas.
+ */
+function services(
+  draft: Draft,
+  all: readonly Service[],
+  shown: readonly Service[],
+  present: ReadonlySet<string>,
+): void {
+  const groups = groupByFolder(shown);
+  const whole = groupByFolder(all);
+  const fits = new Set(shown);
   const lost: string[] = [];
   const lostFiles: string[] = [];
-  const write = (own: readonly Placed<Docker>[]) => {
-    const rows = own.map(({ item, sources }) => {
-      draft.datum(item.value.name, item.sources, item.conflict);
-      return [codeSpan(item.value.name, true), cell(pathsOf(sources))];
-    });
+  const write = (own: readonly Service[], title?: string) => {
+    const rows = own
+      .filter((one) => fits.has(one))
+      .map(({ item, sources }) => {
+        draft.datum(item.value.name, item.sources, item.conflict);
+        return [codeSpan(item.value.name, true), cell(pathsOf(sources))];
+      });
+    if (rows.length === 0) return;
+    if (title) draft.add(`**${title}**`);
     draft.add(table([TEXTS.service, TEXTS.file], rows));
   };
   for (const [folder, own] of groups) {
     folderHeading(draft, folder, groups);
-    const { lifted, rest } = split(own);
-    if (lifted.length === 0) {
+    const { lifted, onDemand, rest } = split(folder, whole.get(folder) ?? [], present);
+    if (lifted.length === 0 && onDemand.length === 0) {
       lost.push(folder);
       for (const { sources } of own) lostFiles.push(...pathsOf(sources));
       write(rest);
       continue;
     }
-    draft.add("```sh\ndocker compose up\n```");
-    write(lifted);
-    if (rest.length === 0) continue;
-    draft.add(`**${TEXTS.notLifted}**`);
-    write(rest);
+    // Sin ninguno que arranque solo, la orden no levantaría nada.
+    if (lifted.length > 0) {
+      draft.add("```sh\ndocker compose up\n```");
+      write(lifted);
+    }
+    write(onDemand, TEXTS.onDemand);
+    write(rest, TEXTS.notLifted);
   }
   if (lost.length === 0) return;
   const [before, after] = TEXTS.noCompose;
@@ -114,11 +168,13 @@ function dockerfiles(draft: Draft, items: readonly Item<Docker>[]): void {
   draft.add(`**${TEXTS.dockerfiles}**`, lines.join("\n"));
 }
 
-export function docker({ facts }: ProjectModel): Draft {
+export function docker(model: ProjectModel): Draft {
+  const { facts } = model;
   const draft = new Draft();
   const items = itemsOf(facts.docker);
-  if (items.length === 0) draft.ask(TEXTS.noDocker, ...lookedIn(lookedInOf(facts.docker)));
-  const placed = placeByFolder(items.filter(({ value }) => value.kind === "service"));
+  if (items.length === 0) draft.ask(TEXTS.noDocker, ...searched(model, lookedInOf(facts.docker)));
+  const declared = placeByFolder(items.filter(({ value }) => value.kind === "service"));
+  const placed = byService(declared);
   const files = items.filter(({ value }) => value.kind === "dockerfile");
   // Cada lista con su tope (R12).
   const shown = draft.cap(placed);
@@ -126,7 +182,7 @@ export function docker({ facts }: ProjectModel): Draft {
   // Detrás de un `###`, los Dockerfiles parecerían de esa carpeta.
   const hasHeadings = shown.some(({ folder }) => folder !== "");
   if (hasHeadings) dockerfiles(draft, shownFiles);
-  services(draft, shown);
+  services(draft, placed, shown, presentFiles(model));
   if (!hasHeadings) dockerfiles(draft, shownFiles);
   return draft;
 }
@@ -173,10 +229,12 @@ export function endpoints(model: ProjectModel): Draft {
   return draft;
 }
 
-export function structure({ facts }: ProjectModel): Draft {
+export function structure(model: ProjectModel): Draft {
+  const { facts } = model;
   const draft = new Draft();
   const items = itemsOf(facts.structure);
-  if (items.length === 0) draft.ask(TEXTS.noStructure, ...lookedIn(lookedInOf(facts.structure)));
+  if (items.length === 0)
+    draft.ask(TEXTS.noStructure, ...searched(model, lookedInOf(facts.structure)));
   const lines = draft.cap(items).map(({ value: { path, fileCount }, sources, conflict }) => {
     draft.datum(path, sources, conflict);
     draft.datum(String(fileCount), sources, conflict);

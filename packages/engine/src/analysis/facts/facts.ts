@@ -2,6 +2,7 @@
 // lo que dicen. No sabe qué hay dentro de ningún manifiesto.
 import { LANGUAGE_NAMES } from "../../model/conventions";
 import type { Diagnostic, FilePath, FileRecord, ProjectFacts } from "../../model/project";
+import { withOnDemand } from "./compose";
 import { languageClaim, MANAGERS } from "./known";
 import {
   byDepth,
@@ -13,7 +14,7 @@ import {
   READERS,
   readAll,
 } from "./manifests";
-import { folderOf, listFact, type Sourced, singleFact } from "./merge";
+import { folderOf, type LookedIn, listFact, type Sourced, singleFact } from "./merge";
 import type { Claim, Claims, ListKey, SingleKey, ValueOf } from "./reader";
 import { hideScriptValues } from "./script-values";
 import { coversLicense } from "./spdx";
@@ -105,7 +106,8 @@ export function extractFacts({ files, sources, redact }: FactsInput): {
 } {
   const counted = files.filter(counts).sort(byDepth);
   const entries = manifestEntries(counted);
-  const { looked, diagnostics } = readAll(entries, sources);
+  const { looked: read, diagnostics } = readAll(entries, sources);
+  const looked = withOnDemand(read, new Set(entries.map(({ file }) => file.path)));
   // Lo de prueba no habla del proyecto, salvo de con qué se prueba.
   const own = counted.filter((file) => !file.isTest);
   const ownLooked = looked.filter(({ isTest }) => !isTest);
@@ -131,9 +133,9 @@ export function extractFacts({ files, sources, redact }: FactsInput): {
 
   const soughtFor = (key: keyof ProjectFacts) =>
     READERS.filter((reader) => reader.gives.includes(key)).flatMap((reader) => reader.names);
-  const lookedFor = (key: keyof ProjectFacts, among: readonly Looked[]) => {
+  const lookedFor = (key: keyof ProjectFacts, among: readonly Looked[]): LookedIn => {
     const paths = among.filter(({ reader }) => reader.gives.includes(key)).map(({ path }) => path);
-    return paths.length > 0 ? paths : soughtFor(key);
+    return paths.length > 0 ? { lookedIn: paths } : { lookedIn: soughtFor(key), sought: true };
   };
 
   const said = (key: SingleKey, among: readonly Looked[]) =>

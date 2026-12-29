@@ -1,5 +1,6 @@
 // Los estilos Google, NumPy, reST y Epytext (R13 a R15). Lo que no se reconoce se queda en la
 // descripción, donde estaba: no se pierde texto. Todo en pasadas lineales: puede medir 1 MB.
+import { fences, paragraphs } from "../shared/blocks";
 
 export interface DocParam {
   name: string;
@@ -69,10 +70,12 @@ const FIELDS: ReadonlyMap<string, Section | "type" | "rtype" | "ytype"> = new Ma
 ]);
 
 const DIRECTIVE = ".. deprecated::";
-/** Un nombre de parámetro, o varios separados por comas. */
 const NAME = /^\*{0,2}[\p{L}\p{M}\p{N}_]+$/u;
-const NAMES = /^[\p{L}\p{M}\p{N}_*, ]+$/u;
-const isName = (text: string) => NAME.test(text) || (text.includes(",") && NAMES.test(text));
+/** Más nombres en una cabecera no se separan: el texto se copiaría en cada uno. */
+const MAX_NAMES = 16;
+/** Y por comentario, lo que se puede llegar a copiar; pasado, los nombres van juntos en una fila. */
+const MAX_EXTRA_ROWS = 200;
+const MAX_COPIED = 100_000;
 /** Lo que no es un tipo aunque vaya delante de `:`. */
 const NOT_TYPES = new Set(["True", "False", "Note", "Warning", "Example", "Examples"]);
 
@@ -118,7 +121,7 @@ function isType(text: string): boolean {
 }
 
 /** `name (type)`, o `null` si no es la cabecera de un parámetro. */
-function paramHead(head: string): { name: string; type: string | null } | null {
+function paramHead(head: string): { names: string[]; type: string | null } | null {
   let name = head.trim();
   let type: string | null = null;
   if (name.endsWith(")")) {
@@ -128,7 +131,20 @@ function paramHead(head: string): { name: string; type: string | null } | null {
       name = name.slice(0, open).trim();
     }
   }
-  return isName(name) ? { name: stripStars(name), type } : null;
+  const names = namesOf(name);
+  return names && { names, type };
+}
+
+/** `\*args` y `type\_`: en reST, la barra deja el signo como es. */
+const unescaped = (text: string) => text.replace(/\\(?=[^\p{L}\p{N}\s])/gu, "");
+
+/** Los nombres de una cabecera, uno o varios separados por comas; `null` si no lo son. */
+function namesOf(head: string): string[] | null {
+  const names = unescaped(head)
+    .split(",")
+    .map((name) => name.trim());
+  if (!names.every((name) => NAME.test(name))) return null;
+  return names.length > MAX_NAMES ? [names.join(", ")] : names.map(stripStars);
 }
 
 function stripStars(name: string): string {
@@ -165,6 +181,9 @@ export const isUnderline = (line: string | undefined): boolean => {
 
 class Parser {
   private readonly lines: readonly string[];
+  private readonly blocks: ReadonlyMap<number, number>;
+  private extraRows = 0;
+  private copied = 0;
   private readonly free: string[] = [];
   private readonly params: DocParam[] = [];
   private readonly byName = new Map<string, DocParam>();
@@ -177,22 +196,24 @@ class Parser {
 
   constructor(lines: readonly string[]) {
     this.lines = lines;
+    this.blocks = fences(lines);
   }
 
   run(): DocText {
-    let fenced = false;
     for (let at = 0; at < this.lines.length; ) {
-      const line = this.lines[at] as string;
-      if (line.trimStart().startsWith("```")) fenced = !fenced;
-      else if (!fenced) {
-        const next = this.section(at);
-        if (next !== null) {
-          this.keep("");
-          at = next;
-          continue;
-        }
+      const close = this.blocks.get(at);
+      if (close !== undefined) {
+        // Un bloque entre vallas va entero y tal cual: ahí no hay secciones.
+        while (at <= close) this.free.push(this.lines[at++] as string);
+        continue;
       }
-      this.keep(line);
+      const next = this.section(at);
+      if (next !== null) {
+        this.keep("");
+        at = next;
+        continue;
+      }
+      this.keep(this.lines[at] as string);
       at += 1;
     }
     return this.result();
@@ -204,16 +225,8 @@ class Parser {
   }
 
   private result(): DocText {
-    let start = 0;
-    while (this.free[start] === "") start += 1;
-    const blank = this.free.indexOf("", start);
-    const end = blank < 0 ? this.free.length : blank;
     return {
-      summary: this.free.slice(start, end).join("\n").trim(),
-      description: this.free
-        .slice(end + 1)
-        .join("\n")
-        .trim(),
+      ...paragraphs(this.free),
       params: this.params,
       returns: this.returns.filter(Boolean).join("\n\n"),
       returnType: this.returnType,
@@ -275,27 +288,50 @@ class Parser {
     return param;
   }
 
+  /** Los nombres de una cabecera: cada uno con su fila, mientras quepa la copia de su texto. */
+  private spread(names: string[], length: number): string[] {
+    const extra = names.length - 1;
+    if (extra === 0) return names;
+    if (this.extraRows + extra > MAX_EXTRA_ROWS || this.copied + extra * length > MAX_COPIED) {
+      return [names.join(", ")];
+    }
+    this.extraRows += extra;
+    this.copied += extra * length;
+    return names;
+  }
+
+  /** El de `:param x:`: el que un `:type` ya haya abierto, o uno nuevo. */
+  private paramOf(name: string): DocParam {
+    const known = this.byName.get(name);
+    return known && known.text === "" ? known : this.param(name);
+  }
+
   private field({ kind, arg, rest }: Field, at: number): number | null {
     const end = this.indentedEnd(at + 1);
     const body = join(rest, this.lines.slice(at + 1, end));
     if (kind === "params") {
-      const space = arg.lastIndexOf(" ");
-      const name = stripStars(arg.slice(space + 1));
-      if (name === "") return null;
-      const known = this.byName.get(name);
-      // `:type` puede ir delante de su `:param`.
-      const param = known && known.text === "" ? known : this.param(name);
+      // `:param x1, x2:` son dos; `:param int x:`, uno con su tipo.
+      const listed = arg.includes(",") ? namesOf(arg) : null;
+      const space = listed ? -1 : arg.lastIndexOf(" ");
+      const names = listed ?? [stripStars(unescaped(arg.slice(space + 1)))];
+      if (names[0] === "") return null;
       const inline = arg.slice(0, Math.max(space, 0)).trim() || null;
-      // Ya lo dijo un `:type`: el de aquí, si es otro, se queda en el texto.
-      const isOther = inline !== null && param.type !== null && param.type !== inline;
-      param.text = isOther ? `(${inline}) ${body}`.trimEnd() : body;
-      param.type ??= inline;
+      for (const name of this.spread(names, body.length)) {
+        // `:type` puede ir delante de su `:param`.
+        const param = this.paramOf(name);
+        // Ya lo dijo un `:type`: el de aquí, si es otro, se queda en el texto.
+        const isOther = inline !== null && param.type !== null && param.type !== inline;
+        param.text = isOther ? `(${inline}) ${body}`.trimEnd() : body;
+        param.type ??= inline;
+      }
     } else if (kind === "type") {
-      const name = stripStars(arg);
-      if (name === "" || body === "") return null;
-      const param = this.byName.get(name) ?? this.param(name);
-      if (param.type === null) param.type = body;
-      else return null;
+      const names = namesOf(arg) ?? [stripStars(unescaped(arg))];
+      if (names[0] === "" || body === "") return null;
+      // Si alguno ya tiene tipo, este se queda escrito en el texto.
+      if (names.some((name) => (this.byName.get(name)?.type ?? null) !== null)) return null;
+      for (const name of this.spread(names, body.length)) {
+        (this.byName.get(name) ?? this.param(name)).type = body;
+      }
     } else if (kind === "rtype") {
       if (this.returnType !== null || body === "") return null;
       this.returnType = body;
@@ -321,7 +357,7 @@ class Parser {
 
   /** `false` si la primera línea no es la de un parámetro: entonces no es una lista. */
   private googleParams(block: readonly string[]): boolean {
-    const items: { name: string; type: string | null; rest: string; more: string[] }[] = [];
+    const items: { names: string[]; type: string | null; rest: string; more: string[] }[] = [];
     for (const line of block) {
       const colon = indentOf(line) === 0 && line !== "" ? colonOf(line) : -1;
       const head = colon < 0 ? null : paramHead(line.slice(0, colon));
@@ -329,10 +365,13 @@ class Parser {
       else if (items.length === 0) return false;
       else items.at(-1)?.more.push(line);
     }
-    for (const { name, type, rest, more } of items) {
-      const param = this.param(name);
-      param.type = type;
-      param.text = join(rest, more);
+    for (const { names, type, rest, more } of items) {
+      const text = join(rest, more);
+      for (const name of this.spread(names, text.length)) {
+        const param = this.param(name);
+        param.type = type;
+        param.text = text;
+      }
     }
     return true;
   }
@@ -368,6 +407,12 @@ class Parser {
   private numpyEnd(from: number): number {
     let at = from;
     for (; at < this.lines.length; at += 1) {
+      const close = this.blocks.get(at);
+      // Lo de dentro de unas vallas no corta la sección.
+      if (close !== undefined) {
+        at = close;
+        continue;
+      }
       const line = this.lines[at] as string;
       if (line.startsWith(DIRECTIVE) || fieldOf(line)) break;
       if (line !== "" && indentOf(line) === 0 && isUnderline(this.lines[at + 1])) break;
@@ -416,14 +461,14 @@ class Parser {
       }
       if (indentOf(line) > 0) break;
       const colon = line.indexOf(" :");
-      const head = (colon < 0 ? line : line.slice(0, colon)).trim();
-      const isHead = section === "params" ? isName(head) : isType(line.trim());
-      if (!isHead) break;
+      const names =
+        section === "params" ? namesOf((colon < 0 ? line : line.slice(0, colon)).trim()) : [];
+      if (!names || (section === "raises" && !isType(line.trim()))) break;
       const next = Math.min(this.indentedEnd(at + 1), end);
       const text = join("", this.lines.slice(at + 1, next));
       if (section === "raises") this.throws.push({ type: line.trim(), text });
-      else {
-        const param = this.param(stripStars(head));
+      for (const name of names.length > 0 ? this.spread(names, text.length) : names) {
+        const param = this.param(name);
         param.type = colon < 0 ? null : line.slice(colon + 2).trim() || null;
         param.text = text;
       }
@@ -438,14 +483,8 @@ export const parseDocstring = (lines: readonly string[]): DocText => new Parser(
 
 /** El primer párrafo y lo demás, tal cual: sin buscar secciones. */
 export function parsePlain(lines: readonly string[]): DocText {
-  const blank = lines.indexOf("");
-  const end = blank < 0 ? lines.length : blank;
   return {
-    summary: lines.slice(0, end).join("\n").trim(),
-    description: lines
-      .slice(end + 1)
-      .join("\n")
-      .trim(),
+    ...paragraphs(lines),
     params: [],
     returns: "",
     returnType: null,

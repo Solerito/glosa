@@ -2000,7 +2000,8 @@
           }
         ],
         "routes": [],
-        "mounts": []
+        "mounts": [],
+        "returns": []
       }
     }
   },
@@ -2948,7 +2949,8 @@
           }
         ],
         "routes": [],
-        "mounts": []
+        "mounts": [],
+        "returns": []
       }
     }
   },
@@ -3530,7 +3532,8 @@
         "controllers": [],
         "actions": [],
         "routes": [],
-        "mounts": []
+        "mounts": [],
+        "returns": []
       }
     }
   },
@@ -4656,7 +4659,8 @@
           }
         ],
         "routes": [],
-        "mounts": []
+        "mounts": [],
+        "returns": []
       }
     }
   },
@@ -5094,7 +5098,8 @@
         ],
         "actions": [],
         "routes": [],
-        "mounts": []
+        "mounts": [],
+        "returns": []
       }
     }
   }

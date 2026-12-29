@@ -3,13 +3,13 @@ import { createSymbolIds, moduleId } from "../../model/ids";
 import type { Diagnostic, DocComment, ExportEntry, FilePath, SymbolId } from "../../model/project";
 import { fillSymbols, limitWarning, lineCount, syntaxWarning } from "../shared/result";
 import { whatFits } from "../shared/size";
-import type { ExtractedSymbol, ExtractInput, FileExtraction } from "../types";
+import type { ExtractedSymbol, ExtractInput, FileExtraction, LinkHints } from "../types";
 import { type Comment, collectComments } from "./comments";
 import { Context, type Draft, type Item, type LanguageRules } from "./context";
 import { declare, isClass, isFunction, queue, type Statement } from "./declarations";
 import { type Routes, readRoutes } from "./endpoints/build";
 import { headerBroken, lostExports, syntaxErrors } from "./errors";
-import { commonJs, exportStatement, recordImport, resolveExports } from "./exports";
+import { chainedExports, commonJs, exportStatement, recordImport, resolveExports } from "./exports";
 import { hashTexts } from "./hash-text";
 import { type Kept, rawImports, rawReferences } from "./references";
 import { namedChildren, type SyntaxNode, spanOf, unwrap } from "./source";
@@ -64,7 +64,10 @@ function statement(context: Context, item: Item): void {
     else if (type === "import_statement") {
       if (!parent) recordImport(context, node);
     } else if (type === "expression_statement") expression(context, item);
-    else if (DECLARATIONS.has(type)) declare(context, node, plain(node, item));
+    else if (DECLARATIONS.has(type)) {
+      declare(context, node, plain(node, item));
+      if (context.rules.commonjs && !parent) chainedExports(context, node);
+    }
   }
 
   // Lo que no se ha entendido puede llevar `export` enteros dentro.
@@ -241,7 +244,20 @@ function withHandlers(
   });
 }
 
-export function extractFile(input: ExtractInput, rules: LanguageRules): FileExtraction {
+/** Los campos con una función que han salido. */
+function heldFunctions(
+  { symbols }: FileExtraction,
+  { drafts }: Context,
+  ids: ReadonlyMap<Draft, SymbolId>,
+): SymbolId[] {
+  const kept = new Set<SymbolId>(symbols.map(({ id }) => id));
+  return drafts.flatMap((draft) => {
+    const id = draft.holdsFunction ? ids.get(draft) : undefined;
+    return id !== undefined && kept.has(id) ? [id] : [];
+  });
+}
+
+export function extractFile(input: ExtractInput, rules: LanguageRules): FileExtraction & LinkHints {
   const { path, source, tree, signal } = input;
   const root = tree.rootNode;
   const context = new Context(source, collectComments(source, tree), rules);
@@ -284,7 +300,7 @@ export function extractFile(input: ExtractInput, rules: LanguageRules): FileExtr
     ...[...context.limits].map((limit) => limitWarning(path, limit)),
   ];
 
-  const result: FileExtraction = {
+  const result: FileExtraction & LinkHints = {
     module: {
       id: moduleId(path),
       path,
@@ -304,6 +320,11 @@ export function extractFile(input: ExtractInput, rules: LanguageRules): FileExtr
     mounts: routes.mounts,
     routers: routes.routers,
     constants: routes.constants,
+    ...(routes.aliases.length > 0 && { aliases: routes.aliases }),
+    ...(routes.made.length > 0 && { made: routes.made }),
+    ...(routes.returned.length > 0 && { returned: routes.returned }),
+    ...(routes.unsure.length > 0 && { unsure: routes.unsure }),
+    ...(routes.sole.length > 0 && { sole: routes.sole }),
     diagnostics: warnings(),
   };
   const { complete, free } = fillSymbols(result, toSymbols(context, path, ids), entries);
@@ -311,5 +332,7 @@ export function extractFile(input: ExtractInput, rules: LanguageRules): FileExtr
   if (!fillReferences(result, context, usage, ids, free)) context.limits.add("references");
   result.diagnostics = warnings();
   result.endpoints = withHandlers(result, routes, ids);
+  const held = heldFunctions(result, context, ids);
+  if (held.length > 0) result.callables = held;
   return result;
 }

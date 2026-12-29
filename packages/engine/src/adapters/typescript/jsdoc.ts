@@ -1,5 +1,6 @@
 // Lee el texto de un `/** */`. Todo en pasadas lineales: el comentario puede medir 1 MB.
 import type { DocComment, Span } from "../../model/project";
+import { fences, indentOf, paragraphs } from "../shared/blocks";
 
 export interface ParsedDoc {
   doc: DocComment;
@@ -18,9 +19,17 @@ interface Block {
   lines: string[];
 }
 
-const TAG = /^@([A-Za-z][A-Za-z0-9_-]*)/;
+/**
+ * Una etiqueta. Con el segundo grupo, si el nombre no es conocido o está en un ejemplo, es código:
+ * `@Module(…)`, `@app.get`, `@nestjs/common`.
+ */
+const TAG = /^@([A-Za-z][A-Za-z0-9_-]*)(\(|\.[A-Za-z_$]|\/)?/;
 const MODULE_TAGS = new Set(["file", "fileoverview", "module", "packageDocumentation"]);
 const TYPE_TAGS = new Set(["typedef", "callback"]);
+/** Las que se separan del texto: ninguna valla las cruza. */
+const SPLIT_TAGS = new Set(
+  "param arg argument returns return throws exception example deprecated".split(" "),
+);
 /** Las de JSDoc y TSDoc. Dentro de un ejemplo, lo demás que empiece por `@` es código. */
 const KNOWN_TAGS = new Set(
   (
@@ -43,26 +52,112 @@ function cleanLines(comment: string): string[] {
   let end = body.length;
   while (end > 0 && body.charAt(end - 1) === "*") end -= 1;
   body = body.slice(0, end);
-  return body.split("\n").map((line) => {
+  const lines = body.split("\n").map((line, at) => {
     let text = line.trimStart();
-    if (text.startsWith("*")) text = text.slice(text.startsWith("* ") ? 2 : 1);
+    // En la primera, un `*` que no va pegado a `/**` es texto: `/** **Nota:** */`.
+    const isGutter = text.startsWith("*") && (at > 0 || text === line);
+    // El blanco que sigue al `*`, espacio o tabulador, es margen.
+    if (isGutter) text = text.slice(text.charAt(1) === " " || text.charAt(1) === "\t" ? 2 : 1);
     return text.trimEnd();
   });
+  return dedented(lines);
+}
+
+/**
+ * La sangría de referencia es la del primer texto, no la del margen: se quita de todas las líneas, y
+ * solo es código lo que tiene cuatro columnas más. Con texto junto a `/**`, es ninguna.
+ */
+function dedented(lines: string[]): string[] {
+  const first = lines.find((line) => line !== "") ?? "";
+  const margin = indentOf(first);
+  if (margin === 0) return lines;
+  return lines.map((line) => {
+    let at = 0;
+    let columns = 0;
+    while (columns < margin && (line.charAt(at) === " " || line.charAt(at) === "\t")) {
+      columns += line.charAt(at) === " " ? 1 : 4 - (columns % 4);
+      at += 1;
+    }
+    return line.slice(at);
+  });
+}
+
+/**
+ * La etiqueta con la que empieza la línea, o `null` si no empieza por ninguna. `isCall`: lleva `(`,
+ * `.` o `/` detrás, y solo vale si es conocida.
+ */
+function tagOf(line: string): { name: string; rest: string; isCall: boolean } | null {
+  const trimmed = line.trimStart();
+  const tag = TAG.exec(trimmed);
+  if (!tag) return null;
+  const name = tag[1] ?? "";
+  const isCall = tag[2] !== undefined;
+  if (isCall && !KNOWN_TAGS.has(name)) return null;
+  return { name, rest: trimmed.slice(name.length + 1).trimStart(), isCall };
+}
+
+/** Puede ser una etiqueta que no se conoce: un decorador empieza por mayúscula. */
+const isLower = (name: string) => /^[a-z]/.test(name);
+
+/**
+ * De cada línea, si lo que la sigue, saltando los blancos, son solo etiquetas o nada. Una que no se
+ * conoce cuenta como tal si empieza en minúscula, va sola en su línea y lo de detrás también.
+ */
+function onlyTagsAfter(lines: readonly string[]): boolean[] {
+  const found = new Array<boolean>(lines.length);
+  let onlyTags = true;
+  for (let at = lines.length - 1; at >= 0; at -= 1) {
+    found[at] = onlyTags;
+    const line = lines[at] as string;
+    if (line === "") continue;
+    const tag = tagOf(line);
+    onlyTags =
+      tag !== null &&
+      !tag.isCall &&
+      (KNOWN_TAGS.has(tag.name) || (isLower(tag.name) && tag.rest === "" && onlyTags));
+  }
+  return found;
 }
 
 function split(lines: string[]): { text: string[]; blocks: Block[] } {
   const text: string[] = [];
   const blocks: Block[] = [];
-  for (const line of lines) {
-    const trimmed = line.trimStart();
-    const tag = TAG.exec(trimmed);
-    // `@Injectable()` dentro de un ejemplo es parte de él.
-    const inExample = blocks.at(-1)?.name === "example";
-    if (tag && !(inExample && !KNOWN_TAGS.has(tag[1] ?? ""))) {
-      blocks.push({ name: tag[1] ?? "", lines: [trimmed.slice(tag[0].length).trimStart()] });
+  // Una valla puede empezar en la línea de su etiqueta: `@example ```ts`.
+  const tags = lines.map(tagOf);
+  const code = fences(
+    lines.map((line, at) => {
+      const tag = tags[at];
+      return tag && KNOWN_TAGS.has(tag.name) ? tag.rest : line;
+    }),
+    (at) => {
+      const tag = tags[at];
+      return !!tag && !tag.isCall && SPLIT_TAGS.has(tag.name);
+    },
+  );
+  const onlyTags = onlyTagsAfter(lines);
+  /** Dónde se cierra la valla abierta, y si el bloque en el que se está ya ha cerrado alguna. */
+  let close = -1;
+  let hasCode = false;
+  let hasText = false;
+  for (const [at, line] of lines.entries()) {
+    const tag = at <= close ? null : (tags[at] ?? null);
+    // En un ejemplo, lo que no se conoce es un decorador, salvo que sea claro que ya ha acabado.
+    const isCode =
+      tag !== null &&
+      blocks.at(-1)?.name === "example" &&
+      (tag.isCall ||
+        (!KNOWN_TAGS.has(tag.name) &&
+          !(isLower(tag.name) && hasText && onlyTags[at] && (hasCode || tag.rest === ""))));
+    if (tag && !isCode) {
+      blocks.push({ name: tag.name, lines: [tag.rest] });
+      hasCode = false;
+      hasText = tag.rest !== "";
     } else {
       (blocks.at(-1)?.lines ?? text).push(line);
+      hasText ||= line !== "";
     }
+    close = code.get(at) ?? close;
+    if (at === close) hasCode = true;
   }
   return { text, blocks };
 }
@@ -98,8 +193,9 @@ function readName(body: string): { name: string; rest: string } {
     name = (inner.split("=", 1)[0] ?? "").trim();
     end += 1;
   }
-  let rest = end < 0 ? "" : body.slice(end).trimStart();
-  if (rest.startsWith("-")) rest = rest.slice(1).trimStart();
+  // El guion separa solo en la línea del nombre y con un blanco detrás: `-1` y una lista se quedan.
+  const after = end < 0 ? "" : body.slice(end);
+  const rest = after.replace(/^[ \t]*-(?=\s|$)/, "").trimStart();
   return { name, rest };
 }
 
@@ -111,24 +207,10 @@ function example(lines: string[]): string {
 
 export function parseJsDoc(comment: string, span: Span): ParsedDoc {
   const { text, blocks } = split(cleanLines(comment));
-  // Sin `shift` en bucle: con 1 MB de líneas en blanco sería cuadrático.
-  const start = text.findIndex((line) => line !== "");
-  const body = start < 0 ? [] : text.slice(start);
-  const blank = body.indexOf("");
   const parsed: ParsedDoc = {
     doc: {
       format: "jsdoc",
-      summary: body
-        .slice(0, blank < 0 ? body.length : blank)
-        .join("\n")
-        .trim(),
-      description:
-        blank < 0
-          ? ""
-          : body
-              .slice(blank + 1)
-              .join("\n")
-              .trim(),
+      ...paragraphs(text),
       params: [],
       returns: null,
       throws: [],
@@ -144,6 +226,9 @@ export function parseJsDoc(comment: string, span: Span): ParsedDoc {
     type: null,
   };
   const { doc } = parsed;
+  // Repetidas, ninguna se pierde.
+  const returns: string[] = [];
+  const deprecated: string[] = [];
 
   for (const { name, lines } of blocks) {
     const body = lines.join("\n").trim();
@@ -159,7 +244,7 @@ export function parseJsDoc(comment: string, span: Span): ParsedDoc {
       }
     } else if (name === "returns" || name === "return") {
       const { type, rest } = readType(body);
-      doc.returns ??= rest;
+      returns.push(rest);
       parsed.returnType ??= type || null;
     } else if (name === "throws" || name === "exception") {
       const { type, rest } = readType(body);
@@ -167,11 +252,13 @@ export function parseJsDoc(comment: string, span: Span): ParsedDoc {
     } else if (name === "example") {
       doc.examples.push(example(lines));
     } else if (name === "deprecated") {
-      doc.deprecated ??= body;
+      deprecated.push(body);
     } else {
       if (name === "type") parsed.type ??= readType(body).type || null;
       doc.tags.push({ name, text: body });
     }
   }
+  if (returns.length > 0) doc.returns = returns.filter(Boolean).join("\n\n");
+  if (deprecated.length > 0) doc.deprecated = deprecated.filter(Boolean).join("\n\n");
   return parsed;
 }

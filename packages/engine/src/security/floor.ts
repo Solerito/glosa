@@ -5,9 +5,12 @@
 // puede perderse con algo que estas, que miran solo lo que sigue a cada nombre, leen sin problema.
 // Sin ellas, una clave que antes se tapaba puede volver a quedar a la vista
 // (`test/secrets-floor.test.ts`).
+import { isCodeCall, isSignedReference } from "./code-shape";
 import type { Finding } from "./finding";
 import { isSecret, SECRET_WORD } from "./judge";
+import { closesList, isBareName } from "./literals";
 import { namesPassword } from "./names";
+import { zonesOf } from "./zones";
 
 const NAME =
   /pass(?:word|wd|phrase)|pwd|secret[_-]?access[_-]?key|secret[_-]?key|secret|token|api[_-]?key/gi;
@@ -185,7 +188,8 @@ function plainValue(line: string, operator: string, envLine: boolean): string | 
   const comment = line.search(/[ \t]#/);
   const value = (comment < 0 ? line : line.slice(0, comment)).trimEnd();
   const signs = envLine ? /[\s"'`]/ : /[\s(){}[\]<>,;"'`|]/;
-  if (signs.test(value) || NOT_A_VALUE.test(value) || isReference(value)) return null;
+  if (signs.test(value) || NOT_A_VALUE.test(value)) return null;
+  if (isReference(value) || isSignedReference(value, envLine)) return null;
   if (envLine && CALL.test(value)) return null;
   const spaced = operator !== "=" && operator.includes("=");
   if (spaced && SNAKE.test(value)) return null;
@@ -258,7 +262,13 @@ function attributeKeys(text: string, found: Finding[]): void {
   }
 }
 
-export function assignments(text: string, found: Finding[], extended: boolean): void {
+export function assignments(
+  text: string,
+  found: Finding[],
+  extended: boolean,
+  isCode: boolean,
+): void {
+  const zone = zonesOf(text);
   const forms = extended ? EXTENDED : COMMON;
   if (extended) attributeKeys(text, found);
   const quotes = new Map(['"', "'", "`"].map((quote) => [quote, forward(text, quote)]));
@@ -346,6 +356,10 @@ export function assignments(text: string, found: Finding[], extended: boolean): 
         if (content) redact(...content);
         continue;
       }
+      if (quote === "`") {
+        const end = closingNear(text, quote, at + 1, extended);
+        if (end >= 0 && isCodeCall(text.slice(at + 1, end)) && zone(index).isProse) continue;
+      }
       const lineEnd = newline(at) < 0 ? text.length : newline(at);
       const close =
         extended && isVerbatim(text, at)
@@ -379,7 +393,9 @@ export function assignments(text: string, found: Finding[], extended: boolean): 
     }
     if (quotes.has(outer)) {
       const close = closingNear(text, outer, at, extended);
-      if (close >= 0) redact(at, close);
+      // En un comentario, `` `pwd=readPassword()` `` es una llamada (fallo 63 de la 3.9).
+      const isQuoted = outer === "`" && close >= 0 && isCodeCall(text.slice(at, close));
+      if (close >= 0 && !(isQuoted && zone(index).isProse)) redact(at, close);
       continue;
     }
     forms.fallback.lastIndex = at;
@@ -399,7 +415,13 @@ export function assignments(text: string, found: Finding[], extended: boolean): 
     if (lineEnd - at > MAX_PLAIN) continue;
     const envLine = operator === "=" && ENV_PREFIX.test(prefix) && ENV_NAME.test(word);
     const value = plainValue(text.slice(at, lineEnd), operator, envLine);
+    if (value === null) continue;
+    // Otra excepción a lo que tapaba la 3.6 (fallo 61 de la 3.9), como la de las referencias con `!` o
+    // `?.` y la de las llamadas entre acentos graves: en el código, fuera de cadenas y comentarios, un
+    // nombre que es el último valor por defecto de una lista de parámetros.
+    const isDefault = isCode && operator.trim() === "=" && isBareName(value);
+    if (isDefault && closesList(text, at + value.length) && !zone(at).isProse) continue;
     // Sin comillas, lo de R1 lo decide `assignments.ts`, que distingue una variable.
-    if (value !== null) redact(at, at + value.length, value, false);
+    redact(at, at + value.length, value, false);
   }
 }

@@ -14,7 +14,7 @@ import { nodeHost } from "../../../packages/engine/test/node-host";
 import { readRoute, routeHref } from "../src/navigation/fragment";
 import { codeLines, lineStarts, MAX_LINE } from "../src/project/code";
 import { parseComment, parseInline } from "../src/project/comment";
-import { githubUrl, indexReference, uniqueSymbol } from "../src/project/reference";
+import { callersOf, githubUrl, indexReference, uniqueSymbol } from "../src/project/reference";
 import { sha256 } from "../src/worker/handler";
 
 async function analyzed(files: Record<string, string>): Promise<StoredProject> {
@@ -53,7 +53,7 @@ describe("R10 R11: symbols", () => {
     );
     const found = uniqueSymbol(data, "Caja.constructor");
     // La ficha escribe «Nadie la llama en este proyecto» si esto viene vacío.
-    const { exact, possible } = found?.symbol.calledBy ?? { exact: [], possible: [] };
+    const { exact, possible } = found ? callersOf(found) : { exact: [], possible: [] };
     expect(exact.length + possible.length).toBeGreaterThan(0);
   });
 
@@ -171,6 +171,8 @@ describe("R14: hostile comments", () => {
       "{@link ".repeat(150_000),
       "- a\n".repeat(100_000),
       `- a\n${"  b\n".repeat(100_000)}`,
+      `1. a\n${"   1. b\n".repeat(100_000)}`,
+      `1. a\n${"\n   b\n".repeat(100_000)}`,
       "  ".repeat(50_000) + "- ".repeat(50_000),
       "```\n".repeat(100_001),
     ]) {

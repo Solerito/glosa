@@ -5,6 +5,9 @@ const SHOWCASE_FOLDERS = new Set([
   ...["example", "examples", "sample", "samples", "template", "templates"],
 ]);
 
+/** `node:fs` es el módulo `fs`: el prefijo solo dice quién lo pone. */
+export const withoutNodePrefix = (name: string): string => name.replace(/^node:/, "");
+
 const foldersIn = (path: string): string[] => path.toLowerCase().split("/").slice(0, -1);
 const isHidden = (folder: string) => folder.startsWith(".");
 
@@ -35,6 +38,24 @@ export const ENV_EXAMPLE_FILES: readonly string[] = [
   ".env.sample",
   ".env.template",
 ];
+
+/** Sin opciones, `docker compose up` lee el primero de estos que haya (R9 de la 2.2)… */
+const COMPOSE_FILES = ["compose.yaml", "compose.yml", "docker-compose.yaml", "docker-compose.yml"];
+/** …y, con él, el primero de sus ajustes. */
+const COMPOSE_OVERRIDE_FILES = [
+  "compose.override.yaml",
+  "compose.override.yml",
+  "docker-compose.override.yaml",
+  "docker-compose.override.yml",
+];
+
+/** De una carpeta, lo que lee `docker compose up`: el principal y su ajuste, en ese orden. */
+export function composeRead(has: (name: string) => boolean): string[] {
+  const main = COMPOSE_FILES.find(has);
+  if (main === undefined) return [];
+  const override = COMPOSE_OVERRIDE_FILES.find(has);
+  return override === undefined ? [main] : [main, override];
+}
 
 export const NODE_MANAGERS: readonly string[] = ["npm", "pnpm", "yarn", "bun"];
 

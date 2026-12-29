@@ -52,3 +52,16 @@ describe("after reloading", () => {
     expect(entryKey()).toBe(1);
   });
 });
+
+describe("the entries added for the project on screen", () => {
+  // Las apunta Next al navegar, y se puede salir de ellas antes de que la pantalla diga de quién son.
+  it("64: carry its number from the start", async () => {
+    const { replaceTo, setProjectId } = await reloaded(null);
+    replaceTo({ view: "diagramas" });
+    setProjectId(null, 123);
+    window.history.pushState({ __NA: true }, "", "/proyecto#vista=revision");
+    expect(window.history.state).toMatchObject({ glosaOwner: 123 });
+    window.history.pushState({ __NA: true }, "", "/");
+    expect(window.history.state.glosaOwner).toBeUndefined();
+  });
+});

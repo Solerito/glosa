@@ -135,7 +135,7 @@ describe("R12: los nombres", () => {
           const cycle = graph.edges.some(
             (edge) => edge.inCycle && (edge.from === id || edge.to === id),
           );
-          return `Módulo ${id}. Entran ${into}, salen ${out}.${cycle ? " En un ciclo." : ""}`;
+          return `Módulo ${id}. ${into === 1 ? "Entra" : "Entran"} ${into}, ${out === 1 ? "sale" : "salen"} ${out}.${cycle ? " En un ciclo." : ""}`;
         });
         expect(names.sort()).toEqual(expected.sort());
         cleanup();

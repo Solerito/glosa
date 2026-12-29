@@ -10,7 +10,8 @@ const run = async (files: Record<string, string>) => {
       `${endpoint.method} ${endpoint.path} ${endpoint.confidence} ${endpoint.handlerId?.replace(/^s:[^#]*#/, "").replace(/~0$/, "") ?? "-"}`,
   );
   const missing = diagnostics.some(({ params }) => params.limit === "endpoints");
-  return { lines, missing, endpoints };
+  const unread = diagnostics.some(({ params }) => params.limit === "unread-routes");
+  return { lines, missing, unread, endpoints };
 };
 
 const lines = async (source: string) => (await run({ "a.cs": source })).lines;
@@ -80,7 +81,9 @@ public abstract class CrudController : ControllerBase {
     const source = `${mvc}public class HomeController : Controller { public void Index() {} [HttpPost] public void Save() {} }`;
     const found = await run({ "a.cs": source });
     expect(found.lines).toEqual([]);
-    expect(found.missing).toBe(true);
+    // 3.9, fallo 149: no son demasiadas, son de las que no se leen.
+    expect(found.unread).toBe(true);
+    expect(found.missing).toBe(false);
   });
 
   it("sin [Route] de clase, la plantilla del método vale", async () => {

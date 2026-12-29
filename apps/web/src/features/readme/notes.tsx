@@ -37,7 +37,7 @@ export function SectionNotes({ section, edited }: { section: ReadmeSection; edit
               {sources.slice(0, 3).map((source) => (
                 <span
                   key={`${source.path}:${source.span.startOffset}:${source.span.endOffset}`}
-                  className="block font-mono text-xs"
+                  className="block font-mono text-sm"
                   translate="no"
                 >
                   {place(source)}
@@ -51,7 +51,7 @@ export function SectionNotes({ section, edited }: { section: ReadmeSection; edit
                   {sources.slice(3).map((source) => (
                     <span
                       key={`${source.path}:${source.span.startOffset}:${source.span.endOffset}`}
-                      className="block font-mono text-xs"
+                      className="block font-mono text-sm"
                       translate="no"
                     >
                       {place(source)}

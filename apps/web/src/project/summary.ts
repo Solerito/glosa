@@ -1,5 +1,11 @@
 /** Lo que enseña el resumen, a partir del modelo. */
-import type { Diagnostic, LanguageId, ProjectModel } from "@glosa/engine";
+import {
+  type Diagnostic,
+  type LanguageId,
+  type ProjectModel,
+  symbolKeys,
+  unreadSources,
+} from "@glosa/engine";
 import { unreadNotice } from "../texts/es-project";
 import { percentOf } from "./coverage";
 
@@ -7,6 +13,8 @@ export interface DiagnosticGroup {
   code: Diagnostic["code"];
   /** `params.limit`, solo en `limit-reached`. */
   limit: string | null;
+  /** En `read-error`, lo que no es un fallo al leer: ruta repetida o binario por dentro. */
+  variant?: "repeated" | "binary";
   items: { path: string | null; detail: string }[];
   /** En `grammar-unavailable`, los lenguajes de los archivos afectados. */
   languages?: LanguageId[];
@@ -16,10 +24,18 @@ export function groupDiagnostics(diagnostics: readonly Diagnostic[]): Diagnostic
   const groups = new Map<string, DiagnosticGroup>();
   for (const { code, params, at } of diagnostics) {
     const limit = code === "limit-reached" ? String(params.limit) : null;
-    const key = `${code} ${limit}`;
+    const variant =
+      code !== "read-error"
+        ? undefined
+        : params.copies !== undefined
+          ? "repeated"
+          : params.binary !== undefined
+            ? "binary"
+            : undefined;
+    const key = `${code} ${limit} ${variant}`;
     let group = groups.get(key);
     if (!group) {
-      group = { code, limit, items: [] };
+      group = { code, limit, ...(variant && { variant }), items: [] };
       groups.set(key, group);
     }
     const path = at?.path ?? (typeof params.path === "string" ? params.path : null);
@@ -76,6 +92,12 @@ export function unreadText(model: ProjectModel): string | null {
   return unreadNotice(languages, testsRead);
 }
 
+/** Los archivos de código sin leer: los mismos que cuenta el zip. */
+export const unreadFiles = (model: ProjectModel) => unreadSources(model).count;
+
+export const isTruncated = ({ diagnostics }: ProjectModel) =>
+  diagnostics.some(({ params }) => params.limit === "total-time");
+
 export function summarizeModel(model: ProjectModel) {
   const languages = new Map<LanguageId, number>();
   let others = 0;
@@ -95,14 +117,14 @@ export function summarizeModel(model: ProjectModel) {
     unread: unreadText(model),
     languages: [...languages].sort((a, b) => b[1] - a[1]),
     others,
-    symbols: model.symbols.length,
+    symbols: new Set(symbolKeys(model.symbols).values()).size,
     endpoints: model.endpoints.length,
     relations: model.relations.length,
     /** `null`: no hay nada público que documentar. */
     documentedPercent: percentOf(documented, total),
     documented,
     public: total,
-    truncated: model.diagnostics.some(({ params }) => params.limit === "total-time"),
+    truncated: isTruncated(model),
     groups,
   };
 }

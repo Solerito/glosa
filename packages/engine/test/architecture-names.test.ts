@@ -95,6 +95,15 @@ describe("R12: los generadores", () => {
     expect(check("const OTHER = /py/;", "generators/markdown.ts")).toHaveLength(1);
   });
 
+  it.each([
+    'const bare = name.startsWith("node:") ? name.slice(5) : name;',
+    'if (name === "bun:test") return;',
+    "const found = /^node:/.test(name);",
+    "const full = `deno:$" + "{name}`;",
+  ])("fallo 34: detecta una regla de un entorno de ejecución (%j)", (source) => {
+    expect(check(source).length).toBeGreaterThan(0);
+  });
+
   it("vale para un lenguaje que aún no existe", () => {
     const go: Language = { id: "go", label: "Go", extensions: ["go"] };
     const source = 'if (path.endsWith(".go")) return;';

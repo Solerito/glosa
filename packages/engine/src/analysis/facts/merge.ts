@@ -26,10 +26,16 @@ function group<T>(claims: readonly Sourced<T>[]): { value: T; sources: SourceRef
   }));
 }
 
-export function singleFact(claims: readonly Sourced<string>[], lookedIn: string[]): Fact<string> {
+/** Dónde se ha mirado o, con `sought`, los nombres que se buscan. */
+export interface LookedIn {
+  lookedIn: string[];
+  sought?: true;
+}
+
+export function singleFact(claims: readonly Sourced<string>[], looked: LookedIn): Fact<string> {
   const groups = group(claims);
   const [first, second] = groups;
-  if (!first) return { status: "missing", lookedIn };
+  if (!first) return { status: "missing", ...looked };
   if (!second) return { status: "found", ...first };
   return {
     status: "conflict",
@@ -39,34 +45,45 @@ export function singleFact(claims: readonly Sourced<string>[], lookedIn: string[
 
 /**
  * `subject` dice de qué habla un valor, o `null` si no puede chocar con otro. Chocan dos valores
- * distintos de lo mismo dichos por archivos distintos de una misma carpeta.
+ * distintos de lo mismo dichos por archivos distintos de una misma carpeta. Un valor que además se
+ * dice en una carpeta sin choque sale dos veces: allí no está en conflicto.
  */
 export function listFact<T>(
   claims: readonly Sourced<T>[],
-  lookedIn: string[],
+  looked: LookedIn,
   subject: (value: T) => string | null = () => null,
 ): FactList<T> {
-  const items = group(claims).map((item) => ({ ...item, conflict: false }));
-  if (items.length === 0) return { status: "missing", lookedIn };
+  const groups = group(claims);
+  if (groups.length === 0) return { status: "missing", ...looked };
 
-  const shared = new Map<string, { items: Set<(typeof items)[number]>; files: Set<string> }>();
-  for (const item of items) {
-    const about = subject(item.value);
+  const keyOf = (about: string, { path }: SourceRef) => JSON.stringify([about, folderOf(path)]);
+  const shared = new Map<string, { values: Set<number>; files: Set<string> }>();
+  for (const [at, { value, sources }] of groups.entries()) {
+    const about = subject(value);
     if (about === null) continue;
-    for (const { path } of item.sources) {
-      const key = JSON.stringify([about, folderOf(path)]);
+    for (const source of sources) {
+      const key = keyOf(about, source);
       let found = shared.get(key);
       if (!found) {
-        found = { items: new Set(), files: new Set() };
+        found = { values: new Set(), files: new Set() };
         shared.set(key, found);
       }
-      found.items.add(item);
-      found.files.add(path);
+      found.values.add(at);
+      found.files.add(source.path);
     }
   }
-  for (const found of shared.values()) {
-    if (found.items.size < 2 || found.files.size < 2) continue;
-    for (const item of found.items) item.conflict = true;
-  }
+  const items = groups.flatMap(({ value, sources }) => {
+    const about = subject(value);
+    const isClash = (source: SourceRef) => {
+      const found = about === null ? undefined : shared.get(keyOf(about, source));
+      return found !== undefined && found.values.size > 1 && found.files.size > 1;
+    };
+    const clashing = sources.filter(isClash);
+    const calm = sources.filter((source) => !isClash(source));
+    return [
+      ...(clashing.length > 0 ? [{ value, sources: clashing, conflict: true }] : []),
+      ...(calm.length > 0 ? [{ value, sources: calm, conflict: false }] : []),
+    ];
+  });
   return { status: "found", items };
 }

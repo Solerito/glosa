@@ -37,7 +37,7 @@ export function lineNotes(
       for (const target of targets) {
         if (target.kind !== "symbol") continue;
         const entry: SymbolEntry | undefined = data.symbols.get(target.id);
-        const name = entry?.symbol.declarations[0]?.qualifiedName;
+        const name = entry?.symbol.title ?? entry?.symbol.declarations[0]?.qualifiedName;
         if (name === undefined) continue;
         const { calls } = at(where.span.startLine, where.span.endLine);
         if (calls.some((call) => call.name === name)) continue;

@@ -11,6 +11,7 @@ import {
   lookedInOf,
   pathsOf,
 } from "./folders";
+import { searched } from "./searched";
 import { REQUIREMENT_NAMES, README_TEXTS as TEXTS } from "./texts";
 
 interface Named {
@@ -29,6 +30,21 @@ function byName<T>(items: readonly Item<T>[], name: (value: T) => string): Item<
   return [...groups.values()];
 }
 
+/** Junta lo que el modelo separa porque solo choca en alguna carpeta: aquí va en una línea. */
+function byValue<T>(items: readonly Item<T>[]): Item<T>[] {
+  const found = new Map<string, Item<T>>();
+  for (const item of items) {
+    const key = JSON.stringify(item.value);
+    const same = found.get(key);
+    if (!same) found.set(key, item);
+    else {
+      const sources = [...same.sources, ...item.sources];
+      found.set(key, { value: item.value, sources, conflict: same.conflict || item.conflict });
+    }
+  }
+  return [...found.values()];
+}
+
 /**
  * Una línea por nombre. Si chocan, cada versión con su archivo (R6); si no, con su carpeta cuando
  * hay varias, o siempre que `placed` y no sea solo la raíz.
@@ -40,7 +56,7 @@ function versionList<T>(
   placed: boolean,
   display: (name: string) => string = paragraph,
 ): string {
-  const lines = byName(items, (value) => read(value).name).map((group) => {
+  const lines = byName(byValue(items), (value) => read(value).name).map((group) => {
     const isConflict = group.some(({ conflict }) => conflict);
     const name = read((group[0] as Item<T>).value).name;
     const versions = group.map(({ value, sources, conflict }) => {
@@ -92,10 +108,11 @@ function askConflicts<T>(
 
 const KINDS = ["language", "framework", "tool"] as const;
 
-export function stack({ facts }: ProjectModel): Draft {
+export function stack(model: ProjectModel): Draft {
+  const { facts } = model;
   const draft = new Draft();
   const items = itemsOf(facts.stack);
-  if (items.length === 0) draft.ask(TEXTS.noStack, ...lookedIn(lookedInOf(facts.stack)));
+  if (items.length === 0) draft.ask(TEXTS.noStack, ...searched(model, lookedInOf(facts.stack)));
   const shown = draft.cap(items);
   for (const kind of KINDS) {
     const own = shown.filter(({ value }) => value.kind === kind);
@@ -122,7 +139,8 @@ const requirement = ({ name, range }: { name: string; range: string }): Named =>
 
 const requirementName = (name: string) => REQUIREMENT_NAMES.get(name) ?? paragraph(name);
 
-export function requirements({ facts }: ProjectModel): Draft {
+export function requirements(model: ProjectModel): Draft {
+  const { facts } = model;
   const draft = new Draft();
   const versions = itemsOf(facts.requirements);
   const managers = itemsOf(facts.packageManager);
@@ -132,7 +150,7 @@ export function requirements({ facts }: ProjectModel): Draft {
     const list = versionList(draft, shown, requirement, true, requirementName);
     draft.add(`**${TEXTS.versions}**`, list);
   } else {
-    draft.ask(TEXTS.noRequirements, ...lookedIn(lookedInOf(facts.requirements)));
+    draft.ask(TEXTS.noRequirements, ...searched(model, lookedInOf(facts.requirements)));
   }
   if (managers.length > 0) {
     const list = versionList(draft, draft.cap(managers), (value) => value, true);

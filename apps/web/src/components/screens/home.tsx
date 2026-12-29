@@ -2,7 +2,15 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { type ChangeEvent, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import {
+  type ChangeEvent,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import type { RepoRequest } from "../../input/github";
 import {
   type DirectoryHandle,
@@ -68,6 +76,12 @@ export function Home() {
   const sampleButton = useRef<HTMLButtonElement>(null);
   const retryButton = useRef<HTMLButtonElement>(null);
   const addressField = useRef<HTMLInputElement>(null);
+  const title = useRef<HTMLHeadingElement>(null);
+  /** Con la página recién cargada es `false` al pintar; al volver de otra pantalla, ya `true`. */
+  const cameBack = useRef(hydrated);
+  useLayoutEffect(() => {
+    if (cameBack.current) title.current?.focus({ preventScroll: true });
+  }, []);
   const { values, received, failure, arrived } = useRepo();
 
   const open = useCallback(
@@ -159,8 +173,9 @@ export function Home() {
     const source = previous.current;
     previous.current = opening;
     const at = document.activeElement;
-    // Solo si no está en ningún sitio, o donde lo dejó este efecto al abrir.
-    if (source === opening || (at !== document.body && at !== sheet.current)) return;
+    // Solo si no está en ningún sitio, en el título o donde lo dejó este efecto al abrir.
+    const free = at === document.body || at === title.current || at === sheet.current;
+    if (source === opening || !free) return;
     if (opening) return sheet.current?.focus();
     if (projectStore.getState().status !== "idle" && source !== "github") return;
     const button = {
@@ -174,7 +189,11 @@ export function Home() {
 
   return (
     <main className="mx-auto max-w-4xl px-4 py-8 min-[900px]:px-8 min-[900px]:py-16">
-      <h1 className="max-w-[18ch] font-medium text-[2rem] leading-10 min-[900px]:text-[3rem] min-[900px]:leading-[3.5rem]">
+      <h1
+        ref={title}
+        tabIndex={-1}
+        className="max-w-[18ch] font-medium text-[2rem] leading-10 min-[900px]:text-[3rem] min-[900px]:leading-[3.5rem]"
+      >
         {es.home.title}
       </h1>
       <p className="mt-4 max-w-[36rem] text-lg leading-7">{es.home.lead}</p>

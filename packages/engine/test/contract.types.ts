@@ -190,6 +190,8 @@ type Expect<T extends never> = T;
 
 /** De la 3.2: solo los pone Python, y así lo que da TypeScript no cambia. */
 type OnlyPython =
+  // De la 3.9: `import paquete` deja ver sus submódulos.
+  | "bindsSubmodules"
   | "bringsNoVerbs"
   | "isClass"
   | "isDoubtful"
@@ -208,17 +210,29 @@ type OnlyCsharp =
   | "arity"
   | "isAttribute"
   | "isChain"
+  // De la 3.9: tipos `file`, nombre de acción con constantes y lo que se monta sobre lo devuelto.
+  | "isLocal"
+  | "nameTemplate"
+  | "result"
   | "isRenamed"
   | "receiverArity"
   | "root"
   | "scoped"
   | "signature"
-  | "through";
+  | "through"
+  // De la 3.9: la tubería del arranque y el método que se pasa a una rama de `app.Map`.
+  | "host"
+  | "isBranch"
+  // De la 3.9: las clases de arranque y los tipos a los que se pide arrancar.
+  | "started"
+  | "startups";
 
 export type NoGaps = [
-  Expect<Gaps<StoredProject>>,
-  Expect<Gaps<EngineRequest>>,
-  Expect<Gaps<EngineEvent>>,
+  // De la 3.9: `onDemand`, solo en los servicios de Compose que hay que pedir, y `sought`, solo en
+  // los datos que faltan sin ningún archivo en el que mirar.
+  Expect<Gaps<StoredProject, "onDemand" | "sought">>,
+  Expect<Gaps<EngineRequest, "onDemand" | "sought">>,
+  Expect<Gaps<EngineEvent, "onDemand" | "sought">>,
   Expect<Gaps<Inventory>>,
   Expect<Gaps<FileExtraction, OnlyPython | OnlyCsharp>>,
   Expect<Gaps<ExtractedSymbol>>,
@@ -226,7 +240,7 @@ export type NoGaps = [
   Expect<Gaps<DocInsertion>>,
   // `name` es de la 3.2: solo lo pone Python.
   Expect<Gaps<ImportResolution, "name">>,
-  Expect<Gaps<StoredProjectResult>>,
+  Expect<Gaps<StoredProjectResult, "onDemand" | "sought">>,
 ];
 
 // R12: la comparación nota cualquier diferencia, y `Gaps` también.

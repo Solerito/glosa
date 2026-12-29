@@ -25,7 +25,7 @@ function project(total: number, documented: number): StoredProject {
       .map(({ id }) => ({ symbolId: id, importance: 3, reasons: ["exported", "called"] })),
   };
   const modules = [{ id: "m", path: "a.ts" }];
-  const model = { name: "demo", files: [], modules, symbols, coverage };
+  const model = { name: "demo", files: [], modules, symbols, coverage, diagnostics: [] };
   return { model, sources: [] } as unknown as StoredProject;
 }
 
@@ -58,8 +58,9 @@ describe("Coverage", () => {
     expect(screen.getByText("28 % documentado: 34 de 120.")).toBeTruthy();
     expect(within(screen.getByRole("table")).getByText("34 de 120")).toBeTruthy();
     expect(
-      screen.getAllByText("Importa porque se exporta y otras partes la llaman.", { exact: false })
-        .length,
+      screen.getAllByText("Importa porque se exporta y se llama desde otras partes.", {
+        exact: false,
+      }).length,
     ).toBeGreaterThan(0);
     const link = screen.getByRole("link", { name: "fn34" });
     expect(link.getAttribute("href")).toBe("#vista=referencia&simbolo=s34");

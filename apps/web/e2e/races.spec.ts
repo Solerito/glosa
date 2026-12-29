@@ -175,18 +175,26 @@ test("R11: cancel and analyze again, twice in a row, ends in one summary", async
   expect(await watch.violations()).toEqual([]);
 });
 
+const BROKEN = "Ese enlace no lleva a nada";
+
 test("R17: a junk fragment and the skip link keep a usable view", async ({ page }) => {
   await openHome(page);
   await openSample(page);
   await analyze(page);
-  for (const hash of ["vista=__proto__", "vista=%E0%A4%A", "basura", "vista=nada&vista=resumen"]) {
+  // Una vista que no existe es un enlace roto y lo dice (fallo 6 del repaso); sin vista, la revisión.
+  for (const [hash, title] of [
+    ["vista=__proto__", BROKEN],
+    ["vista=%E0%A4%A", BROKEN],
+    ["basura", REVIEW],
+    ["vista=nada&vista=resumen", BROKEN],
+  ] as const) {
     // Next reescribe la dirección al acabar la transición a «Resumen» y puede pisar un fragmento
     // puesto a mano en ese instante: entonces se vuelve a poner.
     await expect(async () => {
       await page.evaluate((value) => {
         window.location.hash = value;
       }, hash);
-      await expect(heading(page, REVIEW)).toBeVisible({ timeout: 1000 });
+      await expect(heading(page, title)).toBeVisible({ timeout: 1000 });
     }).toPass({ timeout: 5000 });
   }
   await page.evaluate(() => {

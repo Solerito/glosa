@@ -37,6 +37,10 @@ export const README_TEXTS = {
   pending: "Pendiente",
   lookedIn: "Se ha mirado en",
   anywhere: "los archivos del proyecto",
+  notRead: "No se ha leído",
+  soughtIn: "Ese dato se busca en",
+  cutByTime: "El análisis se cortó por tiempo y falta parte del proyecto.",
+  unreadHere: (count: number) => `${UNREAD(count)} Lo que tengan dentro puede faltar aquí.`,
   and: "y",
   /** Delante de un sonido «i». */
   andBeforeI: "e",
@@ -119,6 +123,7 @@ export const README_TEXTS = {
   file: "Archivo",
   dockerfiles: "Dockerfiles",
   notLifted: "Servicios que `docker compose up` no levanta",
+  onDemand: "Servicios que solo arrancan si se piden",
   noDocker: "No se han encontrado servicios de Docker ni Dockerfiles.",
   noCompose: [
     "No se sabe cómo levantar los servicios de ",
@@ -130,6 +135,9 @@ export const README_TEXTS = {
   unknown: "No se sabe",
   scriptNamed: "script",
   noTests: "No se han encontrado pruebas.",
+  unknownTests:
+    "No se ha reconocido ningún framework de pruebas. Hay un script test o archivos con nombre " +
+    "de prueba: hay que decir cómo se lanzan.",
   testsWithoutCommand: ["No se sabe con qué comando se lanzan las pruebas de ", "."] as const,
 
   method: "Método",

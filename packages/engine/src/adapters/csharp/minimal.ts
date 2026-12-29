@@ -1,7 +1,7 @@
 // Minimal APIs (R16): qué expresiones son algo donde se declaran rutas y qué se declara en ellas.
 import type { Endpoint, ModuleId, SymbolId } from "../../model/project";
 import type { SyntaxNode } from "../shared/source";
-import type { RawReference, RouteTemplate, ScopedMount, ScopedRoute } from "../types";
+import type { RawReference, RouteTemplate, ScopedMount, ScopedRoute, ScopedStep } from "../types";
 import { verbOf } from "./attributes";
 import { findLocal, type Scope } from "./locals";
 import { argumentsOf, childrenOf, textOf, unwrap, valueNodeOf } from "./nodes";
@@ -11,6 +11,14 @@ import { templateOf } from "./strings";
 export const MAX_ROUTES = 10_000;
 /** Verbos de un `MapMethods`. */
 const MAX_VERBS = 16;
+/** Grupos unos dentro de otros en lo que devuelve un método. */
+const MAX_CHAIN = 16;
+/** Lo que envuelve a un valor sin cambiar cuál es, y en qué campo lo lleva. */
+const INSIDE: ReadonlyMap<string, string> = new Map([
+  ["cast_expression", "value"],
+  ["as_expression", "left"],
+  ["assignment_expression", "right"],
+]);
 
 const VERBS: ReadonlyMap<string, Endpoint["method"]> = new Map([
   ["MapGet", "GET"],
@@ -20,13 +28,38 @@ const VERBS: ReadonlyMap<string, Endpoint["method"]> = new Map([
   ["MapPatch", "PATCH"],
 ]);
 
-/** Devuelven el mismo sitio donde se declaran rutas. */
-const FLUENT: ReadonlySet<string> = new Set(
-  (
-    "WithTags RequireAuthorization AllowAnonymous WithOpenApi WithName WithGroupName WithMetadata " +
-    "AddEndpointFilter RequireCors RequireRateLimiting CacheOutput DisableAntiforgery " +
-    "WithDescription WithSummary WithApiVersionSet HasApiVersion MapToApiVersion RequireHost"
-  ).split(" "),
+const words = (text: string): ReadonlySet<string> => new Set(text.split(" "));
+
+/**
+ * Los de ASP.NET que devuelven el mismo sitio donde se declaran rutas. Uno que no esté aquí ni en la
+ * lista de abajo no se da por seguro: se mira qué devuelve.
+ */
+const FLUENT = words(
+  "Accepts Add AddEndpointFilter AddEndpointFilterFactory AddOpenApiOperationTransformer " +
+    "AllowAnonymous CacheOutput DisableAntiforgery DisableCors DisableHttpMetrics " +
+    "DisableRateLimiting DisableRequestTimeout DisableValidation ExcludeFromDescription " +
+    "ExcludeFromOpenApi Finally HasApiVersion HasDeprecatedApiVersion IsApiVersionNeutral " +
+    "MapToApiVersion Produces ProducesProblem ProducesValidationProblem ReportApiVersions " +
+    "RequireAuthorization RequireCors RequireHost RequireRateLimiting ShortCircuit " +
+    "WithApiVersionSet WithDescription WithDisplayName WithFormOptions WithGroupName " +
+    "WithHttpLogging WithMetadata WithName WithOpenApi WithOrder WithRequestTimeout WithSummary " +
+    "WithTags",
+);
+
+/**
+ * Lo que de ASP.NET o de `object` no devuelve un sitio de rutas. `Map` y `NewVersionedApi` sí lo
+ * devuelven, y no se entienden.
+ */
+const NOT_ROUTERS = words(
+  "Map MapWhen New NewVersionedApi CreateApplicationBuilder CreateScope CreateAsyncScope Run " +
+    "RunAsync Start StartAsync StopAsync Equals GetHashCode GetType ToString " +
+    "MapGet MapPost MapPut MapDelete MapPatch MapMethods MapFallback MapFallbackToAreaController " +
+    "MapFallbackToAreaPage MapFallbackToController MapFallbackToFile MapFallbackToPage " +
+    "MapControllers MapControllerRoute MapDefaultControllerRoute MapAreaControllerRoute " +
+    "MapDynamicControllerRoute MapDynamicPageRoute MapRazorPages MapRazorComponents MapHub " +
+    "MapBlazorHub MapConnectionHandler MapConnections MapGrpcService MapHealthChecks " +
+    "MapHealthChecksUI MapIdentityApi MapOpenApi MapSwagger MapStaticAssets MapReverseProxy " +
+    "MapPrometheusScrapingEndpoint",
 );
 
 export const BUILDER_TYPES: ReadonlySet<string> = new Set([
@@ -34,6 +67,15 @@ export const BUILDER_TYPES: ReadonlySet<string> = new Set([
   "IEndpointRouteBuilder",
   "RouteGroupBuilder",
 ]);
+
+/**
+ * El tipo de quien monta la tubería. No es un sitio de rutas: solo su `UseEndpoints` da uno, y es la
+ * aplicación nada más si se sabe que la tubería es la suya.
+ */
+export const APP_BUILDER = "IApplicationBuilder";
+
+/** El último tramo de un tipo escrito, con su espacio de nombres o sin él. */
+export const typeName = (written: string): string => written.slice(written.lastIndexOf(".") + 1);
 
 const HOSTS: ReadonlySet<string> = new Set([
   "CreateBuilder",
@@ -46,8 +88,18 @@ export type Router = string | null | undefined;
 
 interface Call {
   node: SyntaxNode;
+  /** Sin sus argumentos genéricos. */
   name: string;
   target: SyntaxNode;
+}
+
+/** De dónde sale un enrutador que no es un parámetro ni la aplicación. */
+interface Origin {
+  parent: string | null;
+  /** El prefijo de un `MapGroup`; `null`: no añade ninguno que se sepa. */
+  template: RouteTemplate | null;
+  /** La llamada que lo devuelve: al enlazar se sabe qué pone. */
+  call?: RawReference;
 }
 
 export class Minimal {
@@ -57,6 +109,8 @@ export class Minimal {
   /** El símbolo que se está leyendo. */
   from: ModuleId | SymbolId = "m:";
   private readonly known = new Map<number, Router>();
+  private readonly pipelines = new Map<number, SyntaxNode | null>();
+  private readonly origins = new Map<string, Origin>();
   private readonly source: string;
 
   constructor(source: string) {
@@ -70,8 +124,13 @@ export class Minimal {
     if (called?.type !== "member_access_expression") return null;
     const target = called.childForFieldName("expression");
     const name = called.childForFieldName("name");
-    if (!target || !name || name.endIndex - name.startIndex > 80) return null;
-    return { node, name: textOf(this.source, name), target };
+    if (!target || !name) return null;
+    const written =
+      name.type === "generic_name"
+        ? childrenOf(name).find((child) => child.type === "identifier")
+        : name;
+    if (!written || written.endIndex - written.startIndex > 80) return null;
+    return { node, name: textOf(this.source, written), target };
   }
 
   private isNamed(node: SyntaxNode, name: string): boolean {
@@ -89,8 +148,15 @@ export class Minimal {
     else list.push(item);
   }
 
-  /** Dónde se declara lo que se le pide a esta expresión. Sin recursión: la cadena puede ser larga. */
-  routerOf(expression: SyntaxNode | null, scope: Scope): Router {
+  /**
+   * Dónde se declara lo que se le pide a esta expresión. Sin recursión: la cadena puede ser larga.
+   * `refer` da la referencia a una llamada que no se conoce, para saber al enlazar qué devuelve.
+   */
+  routerOf(
+    expression: SyntaxNode | null,
+    scope: Scope,
+    refer: (call: SyntaxNode) => RawReference | null,
+  ): Router {
     const chain: Call[] = [];
     let found: Router;
     for (let node = unwrap(expression); node; ) {
@@ -101,6 +167,12 @@ export class Minimal {
       if (node.type === "identifier") {
         found = findLocal(scope, textOf(this.source, node))?.router;
         break;
+      }
+      // `(T)x`, `x as T` y `a = x` valen lo que `x`.
+      const inner = INSIDE.get(node.type);
+      if (inner) {
+        node = unwrap(node.childForFieldName(inner));
+        continue;
       }
       const call = this.callOf(node);
       if (!call) break;
@@ -117,25 +189,90 @@ export class Minimal {
         found = isHost ? null : undefined;
         break;
       }
-      if (call.name !== "MapGroup" && !FLUENT.has(call.name)) break;
+      if (NOT_ROUTERS.has(call.name)) break;
       chain.push(call);
       node = unwrap(call.target);
     }
     for (let call = chain.pop(); call; call = chain.pop()) {
-      if (found !== undefined && call.name === "MapGroup") {
-        const [first] = argumentNodes(call.node);
-        const name = `/g${call.node.startIndex}:${call.node.endIndex}`;
-        this.add(this.mounts, {
-          router: found,
-          child: { kind: "router", name },
-          template: first ? this.templateIn(first, scope) : { pieces: [], raw: "" },
-          from: this.from,
-        });
-        found = name;
-      }
+      if (found !== undefined) found = this.step(call, found, scope, refer);
       this.known.set(call.node.id, found);
     }
     return found;
+  }
+
+  /** Lo que devuelve una llamada hecha sobre un sitio de rutas. */
+  private step(
+    { node, name }: Call,
+    router: string | null,
+    scope: Scope,
+    refer: (call: SyntaxNode) => RawReference | null,
+  ): string | null {
+    const at = `${node.startIndex}:${node.endIndex}`;
+    if (name === "MapGroup") {
+      const [first] = argumentNodes(node);
+      const template = first ? this.templateIn(first, scope) : { pieces: [], raw: "" };
+      return this.child(`/g${at}`, { parent: router, template });
+    }
+    if (FLUENT.has(name)) return router;
+    const result = refer(node);
+    const extra = result ? { result } : { isDoubtful: true };
+    const origin = { parent: router, template: null, ...(result && { call: result }) };
+    return this.child(`/r${at}`, origin, extra);
+  }
+
+  /**
+   * Sin los `UseX` de delante, que devuelven la misma tubería, ni lo que envuelve a un valor. Solo
+   * para una tubería: delante de un verbo no pueden ser los de ASP.NET, y se mira qué devuelven.
+   * Cada nodo se recorre una vez: en una cadena de miles, hacerlo en cada eslabón es cuadrático.
+   */
+  pipelineOf(expression: SyntaxNode): SyntaxNode | null {
+    const passed: number[] = [];
+    let node = unwrap(expression);
+    while (node) {
+      const known = this.pipelines.get(node.id);
+      if (known !== undefined) {
+        node = known;
+        break;
+      }
+      const inner = INSIDE.get(node.type);
+      const call = inner ? null : this.callOf(node);
+      if (!inner && (!call || !/^Use\p{Lu}/u.test(call.name))) break;
+      passed.push(node.id);
+      node = unwrap(call ? call.target : node.childForFieldName(inner as string));
+    }
+    for (const id of passed) this.pipelines.set(id, node);
+    return node;
+  }
+
+  private child(name: string, origin: Origin, extra: Partial<ScopedMount> = {}): string {
+    this.origins.set(name, origin);
+    this.add(this.mounts, {
+      router: origin.parent,
+      child: { kind: "router", name },
+      template: origin.template,
+      from: this.from,
+      ...extra,
+    });
+    return name;
+  }
+
+  /**
+   * Los pasos que lleva un enrutador desde el que recibió el método; `null` si no sale de él.
+   * `isDoubtful`: por el camino hay algo que no se sabe qué devuelve.
+   */
+  returned(router: string | null, received: string | null) {
+    const steps: ScopedStep[] = [];
+    let isDoubtful = false;
+    let at = router;
+    for (let depth = 0; at !== received; depth += 1) {
+      const origin = at === null || depth >= MAX_CHAIN ? undefined : this.origins.get(at);
+      if (!origin) return null;
+      if (origin.template) steps.push({ template: origin.template });
+      else if (origin.call) steps.push({ call: origin.call });
+      else isDoubtful = true;
+      at = origin.parent;
+    }
+    return { steps: steps.reverse(), isDoubtful };
   }
 
   private templateIn(node: SyntaxNode, scope: Scope): RouteTemplate {
@@ -210,15 +347,29 @@ export class Minimal {
 
   /** El sitio al que se le ha asignado otro: cuelga del nuevo, sin darlo por seguro. */
   doubt(router: string | null, at: SyntaxNode): string {
-    const name = `/a${at.startIndex}`;
+    return this.child(
+      `/a${at.startIndex}`,
+      { parent: router, template: null },
+      { isDoubtful: true },
+    );
+  }
+
+  /** La tubería de un `Configure`: el enlazador dirá si es la de la aplicación. */
+  host(name: string, symbol: SymbolId): void {
+    const child = { kind: "router", name } as const;
+    this.add(this.mounts, { router: null, child, template: null, from: symbol, host: symbol });
+  }
+
+  /** Un método que se pasa a una rama que no se entiende, o que se llama desde ella. */
+  branch(reference: RawReference): void {
+    const child = { kind: "call", reference } as const;
     this.add(this.mounts, {
-      router,
-      child: { kind: "router", name },
+      router: null,
+      child,
       template: null,
       from: this.from,
-      isDoubtful: true,
+      isBranch: true,
     });
-    return name;
   }
 
   /** A qué se entrega un sitio de rutas: el método de otro que lo recibe. */

@@ -93,7 +93,7 @@ function Erase() {
 export function Privacy() {
   return (
     <>
-      <Header homeHref="/" />
+      <Header homeHref="/" ignoreDrops />
       <main id="contenido" className="@container mx-auto max-w-4xl space-y-10 px-4 pt-6 pb-16">
         <header className="space-y-3">
           <ScreenTitle>{texts.title}</ScreenTitle>

@@ -65,6 +65,19 @@ export interface ClassInfo {
   types: Map<string, TypeName>;
 }
 
+/** De una clase que no es un símbolo, como las de dentro de una función. */
+export interface LocalClass {
+  name: string;
+  /** La primera base, si es un nombre. */
+  base: string[] | null;
+  /** Donde está escrita: desde ahí se lee la base. */
+  outer: Scope;
+  /** Su cuerpo: lo que declara. */
+  body: Scope;
+  /** Lo que se asigna a `self.x`. */
+  assigned: Set<string>;
+}
+
 export interface Scope {
   kind: "module" | "class" | "function" | "comprehension";
   parent: Scope | null;
@@ -75,6 +88,8 @@ export interface Scope {
   outer: Set<string>;
   /** El primer parámetro de un método. */
   self: string | null;
+  /** En el cuerpo de una clase local y en sus métodos, con el primer parámetro de cada uno. */
+  local: { cls: LocalClass; self: string | null } | null;
   /** La clase de ese método, o la de este cuerpo, si es un símbolo. */
   cls: ClassInfo | null;
   /** La función de primer nivel que lo contiene; `""`, ninguna. */
@@ -101,6 +116,7 @@ export function createScope(
     globals: new Set(),
     outer: new Set(),
     self: null,
+    local: null,
     cls,
     fn,
     onlyNested: NOTHING,

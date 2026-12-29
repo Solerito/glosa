@@ -1,14 +1,17 @@
-import type {
-  DocComment,
-  ReferenceCalls,
-  ReferenceLink,
-  ReferenceSymbol,
-  StoredProject,
-  SymbolNode,
+import {
+  type DocComment,
+  type ReferenceCalls,
+  type ReferenceLink,
+  type ReferenceSymbol,
+  type StoredProject,
+  type SymbolNode,
+  shownDeclarations,
 } from "@glosa/engine";
 import type { Target } from "../../navigation/fragment";
+import { commentsOf, descriptionOf, hasFence, inherits } from "../../project/docs";
 import { lineNotes, MAX_NOTES } from "../../project/notes";
 import {
+  callersOf,
   firstOf,
   githubUrl,
   isExported,
@@ -16,7 +19,7 @@ import {
   type SymbolEntry,
   uniqueSymbol,
 } from "../../project/reference";
-import { referenceTexts } from "../../texts/es-reference";
+import { agreeing, referenceTexts } from "../../texts/es-reference";
 import type { CodeNote } from "../annotated-code";
 import { CodeView } from "../code-view";
 import { Comment, InlineText, type Resolve } from "../comment";
@@ -24,7 +27,7 @@ import { Notice } from "../notice";
 import { formatNumber } from "../screens/format";
 import { ScreenTitle } from "../screens/screen-title";
 import { CopyMarkdown } from "./copy";
-import { SymbolRow } from "./module";
+import { InheritedDoc, SymbolRow } from "./module";
 import {
   Breadcrumb,
   GitHubLink,
@@ -38,6 +41,47 @@ import {
 } from "./parts";
 
 const texts = referenceTexts;
+
+/** Cómo se llama un tipo de error, lo lance o no el código hacia fuera. */
+const ERROR_NAME = /(?:Error|Exception)$/;
+
+/** El nombre con el que empieza un `@throws` sin llaves: `Error si…` o `{@link Error} si…`. */
+function writtenType(text: string): string {
+  const link = /^\{@link(?:code|plain)?[ \t]+([^\s|}]{1,200})/.exec(text);
+  if (link) return link[1] as string;
+  const word = text.split(/\s/, 1)[0] as string;
+  let end = word.length;
+  while (end > 0 && ":,.;".includes(word.charAt(end - 1))) end -= 1;
+  return word.slice(0, end);
+}
+
+/**
+ * Lo que dicen los comentarios y, además, lo que se lanza sin que lo digan (`null`, sin tipo), con
+ * la misma regla que el zip.
+ */
+function errorsOf(declarations: readonly SymbolNode[]) {
+  const documented = [
+    ...new Map(
+      declarations
+        .flatMap((declaration) => declaration.doc?.throws ?? [])
+        .filter(({ type, text }) => type !== "" || text !== "")
+        // Uno igual en dos sobrecargas sale una vez.
+        .map((thrown) => [JSON.stringify([thrown.type, thrown.text]), thrown]),
+    ).values(),
+  ];
+  const thrown = new Set(
+    declarations.flatMap(({ callable }) => (callable?.throws ?? []).map(({ type }) => type)),
+  );
+  const named = new Set(documented.map(({ type, text }) => type || writtenType(text)));
+  // Sin llaves, puede que empiece por un tipo: entonces habla de ese, no del que no lo tiene. El
+  // que se captura dentro no está entre los lanzados, y se conoce por el nombre.
+  const isUnknownSaid = documented.some(({ type, text }) => {
+    const name = writtenType(text);
+    return type === "" && !thrown.has(name) && !ERROR_NAME.test(name);
+  });
+  const seen = [...thrown].filter((type) => (type === null ? !isUnknownSaid : !named.has(type)));
+  return { documented, seen };
+}
 /** Las que se llaman desde código: de las demás no se dice que nadie las llama. */
 const CALLABLE = new Set(["function", "method", "constructor", "class"]);
 /** Las que son una caja en el diagrama de llamadas. */
@@ -134,7 +178,7 @@ function Parameters({
                   <>
                     {" "}
                     {texts.defaultValue}{" "}
-                    <code className={mono} translate="no">
+                    <code className={`${mono} whitespace-pre-wrap`} translate="no">
                       {defaultValue}
                     </code>
                   </>
@@ -160,10 +204,21 @@ function Parameters({
 }
 
 const Signature = ({ declaration }: { declaration: SymbolNode }) => (
-  <h3 className={`${mono} pt-2 font-semibold`} translate="no">
+  <h3 className={`${mono} whitespace-pre-wrap pt-2 font-semibold`} translate="no">
     {declaration.signature}
   </h3>
 );
+
+/** Cuántas líneas ocupan las declaraciones, sin lo que hay entre ellas. */
+function lineTotal(declarations: readonly SymbolNode[]) {
+  let total = 0;
+  let last = 0;
+  for (const { span } of declarations) {
+    total += Math.max(0, span.endLine - Math.max(last, span.startLine - 1));
+    last = Math.max(last, span.endLine);
+  }
+  return total;
+}
 
 /** Los tramos de líneas de las sobrecargas, juntando los cercanos. */
 function stretches(declarations: readonly SymbolNode[]) {
@@ -186,7 +241,7 @@ function Code({
   data: ReferenceData;
   entry: SymbolEntry;
 }) {
-  const { declarations } = entry.symbol;
+  const declarations = shownDeclarations(entry.symbol.declarations);
   const { path } = entry.module;
   const source = data.sources.get(path);
   if (source === undefined) return <p>{texts.noSource}</p>;
@@ -297,21 +352,17 @@ export function SymbolView({
 }) {
   const { symbol, module, parent } = entry;
   const first = firstOf(symbol);
-  // El comentario es el de la primera sobrecarga que lo tenga. Lo que se ve en el código (lo que
-  // lanza, cuánto se ramifica, si es asíncrona) suele estar solo en la que tiene cuerpo.
-  const { declarations } = symbol;
-  const doc = declarations.find((declaration) => declaration.doc)?.doc ?? null;
+  // Cada sobrecarga puede traer su comentario. Lo que se ve en el código (lo que lanza, cuánto se
+  // ramifica, si es asíncrona) suele estar solo en la que tiene cuerpo.
+  const declarations = shownDeclarations(symbol.declarations);
+  const written = commentsOf(declarations);
+  const doc = written[0]?.doc ?? null;
   const callables = declarations.filter((declaration) => declaration.callable !== null);
   const callable = callables.length > 0;
   const complexity = Math.max(...callables.map((each) => each.callable?.complexity ?? 0));
   const modifiers = [...new Set(declarations.flatMap((declaration) => declaration.modifiers))];
   const decorators = [...new Set(declarations.flatMap((declaration) => declaration.decorators))];
-  const documented = declarations.flatMap((declaration) => declaration.doc?.throws ?? []);
-  // Sin llaves, `@throws RangeError si…` deja el tipo al principio del texto.
-  const named = new Set(documented.map(({ type, text }) => type || text.split(/\s/, 1)[0]));
-  const seen = [
-    ...new Set(callables.flatMap((each) => each.callable?.throws.map(({ type }) => type) ?? [])),
-  ].filter((type) => (type ? !named.has(type) : documented.every((written) => written.type)));
+  const { documented, seen } = errorsOf(declarations);
   const overloads = callables.length > 1;
   // Sin firma que llamar (una clase, una propiedad), lo documentado se enseña tal cual. Como en la
   // exportación: lo de todos sus comentarios, sin repetir.
@@ -326,10 +377,15 @@ export function SymbolView({
   const documentedReturns = [...new Set(comments.flatMap((comment) => comment.returns || []))];
   const resolve = resolver(data);
   const { path } = module;
-  const start = first.span.startLine;
-  const end = Math.max(...symbol.declarations.map((declaration) => declaration.span.endLine));
-  const description = [doc?.summary, doc?.description].filter(Boolean).join("\n\n");
-  const called = CALLABLE.has(first.kind) || !isEmpty(symbol.calledBy);
+  const found = stretches(declarations);
+  const total = lineTotal(declarations);
+  const described = ({ doc }: (typeof written)[number]) =>
+    descriptionOf(doc) !== "" || inherits(doc);
+  const examples = [
+    ...new Set(declarations.flatMap((declaration) => declaration.doc?.examples ?? [])),
+  ].filter(Boolean);
+  const calledBy = callersOf(entry);
+  const called = CALLABLE.has(first.kind) || !isEmpty(calledBy);
 
   const trail: { label: string; to: Target }[] = [
     { label: texts.home, to: {} },
@@ -337,7 +393,10 @@ export function SymbolView({
   ];
   const parentId = parent?.symbol.declarations[0]?.id;
   if (parent && parentId !== undefined) {
-    trail.push({ label: firstOf(parent.symbol).name, to: { symbol: parentId } });
+    trail.push({
+      label: parent.symbol.title ?? firstOf(parent.symbol).name,
+      to: { symbol: parentId },
+    });
   }
 
   return (
@@ -346,15 +405,17 @@ export function SymbolView({
         <Breadcrumb items={trail} />
         <ScreenTitle>
           <span className="break-all font-mono text-[1.625rem]" translate="no">
-            {first.qualifiedName}
+            {symbol.title ?? first.qualifiedName}
           </span>
         </ScreenTitle>
         <p className="text-faded">
           {[
             texts.kinds[first.kind],
-            first.exported ? texts.exported : texts.notExported,
-            first.visibility === "public" ? null : texts.visibility[first.visibility],
-            ...modifiers.map((modifier) => texts.modifiers[modifier]),
+            first.exported ? agreeing(first.kind, texts.exported) : texts.notExported,
+            first.visibility === "public"
+              ? null
+              : agreeing(first.kind, texts.visibility[first.visibility]),
+            ...modifiers.map((modifier) => agreeing(first.kind, texts.modifiers[modifier])),
           ]
             .filter(Boolean)
             .join(", ")}
@@ -365,13 +426,21 @@ export function SymbolView({
       <Passage
         note={
           <>
-            <p>
-              <Go to={{ module: path, line: start }}>{texts.seeInCode(start, end)}</Go>
-              <span className="block [overflow-wrap:anywhere]" translate="no">
-                {path}
-              </span>
+            {found.map(({ first: from, last: to }) => (
+              <p key={from}>
+                <Go to={{ module: path, line: from }}>{texts.seeInCode(from, to)}</Go>
+              </p>
+            ))}
+            <p className="[overflow-wrap:anywhere]" translate="no">
+              {path}
             </p>
-            <GitHubLink url={githubUrl(data.model, path, start, end)} />
+            {found.map(({ first: from, last: to }) => (
+              <GitHubLink
+                key={from}
+                url={githubUrl(data.model, path, from, to)}
+                which={found.length > 1 ? texts.githubLines(from, to) : undefined}
+              />
+            ))}
             {callable && (
               <p>
                 <span className="text-ink">
@@ -380,13 +449,13 @@ export function SymbolView({
                 <span className="block">{texts.complexityNote}</span>
               </p>
             )}
-            <p>{texts.lineCount(end - start + 1, formatNumber(end - start + 1))}</p>
+            <p>{texts.lineCount(total, formatNumber(total))}</p>
           </>
         }
       >
         <h2 className="sr-only">{texts.signature}</h2>
         <div className="space-y-1 rounded bg-leaf px-4 py-3">
-          {symbol.declarations.map((declaration) => (
+          {declarations.map((declaration) => (
             <p
               key={declaration.id}
               className={`${mono} whitespace-pre-wrap font-bold`}
@@ -401,25 +470,40 @@ export function SymbolView({
             {decorators.join(" ")}
           </p>
         )}
-        {doc?.deprecated !== undefined && doc.deprecated !== null && (
-          <Notice kind="warning">
-            {texts.deprecated}
-            {doc.deprecated && (
-              <>
-                {": "}
-                <InlineText text={doc.deprecated} resolve={resolve} />
-              </>
-            )}
-          </Notice>
-        )}
         {/* Aquí irá la explicación con IA (tarea 4.3). */}
-        {description ? (
-          <div className="text-lg leading-7">
-            <Comment text={description} resolve={resolve} />
-          </div>
-        ) : (
-          <p className="text-faded text-lg">{texts.undocumented}</p>
-        )}
+        {written.map((each) => {
+          const { declaration, doc: comment } = each;
+          const reason = comment.deprecated;
+          if (reason === null && !described(each)) return null;
+          return (
+            <div key={declaration.id} className="space-y-1">
+              {overloads && written.length > 1 && <Signature declaration={declaration} />}
+              {reason !== null && (
+                <Notice kind="warning">
+                  {texts.deprecated}
+                  {reason && (
+                    <>
+                      {": "}
+                      <InlineText text={reason} resolve={resolve} />
+                    </>
+                  )}
+                </Notice>
+              )}
+              {described(each) && (
+                <div className="text-lg leading-7">
+                  {descriptionOf(comment) ? (
+                    <Comment text={descriptionOf(comment)} resolve={resolve} />
+                  ) : (
+                    <p>
+                      <InheritedDoc format={comment.format} />
+                    </p>
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        })}
+        {!written.some(described) && <p className="text-faded text-lg">{texts.undocumented}</p>}
       </Passage>
 
       {callable && (
@@ -512,14 +596,18 @@ export function SymbolView({
         </Passage>
       )}
 
-      {(doc?.examples.length ?? 0) > 0 && (
+      {examples.length > 0 && (
         <Passage title={texts.examples}>
-          {doc?.examples.map((example, index) => (
-            // biome-ignore lint/suspicious/noArrayIndexKey: no cambian de sitio.
-            <pre key={index} className="code-sample" translate="no">
-              {example}
-            </pre>
-          ))}
+          {examples.map((example) =>
+            // Con vallas dentro, lo de fuera es un título o una explicación.
+            hasFence(example) ? (
+              <Comment key={example} text={example} resolve={resolve} />
+            ) : (
+              <pre key={example} className="code-sample" translate="no">
+                {example}
+              </pre>
+            ),
+          )}
         </Passage>
       )}
 
@@ -573,17 +661,17 @@ export function SymbolView({
             <Passage
               title={first.kind === "constructor" ? texts.instantiatedBy : texts.calledBy}
               note={
-                isEmpty(symbol.calledBy) ? (
+                isEmpty(calledBy) ? (
                   <p>{texts.noCallersNote}</p>
                 ) : (
                   isEmpty(symbol.calls) && <p>{texts.confidenceNote}</p>
                 )
               }
             >
-              {isEmpty(symbol.calledBy) ? (
+              {isEmpty(calledBy) ? (
                 <p>{texts.noCallers}</p>
               ) : (
-                <Calls id="calledBy" calls={symbol.calledBy} />
+                <Calls id="calledBy" calls={calledBy} />
               )}
             </Passage>
           )}

@@ -41,9 +41,15 @@ export function Comment({ text, resolve }: { text: string; resolve?: Resolve }) 
         }
         const List = block.ordered ? "ol" : "ul";
         return (
-          <List key={index} className={`pl-5 ${block.ordered ? "list-decimal" : "list-disc"}`}>
+          <List
+            key={index}
+            start={block.start}
+            className={`pl-5 ${block.ordered ? "list-decimal" : "list-disc"}`}
+          >
             {block.items.map((item, at) => (
-              <li key={at}>{parts(item, resolve)}</li>
+              <li key={at} className="whitespace-pre-line">
+                {parts(item, resolve)}
+              </li>
             ))}
           </List>
         );

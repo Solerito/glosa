@@ -5,6 +5,7 @@ import type { ExtractInput, FileExtraction, ProjectFiles } from "./adapters/type
 import { measureCoverage } from "./analysis/coverage";
 import { extractFacts } from "./analysis/facts/facts";
 import { readSchemas, type SchemaResult } from "./analysis/schemas/read";
+import { IDENTITY } from "./generators/identity";
 import type { OpenedInput, ReadResult } from "./input/open";
 import { type LinkResult, linkProject } from "./linking/link";
 import type { InventoryFile } from "./model/input";
@@ -27,7 +28,8 @@ import type { CancelSignal, CodeParser } from "./parsing/code-parser";
 import { GrammarLoadError } from "./parsing/grammar-loader";
 import { RuntimeCrashedError, RuntimeLoadError } from "./parsing/runtime";
 import type { EngineErrorCode, EngineEvent } from "./protocol";
-import { DEFAULT_MARKS, marksFor } from "./security/finding";
+import { DEFAULT_MARKS, type Finding, marksFor } from "./security/finding";
+import { knownFormats } from "./security/formats";
 import { hideSecrets, maskHidden, redactSecrets } from "./security/redact";
 import { redactDoc, redactSymbol } from "./security/symbols";
 
@@ -125,6 +127,19 @@ class Redaction {
   }
 
   /**
+   * El nombre de un módulo que sale de la ruta de su archivo no es una clave, como el de una
+   * migración, salvo que sea de un formato conocido (fallo 109 de la 3.9).
+   */
+  private moduleName(path: FilePath, name: string): string {
+    if (!path.includes(name) && !path.replaceAll("/", ".").includes(name)) {
+      return this.text(path, name);
+    }
+    const found: Finding[] = [];
+    knownFormats(name, found, this.extended.has(path));
+    return found.length > 0 ? this.text(path, name) : name;
+  }
+
+  /**
    * Las marcas de todos los textos de un símbolo o de un comentario. Los identificadores se quedan:
    * cambiarlos rompería las referencias, y ni se enseñan ni se exportan. Baja por la forma del
    * modelo, que tiene pocos niveles, no por los datos.
@@ -197,7 +212,7 @@ class Redaction {
     }
     return {
       ...module,
-      name: this.text(path, module.name),
+      name: this.moduleName(path, module.name),
       namespace: module.namespace === null ? null : this.text(path, module.namespace),
       doc,
       exports: module.exports.map((entry) => ({
@@ -435,6 +450,11 @@ class Analysis {
       if (result.reason === "too-large") {
         this.diagnostics.push(fileDiagnostic("file-too-large", path));
       }
+      // Por el nombre no parecía binario: sin el aviso, ninguna pantalla diría que falta (1.2, R9).
+      if (result.reason === "binary") {
+        const found = fileDiagnostic("read-error", path);
+        this.diagnostics.push({ ...found, params: { ...found.params, binary: 1 } });
+      }
       return null;
     }
 
@@ -647,7 +667,7 @@ class Analysis {
       coverage: { documented: 0, total: 0, byModule: [], missing: [] },
       diagnostics: found,
     };
-    model.coverage = measureCoverage(model);
+    model.coverage = measureCoverage(model, IDENTITY);
     return { model, sources: this.sources };
   }
 }

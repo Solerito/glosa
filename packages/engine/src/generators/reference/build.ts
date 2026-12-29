@@ -13,12 +13,13 @@ import type {
   SymbolId,
   SymbolNode,
 } from "../../model/project";
+import { arityOf, nameKey, symbolKeys } from "../identity";
 
 export type ReferenceLink =
   | {
       kind: "symbol";
       id: SymbolId;
-      /** `qualifiedName`. */
+      /** `qualifiedName`, o el título del símbolo si lo tiene. */
       name: string;
       path: FilePath;
       confidence: Confidence;
@@ -35,6 +36,8 @@ export interface ReferenceCalls {
 export interface ReferenceSymbol {
   /** Sus sobrecargas, en orden de aparición. Al menos una. */
   declarations: SymbolNode[];
+  /** Solo si el nombre no basta: `Result<T>` cuando hay además un `Result`, y sus miembros. */
+  title?: string;
   children: ReferenceSymbol[];
   /** De quién hereda o qué implementa. */
   inherits: ReferenceLink[];
@@ -121,17 +124,51 @@ const byAppearance = (a: ReferenceSymbol, b: ReferenceSymbol) => {
   );
 };
 
+const firstDeclaration = ({ declarations }: ReferenceSymbol) => declarations[0] as SymbolNode;
+
+/**
+ * Entre hermanos que solo se distinguen por sus genéricos, los que tienen más los llevan en el
+ * título, y sus miembros detrás. El más simple conserva su nombre, y con él su ancla.
+ */
+function setTitles(roots: ReferenceSymbol[][]): void {
+  /** Listas de hermanos, con el que las contiene. */
+  const pending = roots.map((list) => ({ list, parent: null as ReferenceSymbol | null }));
+  for (let item = pending.pop(); item; item = pending.pop()) {
+    const { list, parent } = item;
+    const keyOf = (symbol: ReferenceSymbol) => nameKey(firstDeclaration(symbol));
+    const least = new Map<string, number>();
+    for (const symbol of list) {
+      const key = keyOf(symbol);
+      const arity = arityOf(firstDeclaration(symbol));
+      least.set(key, Math.min(least.get(key) ?? arity, arity));
+    }
+    for (const symbol of list) {
+      const first = firstDeclaration(symbol);
+      const outer = parent && firstDeclaration(parent).qualifiedName;
+      let title = first.qualifiedName;
+      if (parent?.title && title.startsWith(`${outer}.`)) {
+        title = parent.title + title.slice((outer as string).length);
+      }
+      if (arityOf(first) > (least.get(keyOf(symbol)) as number)) {
+        title += `<${first.typeParameters.join(", ")}>`;
+      }
+      if (title !== first.qualifiedName) symbol.title = title;
+      if (symbol.children.length > 0) pending.push({ list: symbol.children, parent: symbol });
+    }
+  }
+}
+
 /** Junta las sobrecargas y monta el árbol de cada módulo. */
 function buildTrees(symbols: readonly SymbolNode[]) {
   const ordered = [...symbols].sort(
     (a, b) =>
       a.span.startOffset - b.span.startOffset || a.nameSpan.startOffset - b.nameSpan.startOffset,
   );
+  const keys = symbolKeys(symbols);
   const groups = new Map<string, ReferenceSymbol>();
   const groupOf = new Map<SymbolId, ReferenceSymbol>();
   for (const symbol of ordered) {
-    const { moduleId, qualifiedName, kind, modifiers } = symbol;
-    const key = JSON.stringify([moduleId, qualifiedName, kind, modifiers.includes("static")]);
+    const key = keys.get(symbol.id) as string;
     let group = groups.get(key);
     if (!group) {
       group = {
@@ -161,6 +198,7 @@ function buildTrees(symbols: readonly SymbolNode[]) {
   }
   for (const group of groups.values()) group.children.sort(byAppearance);
   for (const list of roots.values()) list.sort(byAppearance);
+  setTitles([...roots.values()]);
   return { roots, groups: [...groups.values()], groupOf };
 }
 
@@ -186,9 +224,11 @@ export function buildReference(model: ProjectModel): Reference {
     const symbol = symbols.get(target.id);
     const module = symbol && modules.get(symbol.moduleId);
     if (!symbol || !module) return null;
-    const { id, qualifiedName: name } = symbol;
+    const { id } = symbol;
+    const group = groupOf.get(id);
+    const name = group?.title ?? symbol.qualifiedName;
     // Las sobrecargas de un destino son un solo enlace.
-    const key = groupOf.get(id)?.declarations[0]?.id ?? id;
+    const key = group?.declarations[0]?.id ?? id;
     return [key, { kind: "symbol", id, name, path: module.path, confidence }];
   };
 

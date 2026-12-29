@@ -106,8 +106,8 @@ export interface ScopedModule {
   root?: string;
   /** Todos los que declara, tengan o no tipos. */
   declared: string[];
-  /** El de cada símbolo de primer nivel. */
-  spaces: { symbol: SymbolId; space: string }[];
+  /** El de cada símbolo de primer nivel. `isLocal`: el tipo solo se ve en su archivo. */
+  spaces: { symbol: SymbolId; space: string; isLocal?: boolean }[];
   opens: ScopedOpen[];
   /** Los tipos que se nombran: de ellos salen las relaciones entre archivos. */
   types: TypeUse[];
@@ -154,6 +154,8 @@ export interface ScopedAction {
   symbol: SymbolId;
   /** Lo que sustituye a `[action]`. */
   name: string;
+  /** El escrito con constantes, que solo sabe leer el enlazador; `name` queda de repuesto. */
+  nameTemplate?: RouteTemplate;
   /** El nombre está escrito en un atributo: lo hereda quien sustituya al método. */
   isRenamed?: boolean;
   /**
@@ -193,6 +195,28 @@ export interface ScopedMount {
   from: ModuleId | SymbolId;
   /** Se le ha asignado otro sitio: el prefijo ya no es seguro. */
   isDoubtful?: boolean;
+  /** El enrutador `child` es lo que devuelve esta llamada hecha sobre `router`. */
+  result?: RawReference;
+  /** El método `child` se pasa a una rama que no se entiende, o se llama desde ella. */
+  isBranch?: boolean;
+  /**
+   * `child` es la tubería del `Configure` de ese método. Es la aplicación solo si su clase es de
+   * arranque y nadie en el proyecto llama al método ni lo pasa a otro sitio.
+   */
+  host?: SymbolId;
+}
+
+/** Un paso desde lo que se recibe: un prefijo escrito, o una llamada que devuelve con los suyos. */
+export type ScopedStep = { template: RouteTemplate } | { call: RawReference };
+
+/**
+ * Lo que devuelve un método que recibe un sitio de rutas: ese mismo, tras los pasos que le haya
+ * dado, en orden. `isDoubtful`: no se sabe seguro que sea eso.
+ */
+export interface ScopedReturn {
+  symbol: SymbolId;
+  steps: ScopedStep[];
+  isDoubtful: boolean;
 }
 
 /** Lo que el enlazador tiene que saber del marco web, y no lo nombra él. */
@@ -214,6 +238,14 @@ export interface ScopedRoutes {
   actions: ScopedAction[];
   routes: ScopedRoute[];
   mounts: ScopedMount[];
+  returns: ScopedReturn[];
+  /**
+   * Las clases que dicen ser de arranque. `base`: lo dicen por heredar de ese tipo, que no vale si el
+   * proyecto tiene uno con ese nombre; `null`: no hay esa duda.
+   */
+  startups?: { symbol: SymbolId; base: string | null }[];
+  /** Los tipos a los que se les pide que arranquen la aplicación. */
+  started?: { type: TypeRef; from: ModuleId | SymbolId }[];
 }
 
 export interface FileExtraction {
@@ -242,6 +274,8 @@ export interface FileExtraction {
     seesStatic: boolean;
     /** Llamar a una clase la crea: si el destino lo es, la relación es `instantiates`. */
     mayConstruct: boolean;
+    /** De un paquete traído entero se llega a sus submódulos por sus nombres: `a.b.f()`. */
+    bindsSubmodules?: boolean;
   };
   /** Los verbos que contesta un símbolo cuando atiende como vista. */
   verbs?: RawVerbs[];
@@ -253,6 +287,79 @@ export interface RawVerbs {
   methods: Endpoint["method"][];
   /** La lista está escrita de forma que no se lee: puede ser cualquiera. */
   isUnknown?: boolean;
+}
+
+/** Lo que unos verbos dicen además, sin cambiar el contrato. */
+export type HintedVerbs = RawVerbs & {
+  /**
+   * Es la lista que escribe la clase, y solo cuenta en las rutas de ese marco: en ellas sustituye a
+   * los nombres de sus métodos, y en las demás no se mira.
+   */
+  onlyFor?: string;
+};
+
+/** Lo que un adaptador puede decirle además al enlazador, sin cambiar el contrato. */
+export interface LinkHints {
+  /** Lo que guarda una función sin ser una, como un campo con una flecha: puede atender una ruta. */
+  callables?: SymbolId[];
+  /**
+   * Otros nombres del módulo para un enrutador, como `const api = router`, o para algo importado, del
+   * que el adaptador no sabe si lo es.
+   */
+  aliases?: RawAlias[];
+  /** Lo que es lo que da una llamada, como `const a = crear()`: su enrutador es el que devuelva. */
+  made?: RawMade[];
+  /**
+   * Las funciones de las que se ve qué enrutador devuelven, o que devuelven lo que reciben: eso es
+   * lo que da llamarlas.
+   */
+  returned?: string[];
+  /**
+   * Nombres cuyo valor no es seguro: funciones que además pueden devolver otra cosa, y otros nombres
+   * a los que se les dan dos. Lo que llegue por ellos es probable.
+   */
+  unsure?: string[];
+  /**
+   * El único enrutador de una función que recibe algo y no se ve que lo devuelva: no lleva su nombre,
+   * y lo que dé llamarla puede ser él.
+   */
+  sole?: RawSole[];
+}
+
+export interface RawSole {
+  maker: string;
+  name: string;
+}
+
+export interface RawMade {
+  /** El enrutador que es, o el nombre con el que sale del módulo. */
+  name: string;
+  /** La función que se llama, como se escribe: `crear` o `C.crear`. */
+  maker: string;
+  /** Sale del módulo sin ser un símbolo, como `exports.x = crear()`. */
+  isExport?: boolean;
+  /** Lo que lo guarda recibe más de un valor: ninguna de sus rutas es segura. */
+  isUnsure?: boolean;
+}
+
+/**
+ * Nombres de nombres que se siguen: en círculo no llevan a nada. Está aquí porque es lo único que ven
+ * a la vez los adaptadores y el enlazador.
+ */
+export const MAX_ALIASES = 16;
+
+/** Lo que un montaje dice además, sin cambiar el contrato. */
+export type HintedMount = RawMount & {
+  /** Solo cuenta si nada dice qué prefijo se pone. */
+  isGuess?: boolean;
+  /** Lo que se monta es lo que da una llamada. */
+  isResult?: boolean;
+};
+
+export interface RawAlias {
+  name: string;
+  /** A qué enrutador del módulo, o a qué importado, se refiere. */
+  of: string;
 }
 
 export interface RawConstant {

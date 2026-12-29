@@ -118,7 +118,7 @@ test("R10 R13: shows overloads together and inheritance both ways", async ({ pag
   await expect(main(page).locator(".annotated")).toHaveCount(2);
 
   await open(page, "src/a.ts", "Base");
-  const inheritedBy = main(page).locator("section").filter({ hasText: "Lo heredan" });
+  const inheritedBy = main(page).locator("section").filter({ hasText: "Heredan de aquí" });
   await inheritedBy.getByRole("link", { name: "Hija", exact: true }).click();
   await expect(heading(page, "Hija")).toBeFocused();
   await main(page)

@@ -744,6 +744,11 @@ describe("R17, R18 y R20 con README al azar", () => {
     await fc.assert(fc.property(sources, checkDefault), { numRuns: 1000 });
   });
 
+  it("fallo 15: la semilla que fallaba a veces", async () => {
+    const seed = { seed: 840946091, path: "864:0:2:0:2:7:8:9", endOnFailure: true };
+    await fc.assert(fc.property(sources, checkDefault), seed);
+  });
+
   it("con cualquier elección, lo que se conserva sigue igual y en orden", async () => {
     await fc.assert(
       fc.property(README, CHOICES, (existing, choices) => {

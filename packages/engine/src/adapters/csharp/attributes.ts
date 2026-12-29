@@ -2,7 +2,7 @@
 import type { Endpoint } from "../../model/project";
 import type { SyntaxNode } from "../shared/source";
 import type { RouteTemplate, ScopedAction, ScopedFramework } from "../types";
-import { childrenOf, nameOf, textOf, typeRefOf, unwrap } from "./nodes";
+import { childrenOf, textOf, typeRefOf, unwrap } from "./nodes";
 import { isText, templateOf } from "./strings";
 
 /** Los de ASP.NET que se entienden en un método. */
@@ -179,6 +179,7 @@ export function actionOf(
   // ASP.NET quita el `Async` del final.
   let action = name.replace(/(?<=.)Async$/, "");
   let isRenamed = false;
+  let nameTemplate: RouteTemplate | undefined;
   let isExcluded = false;
   const guards: string[] = [];
   let qualified = false;
@@ -198,9 +199,11 @@ export function actionOf(
       }
     } else if (attribute.name === "NonAction") isExcluded = true;
     else if (attribute.name === "ActionName") {
+      // Un texto o un `nameof` se leen aquí; una constante, al enlazar.
       const value = positional[0];
-      if (value && isText(value)) action = templateOf(source, value).raw;
-      else if (value?.type === "identifier") action = nameOf(source, value) ?? action;
+      const written = value && templateOf(source, value);
+      if (written?.pieces.every((piece) => "text" in piece)) action = written.raw;
+      else nameTemplate = written;
       isRenamed = true;
     } else if (attribute.name !== "Route") continue;
     guards.push(attribute.name);
@@ -208,5 +211,5 @@ export function actionOf(
   }
   isExcluded ||= isNotAction(name, signature);
   const found = { name: action, verbs, routes, isExcluded, guards, isQualified: qualified };
-  return { ...found, isRenamed, signature };
+  return { ...found, isRenamed, signature, ...(nameTemplate && { nameTemplate }) };
 }

@@ -1,8 +1,10 @@
 // El título con la descripción, la licencia y las dos secciones que solo se escriben a mano.
 import type { Fact, ProjectModel, SourceRef } from "../../model/project";
 import { codeSpan, encodePath, flat, inline, paragraph } from "../markdown";
+import { isCutByTime, unreadSources } from "../unread";
 import { and, Draft, lookedIn } from "./draft";
 import { lookedInOf, pathsOf } from "./folders";
+import { searched } from "./searched";
 import { README_TEXTS as TEXTS } from "./texts";
 
 /** Los valores de un dato suelto, cada uno con su archivo (R6). */
@@ -26,13 +28,25 @@ function headingText(name: string): string {
   return text.endsWith("#") ? `${text.slice(0, -1)}\\#` : text;
 }
 
-export function intro({ name: openedAs, facts }: ProjectModel): {
+/** Que no está todo se dice aquí, que sale en las tres plantillas. */
+function askIncomplete(draft: Draft, model: ProjectModel): void {
+  const { count } = unreadSources(model);
+  const missing = [
+    ...(isCutByTime(model) ? [TEXTS.cutByTime] : []),
+    ...(count > 0 ? [TEXTS.unreadHere(count)] : []),
+  ];
+  if (missing.length > 0) draft.ask(missing.join(" "));
+}
+
+export function intro(model: ProjectModel): {
   draft: Draft;
   title: string;
   heading: string;
 } {
   const draft = new Draft();
+  const { name: openedAs, facts } = model;
   const { name, description } = facts;
+  askIncomplete(draft, model);
   let title = openedAs;
 
   if (name.status === "found" && flat(name.value) !== "") {
@@ -42,7 +56,7 @@ export function intro({ name: openedAs, facts }: ProjectModel): {
     options(draft, name, TEXTS.names, codeSpan);
     draft.ask(TEXTS.manyNames, ...lookedIn(name.options.map(({ source }) => source.path)));
   } else {
-    draft.ask(TEXTS.noName, ...lookedIn(lookedInOf(name)));
+    draft.ask(TEXTS.noName, ...searched(model, lookedInOf(name)));
   }
 
   if (description.status === "found" && flat(description.value) !== "") {
@@ -55,7 +69,7 @@ export function intro({ name: openedAs, facts }: ProjectModel): {
       ...lookedIn(description.options.map(({ source }) => source.path)),
     );
   } else {
-    draft.ask(TEXTS.noDescription, ...lookedIn(lookedInOf(description)));
+    draft.ask(TEXTS.noDescription, ...searched(model, lookedInOf(description)));
   }
 
   return { draft, title, heading: `# ${headingText(title)}` };
@@ -78,11 +92,11 @@ function textFiles(draft: Draft, sources: readonly SourceRef[]): string[] {
   return files;
 }
 
-export function license({ facts }: ProjectModel): Draft {
+export function license(model: ProjectModel): Draft {
   const draft = new Draft();
-  const fact = facts.license;
+  const fact = model.facts.license;
   if (fact.status === "missing") {
-    draft.ask(TEXTS.noLicense, ...lookedIn(fact.lookedIn));
+    draft.ask(TEXTS.noLicense, ...searched(model, fact));
   } else if (fact.status === "conflict") {
     options(draft, fact, TEXTS.licenses, codeSpan, linkTo);
     draft.ask(TEXTS.manyLicenses, ...lookedIn(fact.options.map(({ source }) => source.path)));

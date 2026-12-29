@@ -512,7 +512,7 @@
     "routers": [],
     "constants": [],
     "diagnostics": [],
-    "open": { "passesStars": true, "seesStatic": true, "mayConstruct": true }
+    "open": { "passesStars": true, "seesStatic": true, "mayConstruct": true, "bindsSubmodules": true }
   },
   "shop/__init__.py": {
     "module": {
@@ -657,7 +657,7 @@
     "routers": [],
     "constants": [],
     "diagnostics": [],
-    "open": { "passesStars": true, "seesStatic": true, "mayConstruct": true }
+    "open": { "passesStars": true, "seesStatic": true, "mayConstruct": true, "bindsSubmodules": true }
   },
   "shop/_cache.py": {
     "module": {
@@ -1099,7 +1099,7 @@
     "routers": [],
     "constants": [],
     "diagnostics": [],
-    "open": { "passesStars": true, "seesStatic": true, "mayConstruct": true }
+    "open": { "passesStars": true, "seesStatic": true, "mayConstruct": true, "bindsSubmodules": true }
   },
   "shop/catalog.py": {
     "module": {
@@ -3139,8 +3139,9 @@
     "mounts": [],
     "routers": [],
     "constants": [],
+    "made": [{ "name": "Sku", "maker": "NewType" }, { "name": "T", "maker": "TypeVar" }],
     "diagnostics": [],
-    "open": { "passesStars": true, "seesStatic": true, "mayConstruct": true }
+    "open": { "passesStars": true, "seesStatic": true, "mayConstruct": true, "bindsSubmodules": true }
   },
   "shop/reports.py": {
     "module": {
@@ -4147,8 +4148,9 @@
     "mounts": [],
     "routers": [],
     "constants": [],
+    "made": [{ "name": "logger", "maker": "logging.getLogger" }, { "name": "total", "maker": "len" }],
     "diagnostics": [],
-    "open": { "passesStars": false, "seesStatic": true, "mayConstruct": true }
+    "open": { "passesStars": false, "seesStatic": true, "mayConstruct": true, "bindsSubmodules": true }
   },
   "shop/stubs.pyi": {
     "module": {
@@ -4455,7 +4457,7 @@
     "routers": [],
     "constants": [],
     "diagnostics": [],
-    "open": { "passesStars": true, "seesStatic": true, "mayConstruct": true }
+    "open": { "passesStars": true, "seesStatic": true, "mayConstruct": true, "bindsSubmodules": true }
   },
   "shop/signing.py": {
     "module": {
@@ -4700,7 +4702,8 @@
     "open": {
       "passesStars": true,
       "seesStatic": true,
-      "mayConstruct": true
+      "mayConstruct": true,
+      "bindsSubmodules": true
     }
   }
 }

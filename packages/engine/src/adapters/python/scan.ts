@@ -56,6 +56,15 @@ const isPython2 = (node: SyntaxNode): boolean =>
     ? node.namedChildren.some((child) => child.type === "expression_list")
     : node.children.some((child) => child.type === "<>");
 
+/**
+ * Para Python un `\r` solo acaba la línea y para la gramática no: lo que sigue en el comentario es
+ * código que no se ha leído.
+ */
+function hidesLines(comment: string): boolean {
+  const at = comment.indexOf("\r");
+  return at >= 0 && comment.slice(at).trim() !== "";
+}
+
 /** La sangría de una línea, con el tabulador a 8 y a 1: Python exige que las dos cuentas casen. */
 interface Indent {
   wide: number;
@@ -234,6 +243,9 @@ export function scanTree(
     ancestors[depth] = null;
     if (type === "comment" || type === "line_continuation") {
       walk.cuts.push({ start: cursor.startIndex, end: cursor.endIndex });
+      if (type === "comment" && hidesLines(source.slice(cursor.startIndex, cursor.endIndex))) {
+        walk.fail(cursor.currentNode);
+      }
       return false;
     }
     if (errorDepth === null && (type === "ERROR" || cursor.nodeIsMissing)) {

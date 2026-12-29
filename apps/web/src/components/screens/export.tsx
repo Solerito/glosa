@@ -13,6 +13,7 @@ import { Passage } from "../reference/parts";
 import { formatNumber } from "./format";
 import { useReference } from "./reference";
 import { ScreenTitle } from "./screen-title";
+import { usePageTitle } from "./use-page-title";
 
 const texts = exportTexts;
 /** Desde aquí se avisa de que tarda: con 5.000 módulos son unos segundos. */
@@ -24,7 +25,7 @@ const WAITING =
 function Entry({ name, what }: { name: string; what: string }) {
   return (
     <div className="flex flex-wrap items-baseline gap-x-4 py-1.5">
-      <dt className="w-36 flex-none font-mono text-sm" translate="no">
+      <dt className="w-36 max-w-full flex-none font-mono text-sm" translate="no">
         {name}
       </dt>
       <dd className="min-w-0 flex-[1_1_12rem]">{what}</dd>
@@ -129,6 +130,7 @@ export function Export({ project, target }: { project: StoredProject; target: st
   const exported = useExport();
   const { data, failed, retry } = useReference(project);
   const { name, symbols } = project.model;
+  usePageTitle(texts.metaTitle);
   const files = [...(data?.files.values() ?? [])];
   const modules = files.filter(({ module }) => module !== null).length;
 

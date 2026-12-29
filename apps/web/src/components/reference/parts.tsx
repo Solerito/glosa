@@ -52,7 +52,11 @@ export const resolver =
   };
 
 /** Enlace a otro símbolo, módulo o a algo de fuera. */
-export function LinkTo({ link }: { link: ReferenceLink }) {
+export function LinkTo({ link, marked }: { link: ReferenceLink; marked?: boolean }) {
+  // Donde las seguras y las posibles van juntas, cada posible lo dice.
+  const mark = marked && link.confidence !== "exact" && (
+    <span className="text-faded text-sm">({referenceTexts.possibleLink})</span>
+  );
   if (link.kind === "external") {
     return (
       <span className="inline-flex min-h-11 flex-wrap items-center gap-x-3">
@@ -71,6 +75,7 @@ export function LinkTo({ link }: { link: ReferenceLink }) {
             referenceTexts.external
           )}
         </span>
+        {mark}
       </span>
     );
   }
@@ -86,6 +91,7 @@ export function LinkTo({ link }: { link: ReferenceLink }) {
           {link.path}
         </span>
       )}
+      {mark}
     </span>
   );
 }
@@ -126,13 +132,21 @@ export function MoreList<Item>({
   );
 }
 
-export function Links({ id, links }: { id: string; links: readonly ReferenceLink[] }) {
+export function Links({
+  id,
+  links,
+  marked,
+}: {
+  id: string;
+  links: readonly ReferenceLink[];
+  marked?: boolean;
+}) {
   return (
     <MoreList
       id={id}
       items={links}
       keyOf={(_, index) => String(index)}
-      render={(link) => <LinkTo link={link} />}
+      render={(link) => <LinkTo link={link} marked={marked} />}
     />
   );
 }
@@ -161,12 +175,14 @@ export function Passage({
   );
 }
 
-export function GitHubLink({ url }: { url: string | null }) {
+export function GitHubLink({ url, which }: { url: string | null; which?: string }) {
   if (!url) return null;
   return (
     <p>
       <a href={url} target="_blank" rel="noreferrer noopener" className={rowLink}>
         {referenceTexts.github}
+        {/* Con varios, cada enlace dice de qué líneas es. */}
+        {which}
       </a>
       <span className="block text-faded text-sm">{referenceTexts.githubNote}</span>
     </p>

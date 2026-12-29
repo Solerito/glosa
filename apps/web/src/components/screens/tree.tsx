@@ -85,7 +85,9 @@ function File({ node, overrides, onToggle }: TreeProps & { node: FileNode }) {
         >
           {node.name}
         </span>
-        <span className="text-faded text-sm">{reason ?? formatSize(file.size)}</span>
+        <span className="min-w-0 text-faded text-sm [overflow-wrap:anywhere]">
+          {reason ?? formatSize(file.size)}
+        </span>
       </div>
     </li>
   );
@@ -141,7 +143,7 @@ function Folder({
           <span className="break-all font-bold font-mono text-sm" translate="no">
             {node.name}/
           </span>
-          <span className="text-faded text-sm tabular-nums">
+          <span className="min-w-0 text-faded text-sm tabular-nums [overflow-wrap:anywhere]">
             {node.omitted !== null
               ? reviewTexts.notWalked(skipReasonTexts[node.omitted])
               : reviewTexts.folderCount(formatNumber(counts.included), formatNumber(counts.files))}

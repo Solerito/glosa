@@ -23,6 +23,8 @@ export interface Scan {
   trivia: readonly Trivia[];
   /** Lo anterior y los atributos: nada de eso sale en una firma. */
   cuts: readonly Range[];
+  /** Los textos, en orden y sin solaparse: sus espacios son suyos. */
+  strings: readonly Range[];
   errors: { count: number; first: Range | null };
   /** Los comentarios XML de las ramas que la gramática no lee: solo se quitan del hash. */
   unreadDocs: readonly Range[];
@@ -57,6 +59,14 @@ const INNER: ReadonlySet<string> = new Set([
   "lambda_expression",
   "anonymous_method_expression",
   "local_function_statement",
+]);
+
+const STRINGS: ReadonlySet<string> = new Set([
+  "string_literal",
+  "verbatim_string_literal",
+  "raw_string_literal",
+  "interpolated_string_expression",
+  "character_literal",
 ]);
 
 /** Las líneas de un nodo de comentarios `///`, cada una con lo que es. */
@@ -151,6 +161,7 @@ export function scanTree(
 ): Scan {
   const found: Trivia[] = directives.lines.map((range) => ({ ...range, kind: "directive" }));
   const attributes: Range[] = [];
+  const strings: Range[] = [];
   const functions = new Map<number, FunctionFacts>();
   const errors: Scan["errors"] = {
     count: directives.conflicts.length,
@@ -201,6 +212,10 @@ export function scanTree(
         unreadDocsOf(source, range, closeAfter, unreadDocs);
       }
       if (!cursor.nodeIsMissing) return false;
+    }
+    // Los de dentro de los huecos de otro ya van con él.
+    if (STRINGS.has(type) && cursor.startIndex >= (strings.at(-1)?.end ?? 0)) {
+      strings.push({ start: cursor.startIndex, end: cursor.endIndex });
     }
     if (errorDepth === null && (type === "ERROR" || cursor.nodeIsMissing)) {
       fail();
@@ -259,5 +274,5 @@ export function scanTree(
   }
 
   const trivia = ordered(found);
-  return { trivia, cuts: merged(trivia, attributes), errors, functions, unreadDocs };
+  return { trivia, cuts: merged(trivia, attributes), strings, errors, functions, unreadDocs };
 }

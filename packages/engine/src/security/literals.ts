@@ -38,6 +38,24 @@ export const isLineComment = (text: string, at: number): boolean =>
     ? /\s/.test(text.charAt(at - 1))
     : text.charAt(at) === "/" && text.charAt(at + 1) === "/";
 
+/**
+ * De cada salto de línea recorrido entre blancos y comentarios, hasta qué otro salto se llegó desde
+ * él. Se salta de una vez hasta allí: ante un bloque de comentarios, lo que hay tras cada valor de
+ * dentro lo volvería a recorrer entero.
+ */
+export type Walk = Map<number, number>;
+
+export const newWalk = (): Walk => new Map();
+
+/**
+ * Apunta un recorrido, sin acortar lo que ya se sabía de cada salto. No se descarta ninguno: la
+ * lectura de fuera de unos corchetes borraba lo aprendido dentro y se volvía a recorrer (fallo 176).
+ */
+function remember(walk: Walk, walked: readonly number[]): void {
+  const last = walked.at(-1) as number;
+  for (const line of walked) if ((walk.get(line) ?? -1) < last) walk.set(line, last);
+}
+
 export interface Blank {
   /** También líneas y comentarios de línea. */
   lines: boolean;
@@ -46,6 +64,8 @@ export interface Blank {
   lineEnd: (from: number) => number;
   /** Lo que se salta al empezar cada línea. */
   leader?: RegExp;
+  /** La memoria de lo recorrido: solo entre llamadas con el mismo texto, buscadores y `leader`. */
+  walk?: Walk;
 }
 
 /**
@@ -53,7 +73,8 @@ export interface Blank {
  * valor, o entre dos trozos, sin ser nada de ellos. Devuelve dónde sigue el texto.
  */
 export function skipBlank(text: string, from: number, blank: Blank): number {
-  const { lines, stop, commentEnd, lineEnd, leader } = blank;
+  const { lines, stop, commentEnd, lineEnd, leader, walk } = blank;
+  let walked: number[] | null = null;
   let at = from;
   while (at < stop) {
     const char = text.charAt(at);
@@ -62,6 +83,16 @@ export function skipBlank(text: string, from: number, blank: Blank): number {
     else if (char === "\\" && (next === "\n" || next === "\r")) {
       at += text.startsWith("\r\n", at + 1) ? 3 : 2;
     } else if (char === "\n" && lines) {
+      if (walk) {
+        walked ??= [];
+        walked.push(at);
+        const known = walk.get(at) ?? at;
+        // Desde un salto se llega igual, así que se va directo al último que se conoce.
+        if (known > at && known < stop) {
+          at = known;
+          continue;
+        }
+      }
       at += 1;
       if (leader) {
         leader.lastIndex = at;
@@ -69,14 +100,41 @@ export function skipBlank(text: string, from: number, blank: Blank): number {
       }
     } else if (char === "/" && next === "*") {
       const close = commentEnd(at + 2);
-      if (close < 0 || close >= stop) return at;
+      if (close < 0 || close >= stop) break;
       at = close + 2;
     } else if (lines && isLineComment(text, at)) {
       const end = lineEnd(at);
       at = end < 0 || end > stop ? stop : end;
-    } else return at;
+    } else break;
   }
+  if (walk && walked) remember(walk, walked);
   return at;
+}
+
+/** `sentinel`, `string.Empty`, `Options.Default` o `default!`. */
+const BARE_NAME = /^[A-Za-z_$][\w$]{0,80}(?:(?:\?\.|!\.|\.|::)[A-Za-z_$][\w$]{0,80}){0,8}[!?]?$/;
+export const isBareName = (value: string): boolean => BARE_NAME.test(value);
+
+/** Cuántos blancos y comentarios se miran tras un valor. */
+const MAX_TAIL = 200;
+
+/** La siguiente aparición de `needle`, sin buscar más allá de lo que se salta. */
+export const nearest =
+  (text: string, needle: string) =>
+  (from: number): number => {
+    const at = text.slice(from, from + MAX_TAIL).indexOf(needle);
+    return at < 0 ? -1 : from + at;
+  };
+
+/** Si tras `at` se cierra lo que envuelve a un valor por defecto: `)`, `]` o `}`. */
+export function closesList(text: string, at: number): boolean {
+  const next = skipBlank(text, at, {
+    lines: true,
+    stop: Math.min(text.length, at + MAX_TAIL),
+    commentEnd: nearest(text, "*/"),
+    lineEnd: nearest(text, "\n"),
+  });
+  return /[)\]}]/.test(text.charAt(next));
 }
 
 /** Cuánto se mira para saber si desde una comilla hay un texto. */

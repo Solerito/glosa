@@ -34,6 +34,8 @@ export class References {
   private readonly tables: Tables;
   private readonly names: Names;
   private readonly steps: Steps;
+  /** Los módulos que cada archivo carga con sus imports, por cómo se piden. */
+  private readonly loaded = new Map<ModuleTable, Set<string>>();
 
   constructor(tables: Tables, names: Names, steps: Steps) {
     this.tables = tables;
@@ -177,13 +179,50 @@ export class References {
     let unknown = false;
     let doubtful = false;
     const isOrdered = table.extraction.open !== undefined;
-    for (const part of path.slice(used)) {
-      const next = this.names.members(entities, part, inherited, side, isOrdered);
+    const whole = this.wholeImport(table, path.slice(0, used).join("."));
+    for (let at = used; at < path.length; at += 1) {
+      const next = this.names.members(entities, path[at] as string, inherited, side, isOrdered);
       ({ entities, unknown } = next);
       doubtful ||= next.doubtful;
-      if (unknown || entities.length === 0) break;
+      if (unknown) break;
+      if (entities.length > 0) continue;
+      const found = whole && this.submodule(table, [whole, ...path.slice(used, at + 1)].join("."));
+      if (!found) break;
+      entities = found.entities;
+      doubtful ||= !found.isLoaded;
     }
     return { entities, unknown, doubtful };
+  }
+
+  /** De qué paquete es un nombre que lo trae entero, si el lenguaje llega así a sus submódulos. */
+  private wholeImport(table: ModuleTable, local: string): string | null {
+    if (!table.extraction.open?.bindsSubmodules) return null;
+    const found = table.imports.get(local);
+    return found?.find(({ imported }) => imported === "*")?.specifier ?? null;
+  }
+
+  /**
+   * El submódulo de un paquete que el paquete no trae él mismo. Si este archivo no lo carga, no se
+   * sabe que lo haya hecho alguien antes de usarlo.
+   */
+  private submodule(table: ModuleTable, specifier: string) {
+    const resolution = this.tables.resolve(table, specifier);
+    if (resolution?.kind !== "modules") return null;
+    let loaded = this.loaded.get(table);
+    if (!loaded) {
+      loaded = new Set();
+      for (const bindings of table.imports.values()) {
+        for (const { specifier: from, submodule } of bindings) {
+          loaded.add(from);
+          if (submodule !== undefined) loaded.add(submodule);
+        }
+      }
+      this.loaded.set(table, loaded);
+    }
+    const entities: Entity[] = this.tables
+      .analyzed(resolution)
+      .map((target) => ({ kind: "module", table: target }));
+    return { entities, isLoaded: loaded.has(specifier) };
   }
 
   private outcome(symbols: readonly ExtractedSymbol[], doubtful: boolean): Outcome | null {
@@ -210,7 +249,8 @@ export class References {
     let doubtful = path.doubtful;
     const found: Entity[] = [];
     for (const group of classes) {
-      const member = this.names.classMember(group, reference.name, side, false);
+      const isOrdered = table.extraction.open !== undefined;
+      const member = this.names.classMember(group, reference.name, side, false, isOrdered);
       doubtful ||= member.doubtful;
       for (const item of member.found) found.push(item);
     }
@@ -234,7 +274,7 @@ export class References {
     const isStatic = member === null || member.modifiers.includes("static");
     const side = open?.seesStatic ? "all" : isStatic ? "static" : "instance";
     if (open) {
-      const { found, doubtful } = this.names.classMember(group, name, side, isSuper);
+      const { found, doubtful } = this.names.classMember(group, name, side, isSuper, true);
       // Un campo que tapa a un método: cuál de los dos se llama no está escrito.
       const isHidden = isDoubtful === true && this.names.hasMethod(group, name);
       return this.outcome(this.names.symbols(found, "call"), doubtful || isHidden);
@@ -247,13 +287,19 @@ export class References {
 
   byMethodName(table: ModuleTable, { name, builtinName }: Reference): Outcome | null {
     if (builtinName) return null;
-    const methods = this.tables.methodsFor(table.extraction.module.language).get(name) ?? [];
-    if (methods.length === 0) return null;
-    if (methods.length > MAX_CANDIDATES) {
+    const shared = this.tables.methodsFor(table.extraction.module.language).get(name) ?? [];
+    const own = this.tables.localMethodsFor(table.id, name);
+    const count = shared.length + own.length;
+    if (count === 0) return null;
+    if (count > MAX_CANDIDATES) {
       this.crowded += 1;
       return null;
     }
-    this.steps.spend(methods.length);
+    this.steps.spend(count);
+    const methods =
+      own.length === 0
+        ? shared
+        : [...shared, ...own].sort((a, b) => this.tables.compareSymbols(a.id, b.id));
     const confidence = methods.length === 1 ? "inferred" : "ambiguous";
     return { targets: symbolTargets(methods), confidence };
   }

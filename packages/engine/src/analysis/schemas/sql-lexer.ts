@@ -334,6 +334,7 @@ export function tokensOf(text: string): Token[] {
 const TABLE_MODIFIERS = new Set([
   ...["OR", "REPLACE", "GLOBAL", "LOCAL", "TEMP", "TEMPORARY", "UNLOGGED", "EXTERNAL"],
   ...["FOREIGN", "VIRTUAL", "TRANSIENT", "UNIQUE", "CLUSTERED", "NONCLUSTERED"],
+  ...["MATERIALIZED", "RECURSIVE"],
 ]);
 /** Dentro de ellas puede haber una sentencia sin `;` delante. */
 const WRAPPERS = new Set(["IF", "BEGIN", "ELSE"]);
@@ -357,18 +358,22 @@ function lastGo(text: string): number {
   }
   return last;
 }
+/** De una vista o una secuencia solo se lee el nombre: basta con las primeras piezas. */
+const MAX_NAMED = 16;
 const KEPT_HEADS = new Set(["CREATE", "ALTER", "DROP", "RENAME", "EXEC", "EXECUTE", "DO"]);
 
 /**
- * Qué dice una pieza de si la sentencia es de tablas: `yes`, ya se sabe; `no`; o `maybe`, habrá que
- * ver la siguiente.
+ * Qué dice una pieza de si la sentencia es de tablas: `yes`, ya se sabe; `no`; `maybe`, habrá que
+ * ver la siguiente; o `name`, crea algo que no es una tabla y solo interesa cómo se llama.
  */
-function concerns(head: string, { upper }: Token): "yes" | "no" | "maybe" {
+function concerns(head: string, { upper }: Token): "yes" | "no" | "maybe" | "name" {
   if (head === "EXEC" || head === "EXECUTE" || head === "DO") return "yes";
   if (upper === "TABLE" || (head !== "RENAME" && upper === "INDEX")) return "yes";
   if (head === "ALTER" && upper === "TYPE") return "yes";
   if (head === "ALTER" && ALTER_MODIFIERS.has(upper)) return "maybe";
   if (head === "CREATE" && TABLE_MODIFIERS.has(upper)) return "maybe";
+  if (head === "CREATE" && (upper === "VIEW" || upper === "SEQUENCE")) return "name";
+  if (head === "DROP" && upper === "SCHEMA") return "yes";
   return head === "DROP" && upper === "TEMPORARY" ? "maybe" : "no";
 }
 
@@ -459,14 +464,16 @@ export function* statements(text: string, options: SplitOptions = {}): Generator
       const starts = first?.upper ?? "";
       copies ||= starts === "COPY" && token.upper === "STDIN";
       // `CREATE OR ALTER PROCEDURE`: la palabra es la cuarta como mucho.
-      if ((starts === "CREATE" || starts === "ALTER") && about !== "yes" && seen <= 4) {
+      const isKnown = about === "yes" || about === "name";
+      if ((starts === "CREATE" || starts === "ALTER") && !isKnown && seen <= 4) {
         routine = ROUTINES.has(token.upper) && token.start < finalGo;
       }
       if (!first) tokens.push(token);
       else if (about !== "no" && KEPT_HEADS.has(first.upper)) {
         if (about === "maybe") about = concerns(first.upper, token);
-        if (about !== "no" && tokens.length < MAX_TOKENS) tokens.push(token);
-        else if (about !== "no") tooLong = true;
+        const room = about === "name" ? MAX_NAMED : MAX_TOKENS;
+        if (about !== "no" && tokens.length < room) tokens.push(token);
+        else if (about !== "no" && about !== "name") tooLong = true;
       }
     }
     previous = token.upper;

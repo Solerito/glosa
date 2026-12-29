@@ -17,6 +17,7 @@ import type {
   StoredProject,
   SymbolNode,
 } from "@glosa/engine";
+import { shownDeclarations } from "@glosa/engine";
 
 export interface SymbolEntry {
   symbol: ReferenceSymbol;
@@ -60,7 +61,9 @@ export interface ReferenceData {
   section: (section: MarkdownSection) => string | null;
 }
 
-export const firstOf = (symbol: ReferenceSymbol) => symbol.declarations[0] as SymbolNode;
+/** La primera de las que se enseñan: una sobrecarga privada no decide, si hay otra que no lo es. */
+export const firstOf = (symbol: ReferenceSymbol) =>
+  shownDeclarations(symbol.declarations)[0] as SymbolNode;
 
 const folderOf = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf("/")));
 const nameOf = (path: string) => path.slice(path.lastIndexOf("/") + 1);
@@ -100,6 +103,16 @@ function joinCalls(own: ReferenceCalls, more: ReferenceCalls): ReferenceCalls {
     exact: [...own.exact, ...more.exact].filter(unseen),
     possible: [...own.possible, ...more.possible].filter(unseen),
   };
+}
+
+/**
+ * Quién la llama. Las de `new C()` se apuntan en la clase: su constructor también las enseña. Sin
+ * cambiar la referencia, que es de la que se copia.
+ */
+export function callersOf({ symbol, parent }: SymbolEntry): ReferenceCalls {
+  return parent && firstOf(symbol).kind === "constructor"
+    ? joinCalls(symbol.calledBy, parent.symbol.calledBy)
+    : symbol.calledBy;
 }
 
 export function indexReference(
@@ -144,11 +157,6 @@ export function indexReference(
         }
       }
       for (const symbol of entry.symbol.children) pending.push({ symbol, module, parent: entry });
-      // Las llamadas de `new C()` se apuntan en la clase: su constructor también las enseña.
-      const { parent } = entry;
-      if (parent && firstOf(entry.symbol).kind === "constructor") {
-        entry.symbol.calledBy = joinCalls(entry.symbol.calledBy, parent.symbol.calledBy);
-      }
     }
     // Las sobrecargas son un solo símbolo.
     (files.get(path) as IndexFile).symbols = pending.length;

@@ -2,17 +2,30 @@
 // `"…" === password`, `!=`, `is` y `.Equals("…")`. Se busca cada signo y se mira solo lo que tiene
 // pegado a cada lado, con tope.
 import { type Finding, type Group, newGroup } from "./finding";
-import { isNamedKey, isOption } from "./judge";
+import { isFragment, isNamedKey, isOption, looksLikeKey } from "./judge";
 import { type Literal, stringAt, stringBefore } from "./literals";
 import { endsAsKey } from "./names";
+import { type Key, type Source, sourceOf, ValueReader } from "./values";
 
 const OPERATOR = /===|!==|==|!=|(?<![\w$.])is(?:[ \t]{1,4}not)?(?![\w$])/g;
 const EQUALS = /\.[Ee]quals[ \t]{0,4}\(/g;
 /** El tipo sobre el que se llama la versión estática de `Equals`, que compara sus dos argumentos. */
 const STATIC_OWNER = /(?<![\w$.])(?:[Ss]tring|[Oo]bject)$/;
-/** `password.trim() === "x"`: lo comparado sigue siendo la clave. */
+/**
+ * Los métodos con argumentos que devuelven la misma clave, como `password.encode("utf-8")`. Sin
+ * argumentos, la devuelve cualquiera salvo los de `DESCRIBES`.
+ */
 const TRANSFORM =
-  /^(?:trim|strip|lower|upper|toString|ToString|toLowerCase|toUpperCase|ToLower|ToUpper|Trim)$/;
+  /^(?:encode|decode|toString|ToString|normalize|Normalize|replace|Replace|strip|lstrip|rstrip|Trim|TrimStart|TrimEnd|ToLower|ToUpper|toLocaleLowerCase|toLocaleUpperCase|slice|substring|substr|Substring|padStart|padEnd|PadLeft|PadRight|concat|Concat|ElementAt|ElementAtOrDefault|FirstOrDefault|SingleOrDefault|GetValueOrDefault)$/;
+/** Los argumentos de un método de `TRANSFORM` que son números, como en `.slice(0, 20)`. */
+const NUMBERS = /\([ \t]{0,4}-?\d{1,6}(?:[ \t]{0,4},[ \t]{0,4}-?\d{1,6})?[ \t]{0,4}\)/y;
+/** Los que dicen algo de la clave en vez de devolverla. */
+const DESCRIBES =
+  /^(?:(?:[Gg]et_?)?(?:[Tt]ype|[Kk]ind|[Ss]trength|[Ss]core|[Ss]tatus|[Ll]ength|[Cc]ount|[Ss]ize|[Nn]ame|[Mm]ode|[Ff]ormat|[Ss]tate)|(?:is|has|Is|Has)[A-Z_]\w{0,60}|(?:[Vv]alidate|[Cc]heck)\w{0,60})$/;
+/** `headers.First().Value`: el valor de lo que se ha leído. */
+const VALUE_MEMBER = /^[Vv]alue$/;
+/** Lo que puede ir delante de un paréntesis que no es el de una llamada. */
+const NOT_A_CALL = /^(?:|if|elif|while|return|and|or|not|assert|else)$/;
 /** Las que leen algo por el nombre que se les pasa. */
 const READER = /^(?:get|getenv|getItem|GetValue|GetEnvironmentVariable|header|Header)$/;
 /** Lo que devuelve una validación, no una clave: `"TooShort"`, o el tipo `Opaque` de Kubernetes. */
@@ -121,7 +134,11 @@ const named = (text: string, name: string, at: number): Named | null =>
   endsAsKey(name) ? { name, from: chainStart(text, at) } : null;
 
 /** El nombre de clave con el que acaba la expresión que termina en `end`. */
-function nameBefore(text: string, end: number): Named | null {
+function nameBefore(text: string, end: number, steps = 0): Named | null {
+  if (steps > MAX_STEPS) return null;
+  /** El de lo que hay antes del punto de `.método()` o `.value`. */
+  const receiver = (start: number) =>
+    text.charAt(start - 1) === "." ? nameBefore(text, start - 1, steps + 1) : null;
   let at = end;
   if (text.charAt(at - 1) === "?" || text.charAt(at - 1) === "!") at -= 1;
   const last = text.charAt(at - 1);
@@ -132,19 +149,23 @@ function nameBefore(text: string, end: number): Named | null {
     return named(text, text.slice(key.start, key.end), key.start - 2);
   }
   if (last === ")") {
-    if (text.charAt(at - 2) !== "(") return readName(text, at);
-    {
-      // `getPassword()` y `password.trim()`.
-      const start = wordStart(text, at - 2);
-      const name = text.slice(start, at - 2);
-      if (TRANSFORM.test(name) && text.charAt(start - 1) === ".") {
-        return nameBefore(text, start - 1);
-      }
-      return named(text, name, start);
+    if (text.charAt(at - 2) !== "(") {
+      // `headers.get("X-Api-Key")` y `password.encode("utf-8")`.
+      const read = readName(text, at);
+      if (read) return read;
+      const open = openingOf(text, at);
+      if (open < 0) return null;
+      const start = wordStart(text, open);
+      return TRANSFORM.test(text.slice(start, open)) ? receiver(start) : null;
     }
+    // `getPassword()` y `password.trim()`.
+    const start = wordStart(text, at - 2);
+    const name = text.slice(start, at - 2);
+    return named(text, name, start) ?? (DESCRIBES.test(name) ? null : receiver(start));
   }
   const start = wordStart(text, at);
-  return named(text, text.slice(start, at), start);
+  const word = text.slice(start, at);
+  return named(text, word, start) ?? (VALUE_MEMBER.test(word) ? receiver(start) : null);
 }
 
 /** El nombre de clave de la expresión que empieza en `at`. */
@@ -155,19 +176,30 @@ function nameAfter(text: string, at: number): string | null {
   let next = HEAD.lastIndex;
   let previous = name;
   for (let count = 0; count < MAX_STEPS; count += 1) {
+    NUMBERS.lastIndex = next;
+    if (TRANSFORM.test(name) && NUMBERS.test(text)) {
+      next = NUMBERS.lastIndex;
+      name = previous;
+      continue;
+    }
     STEP.lastIndex = next;
     const step = STEP.exec(text);
     if (!step) break;
     const [whole, member, index, argument] = step;
     next = STEP.lastIndex;
     if (member !== undefined) {
+      // `.value` de una clave sigue siendo la clave.
+      if (VALUE_MEMBER.test(member) && endsAsKey(name)) continue;
       previous = name;
       name = member;
     } else if (index !== undefined) name = index;
     else if (argument !== undefined) {
-      if (!READER.test(name)) return null;
-      name = argument;
-    } else if (whole.startsWith("(") && TRANSFORM.test(name)) name = previous;
+      if (READER.test(name)) name = argument;
+      else if (TRANSFORM.test(name)) name = previous;
+      else return null;
+    } else if (whole.startsWith("(") && !endsAsKey(name) && !DESCRIBES.test(name)) {
+      name = previous;
+    }
   }
   // Una llamada con otros argumentos devuelve otra cosa.
   if (text.charAt(next) === "(") return null;
@@ -214,36 +246,74 @@ function pieceBefore(text: string, end: number): Piece | null {
   return { ...literal, fixed };
 }
 
-/** El texto de `from`, comparado con el nombre de clave que acaba en `end`. */
-function withName(text: string, found: Finding[], end: number, from: number, isIs: boolean): void {
+/** Lo que se compara con `name` sin ser un texto solo: un respaldo, una rama o una lectura. */
+function takeRead(found: Finding[], name: string, keys: Key[]): void {
+  for (const key of keys) {
+    const pieces = key
+      .filter(({ mode, text }) => mode !== "call" || looksLikeKey(text))
+      .filter(({ mixed, text }) => !(mixed && isFragment(text)))
+      .map(({ start, end, text }) => ({ start, end, fixed: text }));
+    if (pieces.length > 0) take(found, name, pieces);
+  }
+}
+
+/**
+ * Lo que empieza en `from`, comparado con el nombre de clave que acaba en `end`. `isWhole`: es un
+ * argumento entero, con lo que se le sume o lo siga.
+ */
+function withName(
+  source: Source,
+  found: Finding[],
+  end: number,
+  from: number,
+  { isIs = false, isWhole = false } = {},
+): void {
+  const { text } = source;
   const literal = stringAt(text, from, MAX_STRING);
-  if (!literal) return;
   const left = nameBefore(text, end);
   if (!left || TYPEOF.test(text.slice(Math.max(0, left.from - 12), left.from))) return;
   if (isIs && !CODE_BEFORE.test(text.slice(Math.max(0, left.from - 16), left.from))) return;
-  take(found, left.name, chainOf(text, literal));
+  // El texto de delante no depende de cuánto quede por leer: lo de abajo solo añade.
+  if (literal) take(found, left.name, chainOf(text, literal));
+  if (literal && !isWhole) return;
+  const reader = new ValueReader(source, from, null);
+  takeRead(found, left.name, isWhole ? reader.argument() : reader.single());
 }
 
-function operators(text: string, found: Finding[]): void {
+/** Dónde empieza `(a ?? "x")` o `get("A", "x")`, que acaba justo antes de `end`; `-1` si no. */
+function readStart(text: string, end: number): number {
+  if (text.charAt(end - 1) !== ")") return -1;
+  const open = openingOf(text, end);
+  if (open < 0) return -1;
+  const start = wordStart(text, skipBack(text, open));
+  const word = text.slice(start, skipBack(text, open));
+  if (NOT_A_CALL.test(word)) return open;
+  return READER.test(word) ? chainStart(text, start) : -1;
+}
+
+function operators(source: Source, found: Finding[]): void {
+  const { text } = source;
   for (const match of text.matchAll(OPERATOR)) {
     const [operator] = match;
     const isIs = operator.startsWith("is");
     const left = skipBack(text, match.index);
     const right = skipForward(text, match.index + operator.length);
-    withName(text, found, left, right, isIs);
+    withName(source, found, left, right, { isIs });
     // Al revés: el texto delante y el nombre detrás.
     const literal = pieceBefore(text, left);
-    if (!literal) continue;
+    const from = literal ? literal.start - 1 : readStart(text, left);
+    if (from < 0) continue;
     const name = nameAfter(text, right);
-    const from = literal.start - 1;
     if (name === null || (isIs && !CODE_BEFORE.test(text.slice(Math.max(0, from - 16), from)))) {
       continue;
     }
-    take(found, name, [literal]);
+    if (literal) take(found, name, [literal]);
+    else takeRead(found, name, new ValueReader(source, from, null).single());
   }
 }
 
-function equalsCalls(text: string, found: Finding[]): void {
+function equalsCalls(source: Source, found: Finding[]): void {
+  const { text } = source;
   for (const match of text.matchAll(EQUALS)) {
     const inside = skipForward(text, match.index + match[0].length);
     // `"…".Equals(password)`.
@@ -255,7 +325,7 @@ function equalsCalls(text: string, found: Finding[]): void {
     }
     if (!STATIC_OWNER.test(text.slice(Math.max(0, match.index - 8), match.index))) {
       // `password.Equals("…")`.
-      withName(text, found, match.index, inside, false);
+      withName(source, found, match.index, inside, { isWhole: true });
       continue;
     }
     // `string.Equals(password, "…")` y al revés.
@@ -265,10 +335,13 @@ function equalsCalls(text: string, found: Finding[]): void {
     const at = first ? after : inside + comma;
     if (comma < 0 || text.charAt(at) !== ",") continue;
     const second = skipForward(text, at + 1);
+    const name = nameAfter(text, second);
     if (first) {
-      const name = nameAfter(text, second);
       if (name !== null) take(found, name, [first]);
-    } else withName(text, found, skipBack(text, at), second, false);
+    } else {
+      withName(source, found, skipBack(text, at), second, { isWhole: true });
+      if (name !== null) takeRead(found, name, new ValueReader(source, inside, null).argument());
+    }
   }
 }
 
@@ -278,6 +351,7 @@ const HAS_OPERATOR = /[=!]=|(?<![\w$])is[ \t\n]|\.[Ee]quals/;
 
 export function comparedKeys(text: string, found: Finding[]): void {
   if (!HAS_OPERATOR.test(text) || !HAS_KEY.test(text)) return;
-  operators(text, found);
-  equalsCalls(text, found);
+  const source = sourceOf(text, true);
+  operators(source, found);
+  equalsCalls(source, found);
 }

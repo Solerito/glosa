@@ -74,7 +74,7 @@ export const DEFAULT_LIMITS: Limits = {
 };
 
 export type ClientErrorCode =
-  EngineErrorCode | "worker-start" | "load-timeout" | "too-many-restarts";
+  EngineErrorCode | "file-unreadable" | "worker-start" | "load-timeout" | "too-many-restarts";
 
 export interface JobError {
   code: ClientErrorCode;

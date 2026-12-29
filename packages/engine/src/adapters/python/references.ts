@@ -8,6 +8,7 @@ import {
   find,
   fullName,
   isShadowed,
+  type LocalClass,
   meaningOf,
   moduleOf,
   type Scope,
@@ -90,6 +91,18 @@ const EXPRESSION: Receiver = { kind: "expression" };
 const named = (name: string): Receiver => ({ kind: "name", name });
 const typed = (name: string): Receiver => ({ kind: "type", name });
 
+/**
+ * La clase en cuyo cuerpo se declara, antes de usarlo, otra con ese nombre: es la base que se ve
+ * desde las que van después.
+ */
+function holderOf({ scope, start }: Use, name: string): string | null {
+  const meaning = meaningOf(scope, name);
+  if (meaning.kind !== "local" || meaning.scope !== scope || scope.kind !== "class") return null;
+  const { isDefinition, isAssigned, imports, changedAt } = meaning.bound;
+  const isOnlyDefined = isDefinition && !isAssigned && imports.length === 0 && changedAt < start;
+  return isOnlyDefined ? (scope.cls?.draft.qualifiedName ?? null) : null;
+}
+
 /** `f()` y las bases sueltas. `null`: es local, o no se sabe de quién es. */
 function bare({ kind, name, scope }: Use): Receiver | null {
   const meaning = meaningOf(scope, name);
@@ -109,9 +122,33 @@ function onSelf({ scope }: Use, parts: readonly string[]): Receiver | undefined 
   return type === null ? EXPRESSION : typed(type);
 }
 
+/**
+ * `self.f()` y `super().f()` de una clase local son de ella o de su base: nunca de otra clase que
+ * tenga un `f`.
+ */
+function inherited({ name }: Use, cls: LocalClass, isSuper: boolean): Receiver | null {
+  if (!isSuper && (cls.body.names.has(name) || cls.assigned.has(name))) return null;
+  const { base, outer } = cls;
+  return base && !isShadowed(base[0] as string, outer) ? typed(base.join(".")) : null;
+}
+
+/** La clase local de cuyo método es `super()`, también desde una función de dentro. */
+function localOf(scope: Scope): LocalClass | null {
+  for (let at: Scope | null = scope; at; at = at.parent) {
+    if (at.local) return at.local.cls;
+    if (at.kind === "class") return null;
+  }
+  return null;
+}
+
 /** `a.b.f()`. */
 function dotted(use: Use, parts: string[]): Receiver | null {
   const { kind, scope } = use;
+  const [first = ""] = parts;
+  const own = kind === "calls" && parts.length === 1 ? find(scope, first) : null;
+  if (own?.local?.self === first && (own.names.get(first)?.writes ?? 0) === 0) {
+    return inherited(use, own.local.cls, false);
+  }
   const self = kind === "calls" ? onSelf(use, parts) : undefined;
   if (self !== undefined) return self;
   const [root = "", ...rest] = parts;
@@ -147,14 +184,20 @@ function isAssignedOnSelf({ base, name, scope }: Use): boolean {
 function receiverOf(use: Use): Receiver | null {
   const { base, scope } = use;
   switch (base.kind) {
-    case "none":
-      return bare(use);
-    case "chain":
-      return dotted(use, base.parts);
+    case "none": {
+      const holder = use.kind === "extends" ? holderOf(use, use.name) : null;
+      return holder === null ? bare(use) : named(holder);
+    }
+    case "chain": {
+      const holder = use.kind === "extends" ? holderOf(use, base.parts[0] as string) : null;
+      return holder === null ? dotted(use, base.parts) : named(`${holder}.${base.parts.join(".")}`);
+    }
     case "built":
       return isShadowed(base.type, scope) ? EXPRESSION : typed(base.type);
-    case "super":
-      return { kind: "super" };
+    case "super": {
+      const local = localOf(scope);
+      return local ? inherited(use, local, true) : { kind: "super" };
+    }
     default:
       return EXPRESSION;
   }

@@ -1,15 +1,18 @@
 // La página de un módulo (R17 y R18 de la 1.6). Primero se ponen los títulos de todas, para que los
 // enlaces entre ellas sepan a dónde van; después se escribe cada una.
 import type { DocComment, ProjectOrigin, SymbolNode } from "../../model/project";
+import { shownDeclarations } from "../identity";
 import {
   blocks,
-  clean,
   codeSpan,
   encodePath,
   fenced,
   fenceInfo,
   flat,
+  hasFence,
   inline,
+  leadAndRest,
+  oneLine,
   table,
 } from "../markdown";
 import type { ReferenceLink, ReferenceModule, ReferenceSymbol } from "../reference/build";
@@ -57,7 +60,7 @@ export function planModule(module: ReferenceModule, file: string): PagePlan {
   for (let item = stack.pop(); item; item = stack.pop()) {
     const { symbol, depth } = item;
     if (isPrivate(symbol)) continue;
-    const name = flat(symbol.declarations[0]?.qualifiedName ?? "");
+    const name = flat(symbol.title ?? symbol.declarations[0]?.qualifiedName ?? "");
     // De `$` GitHub no saca ningún nombre al que enlazar: el título lleva además qué es.
     const kind = symbol.declarations[0]?.kind;
     const suffix = slugOf(name) === "" && kind ? ` (${KINDS[kind].toLowerCase()})` : "";
@@ -80,9 +83,15 @@ function location({ span }: SymbolNode, path: string, origin: ProjectOrigin): st
   return `[${text}](${base}/${encodePath(path)}${lines})`;
 }
 
-/** En una celda o detrás de una etiqueta. */
-const oneLine = (text: string, anchors: ReadonlySet<string>, isCell = false) =>
-  inline(flat(text), { anchors, table: isCell });
+/** En una celda de una tabla. */
+const cell = (text: string, anchors: ReadonlySet<string>) =>
+  inline(oneLine(text), { anchors, table: true });
+
+/** Lo que va detrás de una etiqueta: el primer párrafo en su línea, y sus demás bloques debajo. */
+const labelled = (head: (lead: string) => string, text: string, anchors: ReadonlySet<string>) => {
+  const { lead, rest } = leadAndRest(text, { anchors });
+  return rest === "" ? head(lead) : `${head(lead)}\n\n${rest}`;
+};
 
 function parameters(symbol: SymbolNode, anchors: ReadonlySet<string>): string | null {
   const documented = new Map<string, string>();
@@ -98,12 +107,12 @@ function parameters(symbol: SymbolNode, anchors: ReadonlySet<string>): string | 
     return [
       `${codeSpan(`${name}${mark}${value}`, true)}${note}`,
       codeSpan(type?.text ?? "", true),
-      oneLine(text, anchors, true),
+      cell(text, anchors),
     ];
   });
   // Los que el comentario nombra y no están en la firma, como `options.limite`.
   for (const [name, text] of documented) {
-    rows.push([codeSpan(name, true), "", oneLine(text, anchors, true)]);
+    rows.push([codeSpan(name, true), "", cell(text, anchors)]);
   }
   if (rows.length === 0) return null;
   return table([TEXTS.parameter, TEXTS.type, TEXTS.description], rows);
@@ -111,95 +120,176 @@ function parameters(symbol: SymbolNode, anchors: ReadonlySet<string>): string | 
 
 function returns(symbol: SymbolNode, anchors: ReadonlySet<string>): string | null {
   const type = codeSpan(symbol.callable?.returnType?.text ?? "");
-  const text = oneLine(symbol.doc?.returns ?? "", anchors);
-  if (type === "" && text === "") return null;
-  return `**${TEXTS.returns}:** ${[type, text].filter(Boolean).join(" — ")}`;
+  const text = symbol.doc?.returns;
+  if (type === "" && !text) return null;
+  return labelled(
+    (lead) => `**${TEXTS.returns}:** ${[type, lead].filter(Boolean).join(" — ")}`.trimEnd(),
+    text ?? "",
+    anchors,
+  );
 }
+
+/** El nombre con el que empieza un `@throws` sin llaves: `Error si…` o `{@link Error} si…`. */
+function writtenType(text: string): string {
+  const link = /^\{@link(?:code|plain)?[ \t]+([^\s|}]{1,200})/.exec(text);
+  if (link) return link[1] as string;
+  const word = text.split(/\s/, 1)[0] as string;
+  let end = word.length;
+  while (end > 0 && ":,.;".includes(word.charAt(end - 1))) end -= 1;
+  return word.slice(0, end);
+}
+
+/** Cómo se llama un tipo de error, lo lance o no el código hacia fuera. */
+const ERROR_NAME = /(?:Error|Exception)$/;
+
+/** Las líneas de un elemento de lista, detrás de la primera. */
+const indented = (text: string) =>
+  text
+    .split("\n")
+    .map((line) => (line === "" ? "" : `  ${line}`))
+    .join("\n");
 
 /** Lo que dice el comentario y, además, lo que se lanza en el código sin que lo diga. */
 function errors(declarations: SymbolNode[], anchors: ReadonlySet<string>): string | null {
   const lines: string[] = [];
   const named = new Set<string>();
   const written = new Set<string>();
+  let isUnknownSaid = false;
+  const thrown = new Set(
+    declarations.flatMap(({ callable }) => (callable?.throws ?? []).map(({ type }) => type)),
+  );
   for (const { doc } of declarations) {
     for (const { type, text } of doc?.throws ?? []) {
-      named.add(type);
+      // Vacío no dice nada: ni nombra un tipo ni calla el error sin tipo.
+      if (!type && !text) continue;
+      const name = type || writtenType(text);
+      named.add(name);
+      // Sin llaves, puede que empiece por un tipo: entonces habla de ese, no del que no lo tiene.
+      // El que se captura dentro no está entre los lanzados, y se conoce por el nombre.
+      isUnknownSaid ||= type === "" && !thrown.has(name) && !ERROR_NAME.test(name);
       const span = codeSpan(type);
-      // Sin tipo, el texto abre la línea de la lista y no puede abrir nada más.
-      const line = span
-        ? [span, oneLine(text, anchors)].filter(Boolean).join(": ")
-        : blocks(flat(text), { anchors });
-      if (line !== "") written.add(line);
+      // Sin tipo, el texto abre la línea de la lista: se escribe como cualquier bloque.
+      const item = span
+        ? labelled((lead) => [span, lead].filter(Boolean).join(": "), text, anchors)
+        : blocks(text, { anchors });
+      if (item !== "") written.add(indented(item).slice(2));
     }
   }
-  for (const line of written) lines.push(`- ${line}`);
+  for (const item of written) lines.push(`- ${item}`);
   for (const { callable } of declarations) {
     for (const { type, span } of callable?.throws ?? []) {
-      if (type === null || named.has(type)) continue;
-      named.add(type);
-      lines.push(`- ${codeSpan(type)} (${TEXTS.line} ${span.startLine})`);
+      // Sin tipo, solo si el comentario no ha dicho ya uno así.
+      if (type === null ? isUnknownSaid : named.has(type)) continue;
+      if (type === null) isUnknownSaid = true;
+      else named.add(type);
+      const what = type === null ? TEXTS.unknownError : codeSpan(type);
+      lines.push(`- ${what} (${TEXTS.line} ${span.startLine})`);
     }
   }
   return lines.length > 0 ? `**${TEXTS.errors}:**\n\n${lines.join("\n")}` : null;
 }
 
-/** Un ejemplo que ya viene entre vallas se enseña sin ellas. */
-function example(text: string, language: string): string {
-  const lines = clean(text).split("\n");
-  const first = lines[0] ?? "";
-  if (lines.length > 1 && first.startsWith("```") && lines.at(-1)?.trim() === "```") {
-    const info = fenceInfo(first.slice(3).trim()) || language;
-    return fenced(lines.slice(1, -1).join("\n"), info);
-  }
-  return fenced(text, language);
-}
+/** Con vallas dentro, lo de fuera es texto, sin cursiva ni negrita; sin ellas, todo es código. */
+const example = (text: string, language: string, anchors: ReadonlySet<string>): string =>
+  hasFence(text) ? blocks(text, { anchors, isLiteral: true }, language) : fenced(text, language);
 
 const tagText = (doc: DocComment, tag: string) =>
   doc.tags.filter(({ name }) => name.toLowerCase() === tag).map(({ text }) => text);
 
 /** La descripción de un comentario; `null` si no dice nada de eso. */
 function description(doc: DocComment, anchors: ReadonlySet<string>): string | null {
-  const parts = [doc.summary, doc.description, ...tagText(doc, "remarks")]
+  // El resumen y lo que sigue se leen juntos: una nota o un `::` del uno alcanza al otro.
+  const main = [doc.summary, doc.description].filter(Boolean).join("\n\n");
+  const parts = [main, ...tagText(doc, "remarks")]
     .map((text) => blocks(text, { anchors }))
     .filter(Boolean);
   return parts.length > 0 ? parts.join("\n\n") : null;
 }
 
+/** Si hay algo escrito: un `@param` o un `@returns` sin texto no dicen nada. */
 const saysSomething = (doc: DocComment) =>
   doc.summary !== "" ||
   doc.description !== "" ||
-  doc.params.length > 0 ||
-  doc.returns !== null ||
-  doc.throws.length > 0 ||
-  doc.examples.length > 0 ||
+  doc.params.some(({ text }) => text !== "") ||
+  Boolean(doc.returns) ||
+  doc.throws.some(({ type, text }) => type !== "" || text !== "") ||
+  doc.examples.some((text) => text !== "") ||
   doc.deprecated !== null ||
-  tagText(doc, "remarks").length > 0 ||
+  tagText(doc, "remarks").some((text) => text !== "") ||
   tagText(doc, "inheritdoc").length > 0;
 
-/** Lo de una sobrecarga con su comentario. */
-function documentation(
-  symbol: SymbolNode,
-  language: string,
-  anchors: ReadonlySet<string>,
-): (string | null)[] {
-  const { doc } = symbol;
-  if (!doc) return [parameters(symbol, anchors), returns(symbol, anchors)];
+/** El aviso de obsoleto y la descripción. */
+function about(doc: DocComment, anchors: ReadonlySet<string>): (string | null)[] {
   const deprecated =
     doc.deprecated === null
       ? null
-      : `**${TEXTS.deprecated}.** ${oneLine(doc.deprecated, anchors)}`.trimEnd();
+      : labelled((lead) => `**${TEXTS.deprecated}.** ${lead}`.trimEnd(), doc.deprecated, anchors);
   // Se dice como está escrito en el código.
   const inheritsText = doc.format === "xml" ? TEXTS.inheritsXmlDoc : TEXTS.inheritsDoc;
   const inherited = tagText(doc, "inheritdoc").length > 0 ? inheritsText : null;
-  return [
-    deprecated,
-    description(doc, anchors) ?? inherited,
-    parameters(symbol, anchors),
-    returns(symbol, anchors),
-    ...doc.examples
-      .filter((text) => text !== "")
-      .map((text) => `**${TEXTS.example}:**\n\n${example(text, language)}`),
-  ];
+  return [deprecated, description(doc, anchors) ?? inherited];
+}
+
+const examples = (texts: string[], language: string, anchors: ReadonlySet<string>) =>
+  texts
+    .filter((text) => text !== "")
+    .map((text) => `**${TEXTS.example}:**\n\n${example(text, language, anchors)}`);
+
+/**
+ * Varias firmas, cada una con sus parámetros y su retorno. Lo que dicen los comentarios va una vez,
+ * arriba, si todos dicen lo mismo; si no, cada uno junto a su firma. Los textos de los parámetros no
+ * se copian de una firma a otra: cada uno sale donde está escrito.
+ */
+function overloads(
+  shown: SymbolNode[],
+  documented: SymbolNode[],
+  anchors: ReadonlySet<string>,
+): (string | null)[] {
+  const said = ({ doc }: SymbolNode) =>
+    doc && saysSomething(doc) ? about(doc, anchors).filter(Boolean).join("\n\n") : "";
+  const all = new Set(documented.map(said));
+  const isShared = all.size < 2;
+  // El de una que no es una firma no tiene bloque propio.
+  const above = isShared ? all : new Set(documented.filter(({ callable }) => !callable).map(said));
+  const found = new Map<string, { signature: string; parts: (string | null)[] }>();
+  for (const declaration of shown) {
+    const { callable, signature } = declaration;
+    if (callable === null) continue;
+    const parts = [
+      isShared ? null : said(declaration),
+      parameters(declaration, anchors),
+      returns(declaration, anchors),
+    ];
+    const key = JSON.stringify(parts);
+    if (!found.has(key)) found.set(key, { signature, parts });
+  }
+  const listed = [...found.values()].flatMap(({ signature, parts }) => {
+    if (found.size === 1) return parts;
+    return parts.some(Boolean) ? [`**${codeSpan(signature)}**`, ...parts] : [];
+  });
+  return [...above, ...listed];
+}
+
+/** Lo que dicen los comentarios de un símbolo y sus firmas. */
+function documentation(
+  shown: SymbolNode[],
+  documented: SymbolNode[],
+  language: string,
+  anchors: ReadonlySet<string>,
+): (string | null)[] {
+  if (shown.filter(({ callable }) => callable !== null).length > 1) {
+    const written = new Set(documented.flatMap(({ doc }) => doc?.examples ?? []));
+    return [...overloads(shown, documented, anchors), ...examples([...written], language, anchors)];
+  }
+  return (documented.length > 0 ? documented : shown.slice(0, 1)).flatMap((declaration) => {
+    const { doc } = declaration;
+    return [
+      ...(doc ? about(doc, anchors) : []),
+      parameters(declaration, anchors),
+      returns(declaration, anchors),
+      ...examples(doc?.examples ?? [], language, anchors),
+    ];
+  });
 }
 
 function relations(symbol: ReferenceSymbol, file: string, targets: Targets): string[] {
@@ -228,7 +318,7 @@ function symbolSection(
   targets: Targets,
 ): (string | null)[] {
   const { module, file, anchors } = plan;
-  const { declarations } = symbol;
+  const declarations = shownDeclarations(symbol.declarations);
   const first = declarations[0] as SymbolNode;
   const isExported = first.parentId === null && declarations.some(({ exported }) => exported);
   const facts = [
@@ -238,7 +328,7 @@ function symbolSection(
   ];
   const language = fenceInfo(module.language);
 
-  // Cada comentario distinto, con sus parámetros; sin ninguno, la primera declaración.
+  // Cada comentario distinto, una vez.
   const seen = new Set<string>();
   const documented = declarations.filter(({ doc }) => {
     if (!doc || !saysSomething(doc)) return false;
@@ -247,14 +337,13 @@ function symbolSection(
     seen.add(key);
     return true;
   });
-  const shown = documented.length > 0 ? documented : [first];
 
   return [
     `${"#".repeat(level)} ${codeSpan(heading)}${suffix}`,
     facts.join(" · "),
     fenced(declarations.map(({ signature }) => signature).join("\n"), language),
     documented.length > 0 ? null : TEXTS.undocumented,
-    ...shown.flatMap((declaration) => documentation(declaration, language, anchors)),
+    ...documentation(declarations, documented, language, anchors),
     errors(declarations, anchors),
     ...relations(symbol, file, targets),
   ];
@@ -312,7 +401,7 @@ export function renderModule(plan: PagePlan, origin: ProjectOrigin, targets: Tar
     [
       `[${TEXTS.index}](${href(file, { file: "indice.md", anchor: null })})`,
       codeSpan(module.language),
-      `${module.lineCount} ${TEXTS.lines}`,
+      `${module.lineCount} ${module.lineCount === 1 ? TEXTS.line : TEXTS.lines}`,
     ].join(" · "),
     (doc && description(doc, anchors)) ?? TEXTS.undocumented,
     imports.length + importedBy.length > 0 ? `## ${TEXTS.dependencies}` : null,

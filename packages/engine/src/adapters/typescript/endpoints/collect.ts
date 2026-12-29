@@ -6,7 +6,14 @@ import { calleeOf } from "../callee";
 import type { Draft } from "../context";
 import { callPath, requiredPath, requireNames } from "../imports";
 import type { Question, Scope, ScopeLog } from "../scopes";
-import { literalText, namedChildren, type SyntaxNode, unwrap } from "../source";
+import {
+  calledNode,
+  FUNCTION_VALUES,
+  literalText,
+  namedChildren,
+  type SyntaxNode,
+  unwrap,
+} from "../source";
 import { codeOf, type Part, partsOf } from "./paths";
 
 /** Llamadas que se guardan de un archivo, sean rutas o no. */
@@ -38,8 +45,41 @@ export const ROUTE_WORDS: ReadonlySet<string> = new Set([
   "register",
   "setGlobalPrefix",
 ]);
+/** Las de Express y Fastify que devuelven aquello sobre lo que se llaman y no declaran rutas. */
+const SAME: ReadonlySet<string> = new Set([
+  "use",
+  "register",
+  "after",
+  "withTypeProvider",
+  // Express.
+  "set",
+  "enable",
+  "disable",
+  "engine",
+  "param",
+  "on",
+  // Fastify.
+  "decorate",
+  "decorateRequest",
+  "decorateReply",
+  "addHook",
+  "addSchema",
+  "addContentTypeParser",
+  "removeContentTypeParser",
+  "removeAllContentTypeParsers",
+  "addConstraintStrategy",
+  "setErrorHandler",
+  "setNotFoundHandler",
+  "setValidatorCompiler",
+  "setSerializerCompiler",
+  "setSchemaController",
+  "setSchemaErrorFormatter",
+  "setReplySerializer",
+  "setGenReqId",
+  "setChildLoggerFactory",
+]);
 /** Devuelven lo mismo sobre lo que se llaman, así que se pueden encadenar. */
-const CHAINS: ReadonlySet<string> = new Set([...ROUTE_WORDS, "withTypeProvider", "after"]);
+const CHAINS: ReadonlySet<string> = new Set([...ROUTE_WORDS, ...SAME]);
 /** Lo que no puede ser el texto de una ruta. */
 const NOT_A_PATH: ReadonlySet<string> = new Set([
   "object",
@@ -57,12 +97,10 @@ const NOT_A_PATH: ReadonlySet<string> = new Set([
   "this",
   "spread_element",
 ]);
-const FUNCTION_VALUES: ReadonlySet<string> = new Set([
-  "arrow_function",
-  "function_expression",
-  "generator_function",
-  "function",
-]);
+/** `a`, o `{ a }`: un nombre que se lee. */
+const NAMES: ReadonlySet<string> = new Set(["identifier", "shorthand_property_identifier"]);
+/** `a = b = c = …` más largo no lo escribe nadie. */
+const MAX_ASSIGNED = 8;
 
 /** `a`, o `a.b.c`: el nombre por el que se pregunta y lo que se le pide. */
 export interface Ref {
@@ -83,12 +121,86 @@ export type Binding = {
   module: boolean;
   /** Es un campo de una clase. */
   field: boolean;
-} & (
-  | { kind: "import"; specifier: string; imported: string }
-  | { kind: "value"; call: Call | null; type: Ref | null; text: Part[] | null }
-  | { kind: "param"; type: Ref | null; first: boolean }
+} /** `synthetic`: no está escrito así, es un miembro sacado de lo importado. */ & (
+  | { kind: "import"; specifier: string; imported: string; synthetic?: boolean }
+  /** `alias`: es otro nombre de eso, como `const t = app` o `const { Router } = express`. */
+  /** `noValue`: declarado sin darle nada. `several`: un campo al que se le da más de una cosa. */
+  | {
+      kind: "value";
+      call: Call | null;
+      type: Ref | null;
+      text: Part[] | null;
+      alias?: Ref;
+      noValue?: true;
+      several?: true;
+    }
+  /** `from`: lo recibe de un `.then()`. `written`: su tipo está en el JSDoc. */
+  | {
+      kind: "param";
+      type: Ref | null;
+      first: boolean;
+      from?: Source;
+      written?: WrittenType;
+      /** `n: number`: con ese tipo no puede ser un enrutador. */
+      isPrimitive?: true;
+    }
   | { kind: "function"; key: string }
 );
+
+/** Lo que entrega un `.then()`: lo que da una llamada, o una promesa guardada en un nombre. */
+export type Source = Call | { kind: "held"; ref: Ref };
+
+/** `p.then(f)`, sin la función escrita ahí. `handler: null`: no se sabe cuál es. */
+export interface Delivery {
+  from: Source;
+  handler: Ref | null;
+  start: number;
+  end: number;
+}
+
+/** Un tipo de un paquete escrito en un comentario: `import("fastify").FastifyInstance`. */
+export interface WrittenType {
+  specifier: string;
+  name: string;
+}
+
+/** Lo que hay dentro de un patrón y en qué campo está lo que recibe algo. */
+const PATTERNS: ReadonlyMap<string, string | null> = new Map([
+  ["array_pattern", null],
+  ["object_pattern", null],
+  ["rest_pattern", null],
+  ["pair_pattern", "value"],
+  ["assignment_pattern", "left"],
+  ["object_assignment_pattern", "left"],
+]);
+
+/** `a = express()`: a un nombre ya declarado, o de fuera, se le da lo que crea una llamada. */
+export interface Assigned {
+  name: string;
+  /** La pregunta que dice dónde se declara. */
+  key: number;
+  call: Call;
+  fn: string;
+  offset: number;
+}
+
+/** Lo que se le da a un nombre ya declarado, por cada sitio desde el que se escribe. */
+export interface Written {
+  /** La pregunta que dice dónde se declara. */
+  key: number;
+  /** Cuántos valores, sin contar el dejarlo vacío; con 2 basta. */
+  values: number;
+  /** Dónde se le da el primero. */
+  first: number;
+  /** Dónde se vacía la última vez, como `a = null`; -1, nunca. */
+  emptied: number;
+}
+
+/** `null`, `undefined` y `void 0`: no es darle ni devolver nada. */
+const isEmpty = (node: SyntaxNode) =>
+  node.type === "null" ||
+  node.type === "undefined" ||
+  (node.type === "unary_expression" && node.childForFieldName("operator")?.type === "void");
 
 export type Receiver =
   { kind: "ref"; ref: Ref } | { kind: "field"; key: string } | { kind: "call"; call: Call };
@@ -111,7 +223,16 @@ export type ChildSource =
   | { kind: "inline"; key: string };
 
 export type RouteCall = { start: number; end: number; receiver: Receiver } & (
-  | { kind: "verb"; methods: string[]; paths: PathArg[]; handler: HandlerSource | null }
+  | {
+      kind: "verb";
+      methods: string[];
+      paths: PathArg[];
+      handler: HandlerSource | null;
+      /** Los métodos escritos con un nombre, que puede ser una constante. */
+      named?: Part[][];
+      /** Algún método no se puede saber: puede ser cualquiera. */
+      isOpen?: boolean;
+    }
   /** `first` solo es el prefijo si resulta que no es un middleware. */
   | { kind: "use"; first: PathArg[] | null; rest: ChildSource[]; firstChildren: ChildSource[] }
   | { kind: "register"; child: ChildSource; prefix: PathArg | null; isExact: boolean }
@@ -152,9 +273,28 @@ export class Collector {
   /** Los campos, por `Clase.campo`. */
   readonly fields = new Map<string, Binding>();
   readonly calls: RouteCall[] = [];
-  readonly returns: { fn: string; ref: Ref }[] = [];
+  /** Cada `return` con valor. `ref: null`: no da un nombre que se conozca. */
+  readonly returns: { fn: string; ref: Ref | null }[] = [];
+  /**
+   * Lo que sale por cada nombre de CommonJS y por `export default`: la última llamada que se le da
+   * y cuántos valores.
+   */
+  readonly exported = new Map<string, { call: Call | null; values: number }>();
   readonly classes: Decorated[] = [];
+  readonly assigned: Assigned[] = [];
   readonly questions: Question[] = [];
+  /** El primer parámetro de cada `.then()`, por su posición: recibe lo que da la llamada. */
+  private readonly thens = new Map<number, Source>();
+  readonly deliveries: Delivery[] = [];
+  private readonly mayBeNest: boolean;
+  /** A quién se le vuelve a dar algo. */
+  readonly reassigned: Written[] = [];
+  private readonly written = new Map<Scope, Map<string, Written>>();
+  /**
+   * Una lista interna se ha llenado: lo que dependa de ella es dudoso. Solo es un aviso si el
+   * archivo tiene rutas.
+   */
+  overflow = false;
   /** Las funciones del módulo: en `use`, son un middleware y no un prefijo. */
   readonly functions = new Set<string>();
   /** Los decoradores que cuelgan del `export`, por el nodo de la declaración. */
@@ -169,6 +309,7 @@ export class Collector {
 
   constructor(source: string, scopes: ScopeLog, owners: ReadonlyMap<number, Draft>) {
     this.source = source;
+    this.mayBeNest = source.includes("NestFactory");
     this.scopes = scopes;
     this.owners = owners;
   }
@@ -193,7 +334,7 @@ export class Collector {
       rest.push(this.text(property));
       node = unwrap(object);
     }
-    if (!["identifier", "type_identifier"].includes(node.type)) return null;
+    if (!NAMES.has(node.type) && node.type !== "type_identifier") return null;
     const root = this.text(node);
     return { key: this.ask(root, type), root, rest: rest.reverse() };
   }
@@ -210,8 +351,11 @@ export class Collector {
 
   private value(written: SyntaxNode): SyntaxNode {
     let node = unwrap(written);
-    while (node.type === "await_expression") {
-      const [inner] = namedChildren(node);
+    for (let level = 0; level < MAX_ASSIGNED; level += 1) {
+      let inner: SyntaxNode | null | undefined = null;
+      if (node.type === "await_expression") [inner] = namedChildren(node);
+      // `const app = module.exports = express()`.
+      else if (node.type === "assignment_expression") inner = node.childForFieldName("right");
       if (!inner) break;
       node = unwrap(inner);
     }
@@ -223,7 +367,7 @@ export class Collector {
     if (node.type !== "call_expression") return null;
     const written = node.childForFieldName("function");
     if (!written) return null;
-    const callee = unwrap(written);
+    const callee = calledNode(written);
     const direct = requiredPath(this.source, callee);
     if (direct !== null) return { kind: "required", specifier: direct, member: null };
     if (callee.type === "member_expression") {
@@ -235,7 +379,9 @@ export class Collector {
       }
       // `fastify().withTypeProvider()` es el mismo que `fastify()`.
       if (object && property && CHAINS.has(this.text(property))) {
-        return this.callOf(this.chainOf(node).base);
+        const { base } = this.chainOf(node);
+        // `app.set("env")` no es la aplicación: es una llamada como otra.
+        if (base.id !== node.id) return this.callOf(base);
       }
     }
     const ref = this.ref(callee);
@@ -280,6 +426,7 @@ export class Collector {
       }
       return;
     }
+    if (name.type === "object_pattern") this.unpacked(name, value, place, offset);
     if (name.type !== "identifier") return;
     const base = this.base(place, this.text(name), offset);
     if (value?.type === "member_expression") {
@@ -298,11 +445,168 @@ export class Collector {
       return;
     }
     const call = value && this.callOf(value);
+    const noValue = !value || isEmpty(value);
     const type = this.typeRef(declarator.childForFieldName("type"));
     const isText =
       constant && value && ["string", "template_string", "binary_expression"].includes(value.type);
     const text = isText ? partsOf(this.source, value, (found) => this.ask(found)) : null;
-    if (call || type || text) this.bind(place, { kind: "value", call, type, text, ...base });
+    const alias = value && !call && !type && !text ? this.aliasOf(value) : null;
+    if (call || type || text || alias) {
+      const found = { call, type, text, ...(alias && { alias }), ...(noValue && { noValue }) };
+      this.bind(place, { kind: "value", ...found, ...base });
+    }
+  }
+
+  /** `app`, `express.Router` y `app.withTypeProvider()`: otro nombre de lo que ya se tiene. */
+  private aliasOf(value: SyntaxNode): Ref | null {
+    let node = value;
+    if (node.type === "call_expression") {
+      const written = node.childForFieldName("function");
+      const callee = written && calledNode(written);
+      const method =
+        callee?.type === "member_expression" ? callee.childForFieldName("property") : null;
+      if (!method || !SAME.has(this.text(method))) return null;
+      node = this.chainOf(node).base;
+    }
+    return node.type === "identifier" || node.type === "member_expression" ? this.ref(node) : null;
+  }
+
+  /** Lo que saca `{ a, b: c }`, con el nombre de la propiedad y el que se le da. */
+  private *properties(pattern: SyntaxNode): Iterable<{ key: string; name: SyntaxNode }> {
+    if (pattern.namedChildCount > MAX_LIST) return;
+    for (const child of namedChildren(pattern)) {
+      if (child.type === "shorthand_property_identifier_pattern") {
+        yield { key: this.text(child), name: child };
+      } else if (child.type === "pair_pattern") {
+        const key = child.childForFieldName("key");
+        const name = child.childForFieldName("value");
+        if (key && name?.type === "identifier") yield { key: this.text(key), name };
+      }
+    }
+  }
+
+  /** `const { Router } = express` es como `const Router = express.Router`. */
+  private unpacked(
+    pattern: SyntaxNode,
+    value: SyntaxNode | null,
+    place: Place,
+    offset: number,
+  ): void {
+    if (value?.type !== "identifier" && value?.type !== "member_expression") return;
+    for (const { key, name } of this.properties(pattern)) {
+      const from = this.ref(value);
+      if (!from || from.rest.length >= MAX_MEMBERS) return;
+      const alias = { ...from, rest: [...from.rest, key] };
+      const base = this.base(place, this.text(name), offset);
+      this.bind(place, { kind: "value", call: null, type: null, text: null, alias, ...base });
+    }
+  }
+
+  /** `app = express()`, con `app` declarado antes (R1). */
+  assignedTo(left: SyntaxNode, right: SyntaxNode | null, place: Place): void {
+    const value = right && this.value(right);
+    if (value?.type !== "call_expression") return;
+    if (this.assigned.length >= MAX_CALLS) {
+      this.cut = true;
+      return;
+    }
+    const call = this.callOf(value);
+    if (!call) return;
+    const name = this.text(left);
+    const offset = left.startIndex;
+    this.assigned.push({ name, key: this.ask(name), call, fn: place.fn, offset });
+  }
+
+  /**
+   * `a = …`, `a ||= …`, `[a] = …` y `for (a of …)`: deja de ser solo otro nombre de lo que era, y
+   * recibe otro valor, salvo que sea una cadena sobre sí mismo, como `app = app.use(x)`.
+   */
+  reassign(left: SyntaxNode, right: SyntaxNode | null, place: Place): void {
+    const value = left.type === "identifier" && right ? this.value(right) : null;
+    let given: "value" | "empty" | "itself" = "value";
+    if (value && isEmpty(value)) given = "empty";
+    else if (value && this.isItself(value, this.text(left))) given = "itself";
+    const pending = [left];
+    for (let at = 0; at < pending.length; at += 1) {
+      const node = pending[at] as SyntaxNode;
+      const { type } = node;
+      if (type === "identifier" || type === "shorthand_property_identifier_pattern") {
+        this.writtenTo(this.text(node), place.scope, given, left.startIndex);
+      } else if (PATTERNS.has(type) && node.namedChildCount <= MAX_LIST) {
+        const field = PATTERNS.get(type);
+        const inner = field ? node.childForFieldName(field) : null;
+        if (inner) pending.push(inner);
+        else if (!field) for (const child of namedChildren(node)) pending.push(child);
+      }
+    }
+  }
+
+  /** ¿Es el mismo, encadenado? */
+  private isItself(value: SyntaxNode, name: string): boolean {
+    const base = value.type === "call_expression" ? this.chainOf(value).base : value;
+    return base.type === "identifier" && this.text(base) === name;
+  }
+
+  /** Una vez por nombre y sitio: la pregunta daría siempre lo mismo. */
+  private writtenTo(name: string, scope: Scope, given: string, at: number): void {
+    let names = this.written.get(scope);
+    if (!names) {
+      names = new Map();
+      this.written.set(scope, names);
+    }
+    let found = names.get(name);
+    if (!found) {
+      if (this.reassigned.length >= MAX_CALLS) {
+        this.overflow = true;
+        return;
+      }
+      found = { key: this.ask(name), values: 0, first: Number.MAX_SAFE_INTEGER, emptied: -1 };
+      names.set(name, found);
+      this.reassigned.push(found);
+    }
+    if (given === "empty") found.emptied = at;
+    else if (given === "value") {
+      found.values = Math.min(2, found.values + 1);
+      found.first = Math.min(found.first, at);
+    }
+  }
+
+  /** `x.then((a) => …)`: `a` recibe lo que da `x` (R9). Y `x.then(f)`, lo recibe `f`. */
+  thenCall(node: SyntaxNode, callee: SyntaxNode): void {
+    const object = callee.childForFieldName("object");
+    const [first] = this.argumentsOf(node);
+    if (!object || !first) return;
+    const isInline = FUNCTION_VALUES.has(first.type);
+    // Lo demás solo sirve para el prefijo de una aplicación de NestJS.
+    if (!isInline && !this.mayBeNest) return;
+    const source = this.value(object);
+    const isHeld = this.mayBeNest && source.type === "identifier";
+    if (source.type !== "call_expression" && !isHeld) return;
+    let parameter = first.childForFieldName("parameter");
+    const list = first.childForFieldName("parameters");
+    if (!parameter && list) {
+      const [written] = namedChildren(list);
+      parameter = written?.childForFieldName("pattern") ?? written ?? null;
+    }
+    if (isInline && !parameter) return;
+    const ref = isHeld ? this.ref(source) : null;
+    const from: Source | null = ref ? { kind: "held", ref } : this.callOf(source);
+    if (!from) return;
+    if (parameter && isInline) this.thens.set(parameter.startIndex, from);
+    else this.delivery(first, from, node);
+  }
+
+  private delivery(written: SyntaxNode, from: Source, node: SyntaxNode): void {
+    const handler = this.ref(written);
+    // Ni un nombre ni lo que da una llamada: no es una función.
+    if (!handler && written.type !== "call_expression" && written.type !== "member_expression") {
+      return;
+    }
+    if (this.deliveries.length >= MAX_CALLS) {
+      this.overflow = true;
+      return;
+    }
+    this.deliveries.push({ from, handler, start: node.startIndex, end: node.endIndex });
   }
 
   /** Una función local, que se puede registrar como plugin en su mismo archivo. */
@@ -323,16 +627,53 @@ export class Collector {
     place: Place,
     first: boolean,
     field: boolean,
+    written?: WrittenType,
   ): void {
+    if (pattern.type === "object_pattern") this.unpackedParameter(pattern, annotation, place);
     if (pattern.type !== "identifier") return;
     const base = this.base(place, this.text(pattern), pattern.startIndex);
     const type = this.typeRef(annotation);
-    const binding: Binding = { kind: "param", type, first, ...base };
+    const from = this.thens.get(pattern.startIndex);
+    const annotated = annotation && namedChildren(annotation)[0];
+    const isPrimitive =
+      annotated?.type === "predefined_type" &&
+      !["any", "unknown", "object"].includes(this.text(annotated));
+    const binding: Binding = {
+      kind: "param",
+      type,
+      first,
+      ...(from && { from }),
+      ...(written && { written }),
+      ...(isPrimitive && { isPrimitive }),
+      ...base,
+    };
     this.bind(place, binding);
     // `constructor(private app: Express)`.
     if (field && place.owner) {
       const name = `${place.owner.qualifiedName}.${base.name}`;
       this.fields.set(name, { ...binding, name, field: true });
+    }
+  }
+
+  /** `({ app }: { app: Application })`: cada uno con el tipo de su propiedad. */
+  private unpackedParameter(
+    pattern: SyntaxNode,
+    annotation: SyntaxNode | null,
+    place: Place,
+  ): void {
+    const object = annotation && namedChildren(annotation)[0];
+    if (object?.type !== "object_type") return;
+    const types = new Map<string, SyntaxNode>();
+    for (const member of this.upTo(namedChildren(object))) {
+      const key = member.childForFieldName("name");
+      const type = member.childForFieldName("type");
+      if (member.type === "property_signature" && key && type) types.set(this.text(key), type);
+    }
+    for (const { key, name } of this.properties(pattern)) {
+      const type = this.typeRef(types.get(key) ?? null);
+      if (!type) continue;
+      const base = this.base(place, this.text(name), name.startIndex);
+      this.bind(place, { kind: "param", type, first: false, ...base });
     }
   }
 
@@ -348,10 +689,16 @@ export class Collector {
     const name = `${place.owner.qualifiedName}.${property}`;
     const call = written && this.callOf(this.value(written));
     const type = this.typeRef(annotation);
-    if (!call && !type) return;
     const known = this.fields.get(name);
     const before = known?.kind === "value" ? known : null;
+    // `this.api = make()` y luego otra cosa.
+    const several = before?.several ?? (before?.call && written ? true : undefined);
+    if (!call && !type) {
+      if (before && several) before.several = several;
+      return;
+    }
     this.fields.set(name, {
+      ...(several && { several }),
       kind: "value",
       call: call ?? before?.call ?? null,
       type: type ?? before?.type ?? null,
@@ -365,10 +712,27 @@ export class Collector {
   }
 
   returned(node: SyntaxNode, fn: string): void {
-    const [value] = namedChildren(node);
-    if (!value || fn === "" || unwrap(value).type !== "identifier") return;
-    const ref = this.ref(value);
-    if (ref) this.returns.push({ fn, ref });
+    const [written] = namedChildren(node);
+    if (!written || fn === "") return;
+    const value = this.value(written);
+    if (isEmpty(value)) return;
+    // `return r`, y `return r.use(x)`, que da el mismo.
+    const ref = this.aliasOf(value);
+    this.returns.push({ fn, ref: ref && ref.rest.length === 0 ? ref : null });
+  }
+
+  exportedCall(name: string, written: SyntaxNode): void {
+    const value = this.value(written);
+    const known = this.exported.get(name);
+    // El `exports.x = void 0` que se escribe antes no es un valor.
+    if (!known && isEmpty(value)) return;
+    if (!known && this.exported.size >= MAX_CALLS) {
+      this.overflow = true;
+      return;
+    }
+    const isCall = value.type === "call_expression" && requiredPath(this.source, value) === null;
+    const call = (isCall ? this.callOf(value) : null) ?? known?.call ?? null;
+    this.exported.set(name, { call, values: (known?.values ?? 0) + 1 });
   }
 
   /** Lo que hay debajo de una cadena de llamadas. Cada tramo se mira una sola vez. */
@@ -377,16 +741,19 @@ export class Collector {
     let current = unwrap(object);
     let found = this.chains.get(current.id);
     while (!found && current.type === "call_expression") {
-      const callee = current.childForFieldName("function");
+      const written = current.childForFieldName("function");
+      const callee = written && calledNode(written);
       if (callee?.type !== "member_expression") break;
       const property = callee.childForFieldName("property");
       const next = callee.childForFieldName("object");
       const method = property && this.text(property);
       if (!next || !method || !CHAINS.has(method)) break;
+      // `app.set("env")` es `app.get("env")`: da el valor, no la aplicación.
+      if (method === "set" && this.argumentsOf(current).length < 2) break;
       let route: SyntaxNode | null = null;
       if (method === "route") {
         const [first] = this.argumentsOf(current);
-        if (first && first.type !== "object") route = first;
+        if (first && unwrap(first).type !== "object") route = first;
       }
       passed.push({ id: current.id, route });
       current = unwrap(next);
@@ -430,7 +797,7 @@ export class Collector {
     }
     const parts = partsOf(this.source, node, (name) => this.ask(name));
     const literal = ["string", "template_string", "binary_expression"].includes(node.type);
-    const ref = node.type === "identifier" || node.type === "member_expression";
+    const ref = NAMES.has(node.type) || node.type === "member_expression";
     const isCall = this.value(written).type === "call_expression";
     return { kind: "parts", parts, ref: ref ? this.ref(node) : null, literal, isCall };
   }
@@ -463,7 +830,7 @@ export class Collector {
       if (!inner || (!bound && this.argumentsOf(node).length !== 1)) return null;
       node = unwrap(inner);
     }
-    if (node.type !== "identifier" && node.type !== "member_expression") return null;
+    if (!NAMES.has(node.type) && node.type !== "member_expression") return null;
     const words = place.owner ? { this: true, super: true } : NO_CLASS_WORDS;
     const callee = calleeOf(this.source, node, words);
     if (!callee) return null;
@@ -536,7 +903,7 @@ export class Collector {
     const isVerb = VERBS.has(method as "get");
     // `app.get("env")`, `map.get(key)` y `x.route("/a")` no son rutas por sí solos.
     if (isVerb && args.length < (chain.route ? 1 : 2)) return;
-    if (method === "route" && first.type !== "object") return;
+    if (method === "route" && unwrap(first).type !== "object") return;
     if (this.calls.length >= MAX_CALLS) {
       this.cut = true;
       return;
@@ -552,7 +919,7 @@ export class Collector {
       const last = args[args.length - 1] as SyntaxNode;
       const handler = this.lastHandler(last, place);
       this.calls.push({ kind: "verb", methods: [verb], paths, handler, ...at });
-    } else if (method === "route") this.routeObject(first, at, place);
+    } else if (method === "route") this.routeObject(unwrap(first), at, place);
     else if (method === "use") {
       const paths = args.length > 1 ? this.paths(first) : null;
       const rest = this.children(args.slice(1));
@@ -588,14 +955,21 @@ export class Collector {
     const written = unwrap(method);
     const items = written.type === "array" ? namedChildren(written) : [written];
     const known = new Set<string>(VERBS.values());
-    const found = this.upTo(items).flatMap(
-      (item) => literalText(this.source, item)?.toUpperCase() ?? [],
-    );
+    const found: string[] = [];
+    const named: Part[][] = [];
+    let isOpen = false;
+    for (const item of this.upTo(items).map(unwrap)) {
+      const text = literalText(this.source, item);
+      if (text !== null) found.push(text.toUpperCase());
+      else if (NAMES.has(item.type))
+        named.push(partsOf(this.source, item, (name) => this.ask(name)));
+      else isOpen = true;
+    }
     const methods = [...new Set(found)].filter((name) => known.has(name));
-    if (methods.length === 0) return;
+    if (methods.length === 0 && named.length === 0 && !isOpen) return;
     const value = this.property(object, "handler");
     const handler = value ? this.handler(value, place) : null;
-    this.calls.push({ kind: "verb", methods, paths, handler, ...at });
+    this.calls.push({ kind: "verb", methods, paths, handler, named, isOpen, ...at });
   }
 
   private register(
@@ -662,13 +1036,18 @@ export class Collector {
         pending.push(member);
         continue;
       }
-      if (member.type === "method_definition" && pending.length > 0) {
+      // En JavaScript los decoradores de un método van dentro de él.
+      const written =
+        member.type === "method_definition"
+          ? [...pending, ...member.children.filter((child) => child.type === "decorator")]
+          : [];
+      if (written.length > 0) {
         if (this.decorated >= MAX_DECORATED) {
           this.cut = true;
           break;
         }
         this.decorated += 1;
-        const of = pending.slice(0, MAX_MEMBERS).flatMap((child) => this.decorator(child) ?? []);
+        const of = written.slice(0, MAX_MEMBERS).flatMap((child) => this.decorator(child) ?? []);
         found.methods.push({ draft: this.owners.get(member.id) ?? null, decorators: of });
       }
       pending = [];

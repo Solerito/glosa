@@ -6,10 +6,12 @@
 // mayúscula a minúscula no cuenta, que es como empieza una palabra). Un texto al azar de letras y
 // cifras cambia en torno al 45 %, y un nombre hecho de palabras, menos del 25 %. Un hexadecimal de
 // 32 o más, salvo el de 40 de Git, se tapa siempre.
-import { isName, isRoute } from "./context";
+import { isMethodArgument, isName, isRoute } from "./context";
 import { type Finding, isPlaceholder } from "./finding";
+import { knownFormats } from "./formats";
 import { isAlphabet } from "./judge";
 import { closingOf } from "./literals";
+import { isKeyShapedPath } from "./paths";
 import { zonesOf } from "./zones";
 
 const RUN = /[A-Za-z0-9+/_~-]{32,}={0,2}/g;
@@ -22,13 +24,19 @@ const GIT_HASH = /^[0-9a-f]{40}$/i;
 const HEX = /^[0-9a-f]+$/i;
 /** La suma de comprobación de un paquete, con su prefijo o su campo delante. */
 const CHECKSUM_PREFIX =
-  /(?:(?:sha\d{1,3}|md5|h1)(?:[-.:=]|["']?[ \t]{0,2}[:=])[ \t]{0,2}["']?|(?:checksum|integrity|content-?hash)["']?[ \t]{0,4}[:=][ \t]{0,4}["']?(?:\d{1,3}[a-z]\d{1,3}\/)?)$/i;
+  /(?:(?:sha\d{1,3}|md5|(?<![A-Za-z0-9])h1)(?:[-.:=]|["']?[ \t]{0,2}[:=])[ \t]{0,2}["']?|(?:checksum|integrity|content-?hash)["']?[ \t]{0,4}[:=][ \t]{0,4}["']?(?:\d{1,3}[a-z]\d{1,3}\/)?)$/i;
 const CHECKSUM = /^sha\d{1,3}-/i;
 /** Lo que, detrás de un texto, dice que es el nombre de un archivo. */
 const EXTENSION =
   /^\.(?:[cm]?[jt]sx?|css|scss|png|jpe?g|gif|svg|webp|avif|ico|woff2?|ttf|eot|map|json|ya?ml|toml|md|txt|html?|pyc?|cs|dll|exe|zip|gz|pdf|mp4|webm|sql|prisma|lock|xml|csv|wasm)(?![A-Za-z0-9])/i;
 const PATH_START = /^(?:\.{0,2}\/|~\/|[A-Za-z]:\\|data:)/;
 const URL_START = /^[a-z][a-z0-9+.-]{1,20}:\/\//i;
+/** La dirección que hay en alguna parte de una palabra. */
+const URL_INSIDE = /(?<![A-Za-z0-9+.-])(?:[a-z][a-z0-9+.-]{0,20}|HTTPS?|[}%]s?):\/\//;
+/** Con lo que se escribe una ruta, a diferencia de un texto suelto. */
+const ROUTE_SHAPE = /^$|[/:{<*^]/;
+/** Lo que cierra lo que rodea a una ruta, y no es de ella. */
+const TRAILING = /[)\]},;:>]{1,4}$/;
 /** El dibujo de un trazo de SVG. */
 const SVG = /^[Mm] ?-?\d[MmLlHhVvCcSsQqTtAaZzEe\d\s.,+-]*$/;
 /** Lo que puede haber a cada lado de un texto suelto, sin comillas. */
@@ -82,6 +90,19 @@ function looksRandom(run: string): boolean {
   return (value.match(/\d+/g)?.length ?? 0) >= 2 && isMixed(value);
 }
 
+/**
+ * Cuánto del principio es de un escape. Tras `%`, como en `%3DghP_…`, las dos cifras solo se sueltan
+ * si lo que sigue es de un formato conocido: si no, se tapan como hasta ahora (R10 de la 3.8).
+ */
+function escapeLength(text: string, run: string, at: number): number {
+  const before = text.charAt(at - 1);
+  if (before === "\\") return ESCAPE.exec(run)?.[0].length ?? 0;
+  if (before !== "%" || !/^[0-9a-fA-F]{2}/.test(run)) return 0;
+  const found: Finding[] = [];
+  knownFormats(run.slice(2), found, false);
+  return found.some(({ start }) => start === 0) ? 2 : 0;
+}
+
 /** La palabra entera en la que está, hasta un blanco o una comilla. */
 function wordAround(text: string, start: number, end: number): string {
   let from = start;
@@ -98,15 +119,21 @@ function isAddress(text: string, start: number, end: number): boolean {
   if (CHECKSUM_PREFIX.test(text.slice(Math.max(0, start - 24), start))) return true;
   if (EXTENSION.test(text.slice(end, end + 10))) return true;
   const word = wordAround(text, start, end).replace(/^[([{<]{1,4}/, "");
-  if (word.includes("://") || PATH_START.test(word) || SVG.test(word)) return true;
+  if (URL_INSIDE.test(word) || SVG.test(word)) return true;
+  // Lo hallado puede empezar detrás del `.` de `./`: la forma se mira en la palabra.
+  if (PATH_START.test(word)) return !isKeyShapedPath(word.replace(TRAILING, ""));
   return word.includes("/") && /\.[A-Za-z0-9]{1,8}[)\].,;:]{0,4}$/.test(word);
 }
 
 /** La cadena entera dice que no lleva una clave, o que es un nombre. */
 function isOtherLiteral(text: string, open: number, close: number): boolean {
-  if (isName(text, open, close) || isRoute(text, open)) return true;
+  if (isName(text, open, close)) return true;
   const content = text.slice(open + 1, close < 0 ? open + 80 : close);
-  return PATH_START.test(content) || URL_START.test(content) || SVG.test(content);
+  if (URL_START.test(content) || SVG.test(content)) return true;
+  if (isKeyShapedPath(content)) return false;
+  if (PATH_START.test(content)) return true;
+  // En `cache.get("…")`, lo que no tiene forma de ruta no es la de un endpoint.
+  return isRoute(text, open) && (ROUTE_SHAPE.test(content) || !isMethodArgument(text, open));
 }
 
 /** En el código, solo entre comillas; en un texto suelto, también entre blancos o acentos graves. */
@@ -115,9 +142,9 @@ export function randomKeys(text: string, found: Finding[], isCode: boolean): voi
   /** Lo que ya se sabe de cada cadena, por dónde se abre. */
   const literals = new Map<number, boolean>();
   for (const match of text.matchAll(RUN)) {
-    const escaped = text.charAt(match.index - 1) === "\\" ? ESCAPE.exec(match[0]) : null;
-    const run = match[0].slice(escaped?.[0].length ?? 0);
-    const start = match.index + (escaped?.[0].length ?? 0);
+    const skipped = escapeLength(text, match[0], match.index);
+    const run = match[0].slice(skipped);
+    const start = match.index + skipped;
     const end = start + run.length;
     if (!looksRandom(run.replace(/=+$/, "")) || isAddress(text, start, end)) continue;
     // Un texto entre dos comillas iguales es su propia cadena, aunque otra comilla suelta antes en la

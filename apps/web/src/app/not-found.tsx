@@ -10,7 +10,7 @@ export const metadata: Metadata = {
 export default function NotFound() {
   return (
     <>
-      <Header />
+      <Header ignoreDrops />
       <main className="mx-auto max-w-2xl space-y-4 px-4 py-10">
         <h1 className="font-medium text-[2rem] leading-10">{shellTexts.notFound.title}</h1>
         <p>{shellTexts.notFound.body}</p>

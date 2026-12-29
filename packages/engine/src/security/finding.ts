@@ -54,7 +54,7 @@ const PLACEHOLDER = [
   /^[*•xX._?-]+$/,
   // Lo que se rellena luego: `%s`, `%(clave)s` y `:clave`.
   /^%[a-z]$|^%\(\w+\)[a-z]$|^:\w+$/,
-  /^<.*>$|^\[.*\]$|^\{.*\}$|^%.*%$|\$\{|\{\{/,
+  /^<.*>$|^\[.*\]$|^\{.*\}$|^%.*%$/,
   // Lo mismo dentro de una dirección web: `%5BREDACTED%5D` es `[REDACTED]`.
   /^%5B.{0,200}%5D$|^%3C.{0,200}%3E$|^%7B.{0,200}%7D$/i,
   /^\$(?:[{(]|[A-Za-z_]\w*$|\d+$)/,
@@ -63,5 +63,15 @@ const PLACEHOLDER = [
   /[-_]here$/i,
 ];
 
+/** Un hueco entero, `${…}` o `{{…}}`: unas llaves sueltas pueden ser parte de la clave. */
+const hasHole = (value: string): boolean =>
+  [
+    ["${", "}"],
+    ["{{", "}}"],
+  ].some(([open = "", close = ""]) => {
+    const at = value.indexOf(open);
+    return at >= 0 && value.indexOf(close, at + open.length) >= 0;
+  });
+
 export const isPlaceholder = (value: string): boolean =>
-  PLACEHOLDER.some((pattern) => pattern.test(value));
+  hasHole(value) || PLACEHOLDER.some((pattern) => pattern.test(value));

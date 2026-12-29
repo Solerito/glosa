@@ -147,6 +147,9 @@ function fillUsage(result: FileExtraction, usage: Usage, free: number): boolean 
       actions: keep(has(routes.actions)),
       routes: keep(routes.routes.map((item) => owned(item))),
       mounts: keep(routes.mounts.map((item) => owned(item))),
+      returns: keep(has(routes.returns)),
+      ...(routes.startups && { startups: keep(has(routes.startups)) }),
+      ...(routes.started && { started: keep(routes.started.map((item) => owned(item))) }),
     },
   };
   return isWhole;

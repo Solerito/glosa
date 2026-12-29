@@ -88,9 +88,9 @@ describe("DiagramCanvas", () => {
   it("R12: names each box with its type, its relations and whether it is in a cycle", () => {
     canvas();
     expect(
-      screen.getByRole("link", { name: "Módulo a.ts. Entran 1, salen 2. En un ciclo." }),
+      screen.getByRole("link", { name: "Módulo a.ts. Entra 1, salen 2. En un ciclo." }),
     ).toBeTruthy();
-    expect(screen.getByRole("img", { name: "Paquete express. Entran 1, salen 0." })).toBeTruthy();
+    expect(screen.getByRole("img", { name: "Paquete express. Entra 1, salen 0." })).toBeTruthy();
   });
 
   it("R3: dashes what is possible and marks the cycle", () => {
@@ -112,7 +112,7 @@ describe("DiagramCanvas", () => {
     const press = (key: string, more = {}) =>
       fireEvent.keyDown(document.activeElement as Element, { key, ...more });
     const focused = () =>
-      document.activeElement?.getAttribute("aria-label")?.match(/^Módulo (\S+)\. Entran/)?.[1];
+      document.activeElement?.getAttribute("aria-label")?.match(/^Módulo (\S+)\. Entran?/)?.[1];
     expect(stops().length).toBe(1);
     (stops()[0] as SVGGElement).focus();
     expect(focused()).toBe("a.ts");
@@ -309,7 +309,7 @@ describe("DiagramCanvas, lo que se ve", () => {
     const { unmount } = render(element(grouped));
     expect(
       screen.getByRole("link", {
-        name: "Módulo src/a.ts. En la carpeta src. Entran 0, salen 1.",
+        name: "Módulo src/a.ts. En la carpeta src. Entran 0, sale 1.",
       }),
     ).toBeTruthy();
     unmount();

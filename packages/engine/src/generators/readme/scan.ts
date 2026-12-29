@@ -147,7 +147,7 @@ export function scanMarkdown(source: string): Scan {
   const headings: Heading[] = [];
   let isEndSeen = false;
   /** Hasta dónde llega un comentario que un bloque de HTML deja abierto. */
-  let hiddenUntil = 0;
+  let hiddenUntil = -1;
   let quotes = 0;
   let details = 0;
   for (const [at, { type, tag, level, content, map }] of tokens.entries()) {
@@ -156,7 +156,8 @@ export function scanMarkdown(source: string): Scan {
     else if (type === "heading_open" && level === 0 && map) {
       const offset = offsetOf(first + map[0]);
       if (offset > length) isEndSeen = true;
-      else if (offset >= hiddenUntil) {
+      // Un título de subrayado puede empezar en el propio `-->`: cortar allí lo dejaría dentro.
+      else if (offset > hiddenUntil) {
         const title = tokens[at + 1]?.content.split("\n", TITLE_LINES).join(" ") ?? "";
         const isCuttable = details === 0;
         headings.push({

@@ -51,11 +51,8 @@ function Name({
         </Go>
       )}{" "}
       <span className="ml-1 text-faded text-sm">{typeOf(node)}</span>
-      {/* Sube sobre el aire del enlace, que mide 44 px de alto. */}
       {place && (
-        <span
-          className={`${target ? "-mt-2 " : ""}diagram-place block text-faded text-sm [overflow-wrap:anywhere]`}
-        >
+        <span className="diagram-place block text-faded text-sm [overflow-wrap:anywhere]">
           {place.lead && `${place.lead} `}
           <span translate="no">{place.name}</span>
         </span>
@@ -142,18 +139,18 @@ export function DiagramTable({
                   {cell(texts.to, name(edge.to))}
                   {cell(
                     texts.kind,
-                    [
-                      texts.kinds[edge.kind] ?? edge.kind,
-                      edge.label,
-                      edge.weight > 1 ? texts.times(edge.weight) : null,
-                    ]
-                      .filter(Boolean)
-                      .join(" "),
+                    <>
+                      {texts.kinds[edge.kind] ?? edge.kind}
+                      {edge.label && (
+                        <>
+                          {" "}
+                          <span translate="no">{edge.label}</span>
+                        </>
+                      )}
+                      {edge.weight > 1 && ` ${texts.times(edge.weight)}`}
+                    </>,
                   )}
-                  {cell(
-                    texts.certainty,
-                    edge.confidence === "ambiguous" ? texts.possible : texts.sure,
-                  )}
+                  {cell(texts.certainty, edge.confidence === "exact" ? texts.sure : texts.possible)}
                   {cell(
                     texts.cycle,
                     edge.inCycle ? (

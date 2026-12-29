@@ -1,6 +1,16 @@
 // De lo apuntado a los enrutadores, endpoints y montajes del archivo (R1 a R13 de la 1.5).
 import type { FilePath, Span } from "../../../model/project";
-import type { ExtractedEndpoint, RawConstant, RawMount, RawRouter } from "../../types";
+import { MAX_SYMBOLS } from "../../shared/names";
+import type {
+  ExtractedEndpoint,
+  HintedMount,
+  RawAlias,
+  RawConstant,
+  RawMade,
+  RawMount,
+  RawRouter,
+  RawSole,
+} from "../../types";
 import type { Context, Draft } from "../context";
 import type { Resolved } from "../exports";
 import { exportedName, MAX_NAME, Names, type Target } from "./bindings";
@@ -28,6 +38,11 @@ export interface Routes {
   endpoints: { endpoint: ExtractedEndpoint; draft: Draft | null }[];
   mounts: RawMount[];
   constants: RawConstant[];
+  aliases: RawAlias[];
+  made: RawMade[];
+  returned: string[];
+  unsure: string[];
+  sole: RawSole[];
   complete: boolean;
 }
 
@@ -46,6 +61,7 @@ function dottedName({ root, rest }: Ref): string {
 }
 
 type Method = ExtractedEndpoint["method"];
+const KNOWN_METHODS: ReadonlySet<string> = new Set(VERBS.values());
 /** `null`: la lista está llena y no hace falta seguir. */
 type Add = (endpoint: ExtractedEndpoint, draft?: Draft | null) => boolean;
 
@@ -60,8 +76,15 @@ class Builder {
     endpoints: [],
     mounts: [],
     constants: [],
+    aliases: [],
+    made: [],
+    returned: [],
+    unsure: [],
+    sole: [],
     complete: true,
   };
+  /** Los hijos que son lo que da una llamada: `app.use("/x", crear())`. */
+  private readonly results = new Set<RawMount["child"]>();
   private readonly seen = new Set<string>();
   private tries = 0;
 
@@ -148,16 +171,34 @@ class Builder {
     return this.context.spanBetween({ start, end });
   }
 
+  /** Los escritos, los que dicen las constantes y si alguno puede ser cualquiera. */
+  private methodsOf({ methods, named, isOpen }: Extract<RouteCall, { kind: "verb" }>) {
+    const found = new Set(methods);
+    let unknown = isOpen === true;
+    for (const parts of named ?? []) {
+      const chunks = this.texts.resolve(parts);
+      if (!chunks.every(({ fixed }) => fixed)) unknown = true;
+      else {
+        const written = chunks.map(({ text }) => text).join("");
+        const method = written.toUpperCase();
+        if (KNOWN_METHODS.has(method)) found.add(method);
+      }
+    }
+    // Sin saber uno, puede ser cualquier verbo: un solo `ANY`, como probable (R3).
+    return { methods: unknown ? ["ANY"] : [...found], isOpen: unknown };
+  }
+
   private verb(call: Extract<RouteCall, { kind: "verb" }>, target: Exclude<Target, "nest" | null>) {
     const { framework, router, isRoot } = target;
+    const { methods, isOpen } = this.methodsOf(call);
     const handler = this.handler(call.handler);
     const at = { path: this.path, span: this.span(call) };
     for (const written of call.paths) {
       if (framework === null && !this.looksLikeRoute(written)) continue;
       const { path, rawPath, isExact } = this.value(written);
       // Sin nombre, solo se sabe que está entero si es la aplicación.
-      const confidence = isExact && (router !== null || isRoot) ? "exact" : "inferred";
-      for (const method of call.methods as Method[]) {
+      const confidence = isExact && !isOpen && (router !== null || isRoot) ? "exact" : "inferred";
+      for (const method of methods as Method[]) {
         const endpoint: ExtractedEndpoint = {
           method,
           path,
@@ -188,8 +229,10 @@ class Builder {
       this.routes.complete = false;
       return null;
     }
-    if (found.kind === "module" && found.member === "default") return { ...found, member: null };
-    return found;
+    const child: RawMount["child"] =
+      found.kind === "module" && found.member === "default" ? { ...found, member: null } : found;
+    if (source.kind === "call") this.results.add(child);
+    return child;
   }
 
   private childOf(source: ChildSource): RawMount["child"] | null {
@@ -225,12 +268,17 @@ class Builder {
     if (binding.kind === "function") return named(binding.key);
     if (binding.kind === "param") return null;
     if (binding.kind === "import") {
-      if (binding.module) return named(dottedName(ref));
-      // Un `require` de dentro de una función: el nombre es local, pero el archivo se sabe.
-      return ref.rest.length > 0 ? null : inModule(binding.specifier, null);
+      // Por el nombre que declara el `import`, no por el del alias que se monta.
+      if (binding.module && !binding.synthetic) {
+        return named(dottedName({ ...ref, root: binding.name }));
+      }
+      // Un miembro de lo importado, o un `require` de dentro de una función: se sabe el archivo y
+      // qué se coge de él.
+      const { specifier, imported } = binding;
+      return ref.rest.length > 0 ? null : inModule(specifier, imported === "*" ? null : imported);
     }
-    const creator = ref.rest.length === 0 && binding.call ? this.names.creator(binding.call) : null;
-    if (creator !== null) return named(creator);
+    const made = ref.rest.length === 0 ? this.names.madeRouter(binding) : null;
+    if (made !== null) return named(made);
     return binding.module ? named(dottedName(ref)) : null;
   }
 
@@ -243,7 +291,9 @@ class Builder {
     prefixFrom: string | null = null,
   ): boolean {
     const { path, isExact } = prefix;
-    return this.addMount({ router, child, prefix: path, prefixFrom, isExact, passes, span });
+    const mount: HintedMount = { router, child, prefix: path, prefixFrom, isExact, passes, span };
+    if (this.results.has(child)) mount.isResult = true;
+    return this.addMount(mount);
   }
 
   /** ¿El primer argumento de `use` es un prefijo, o un middleware? */
@@ -304,6 +354,64 @@ class Builder {
     const from = only && others.length === 0 ? this.outside(only) : null;
     for (const child of children) {
       if (!this.mount(router, child, prefix, false, span, from)) return;
+    }
+  }
+
+  /** La aplicación va a una función que no se ve: no se sabe si le pone un prefijo. */
+  lost(): void {
+    for (const span of this.names.lost) {
+      const mount: HintedMount = {
+        router: null,
+        child: { kind: "framework", framework: "nestjs" },
+        prefix: "/",
+        prefixFrom: null,
+        isExact: false,
+        passes: false,
+        span: this.span(span),
+        isGuess: true,
+      };
+      if (!this.addMount(mount)) return;
+    }
+  }
+
+  /**
+   * Lo que el enlazador tiene que saber de lo que dan las llamadas. De dentro de una función solo
+   * interesa lo que se usa como enrutador. Ningún tope es más estrecho que aquello de lo que salen,
+   * que ya avisa.
+   */
+  hints(): void {
+    const used = new Set<string | null>();
+    for (const { endpoint } of this.routes.endpoints) used.add(endpoint.router);
+    for (const { router, child } of this.routes.mounts) {
+      used.add(router);
+      if (child.kind === "name") used.add(child.name);
+    }
+    const found = new Map<string, RawMade>();
+    // Primero los que salen sin ser un símbolo: no los cuenta el tope de símbolos.
+    for (const list of [this.names.madeExports(), this.names.made()]) {
+      for (const made of list) {
+        if (found.size >= 2 * MAX_SYMBOLS) break;
+        if (made.name.includes("/") && !used.has(made.name)) continue;
+        if (made.name.length > MAX_NAME || made.maker.length > MAX_NAME) continue;
+        const key = `${made.isExport === true} ${made.name}`;
+        const known = found.get(key);
+        if (!known) found.set(key, made);
+        else if (known.maker !== made.maker) known.isUnsure = true;
+      }
+    }
+    this.routes.made.push(...found.values());
+    for (const { name } of this.routes.routers) used.add(name);
+    const returned = new Set<string>();
+    const unsure = new Set<string>();
+    for (const { name, isUnsure } of this.names.returnedRouters()) {
+      if (!used.has(name)) continue;
+      returned.add(name);
+      if (isUnsure) unsure.add(name);
+    }
+    this.routes.returned.push(...returned);
+    this.routes.unsure.push(...unsure);
+    for (const sole of this.names.soleRouters()) {
+      if (used.has(sole.name)) this.routes.sole.push(sole);
     }
   }
 
@@ -414,11 +522,25 @@ export function readRoutes(
   for (const router of builder.names.routers()) builder.addRouter(router, seen);
   const calls = [...collector.calls].sort((a, b) => a.start - b.start);
   for (const call of calls) builder.call(call);
+  builder.lost();
   builder.nest(collector, seen);
   builder.next(exported);
   builder.constants();
+  builder.hints();
   const { routes } = builder;
+  // El tope no es más estrecho que el de símbolos, que ya avisa. Se avisa además si no caben los de
+  // un enrutador; de lo importado no se sabe si lo es: esos se cortan sin avisar.
+  const room = { true: MAX_SYMBOLS, false: MAX_SYMBOLS };
+  for (const { name, of, isRouter } of builder.names.aliases()) {
+    if (name.length > MAX_NAME || of.length > MAX_NAME) continue;
+    if (room[`${isRouter}`] > 0) {
+      room[`${isRouter}`] -= 1;
+      routes.aliases.push({ name, of });
+    } else if (isRouter) routes.complete = false;
+  }
   routes.endpoints.sort((a, b) => a.endpoint.at.span.startOffset - b.endpoint.at.span.startOffset);
   routes.complete &&= !collector.cut;
+  const hasRoutes = routes.endpoints.length + routes.mounts.length + routes.routers.length > 0;
+  if (collector.overflow && hasRoutes) routes.complete = false;
   return routes;
 }

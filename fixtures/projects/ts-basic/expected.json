@@ -829,7 +829,7 @@
         "typeParameters": [],
         "callable": null,
         "valueType": {
-          "text": "{\n  /** Precio máximo, en euros. */\n  maxPrice?: number;\n  matches(item: Item): boolean;\n}"
+          "text": "{\n  maxPrice?: number;\n  matches(item: Item): boolean;\n}"
         },
         "doc": null,
         "span": {
@@ -2069,8 +2069,8 @@
         "name": "legacy-prices",
         "qualifiedName": "legacy-prices",
         "language": "typescript",
-        "visibility": "internal",
-        "exported": false,
+        "visibility": "public",
+        "exported": true,
         "modifiers": [],
         "decorators": [],
         "signature": "declare module \"legacy-prices\"",
@@ -2105,7 +2105,7 @@
         "qualifiedName": "legacy-prices.price",
         "language": "typescript",
         "visibility": "public",
-        "exported": false,
+        "exported": true,
         "modifiers": [],
         "decorators": [],
         "signature": "export function price(id: string): number",
@@ -2378,6 +2378,7 @@
     "mounts": [],
     "routers": [],
     "constants": [],
+    "made": [{ "name": "Memo", "maker": "memo" }],
     "diagnostics": []
   },
   "index.ts": {

@@ -3,13 +3,13 @@
 import type { DiagramGraph, DiagramLayout } from "@glosa/engine";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "../../components/button";
+import { useKeepFocus } from "../../components/keep-focus";
 import { Notice } from "../../components/notice";
 import { CopyMarkdown } from "../../components/reference/copy";
 import { formatNumber } from "../../components/screens/format";
 import { saveFile } from "../../project/download";
 import { diagramTexts as texts } from "../../texts/es-diagrams";
 import { diagramFileName } from "./file-name";
-import { useKeepFocus } from "./keep-focus";
 import { slugOf } from "./params";
 import { drawPng, type Theme } from "./png";
 

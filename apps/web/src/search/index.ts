@@ -2,8 +2,17 @@
  * El índice del buscador: símbolos, módulos y endpoints, por nombre, ruta y resumen. Solo vive en
  * memoria. Sin React.
  */
-import type { ProjectModel, SymbolKind } from "@glosa/engine";
+import {
+  type DocComment,
+  type ProjectModel,
+  type SymbolId,
+  type SymbolKind,
+  type SymbolNode,
+  shownDeclarations,
+  symbolKeys,
+} from "@glosa/engine";
 import type { Target } from "../navigation/fragment";
+import { cut, summaryOf } from "../project/docs";
 
 export interface Hit {
   id: number;
@@ -13,6 +22,8 @@ export interface Hit {
   summary: string;
   exported: boolean;
   target: Target;
+  /** Se dice, para distinguirlo del de instancia que se llama igual. */
+  isStatic?: boolean;
 }
 
 /** Lo más largo que se busca: nadie escribe más, y así no se cuelga con un pegado enorme. */
@@ -59,35 +70,54 @@ function indexTerms(text: string): string[] {
 export const queryTerms = (query: string) =>
   words(query.slice(0, MAX_QUERY)).flatMap(humps).map(fold).slice(0, MAX_TERMS);
 
-export function searchDocuments(model: ProjectModel): Hit[] {
+/** El resumen de una línea de la lista. */
+export const brief = (summary: string) => cut(summary, MAX_SUMMARY);
+
+export function searchDocuments(
+  model: ProjectModel,
+  /** Los comentarios de los módulos como los da la referencia, con su `@fileoverview`. */
+  described: readonly { path: string; doc: DocComment | null }[] = model.modules,
+  /** El título de la referencia, cuando el nombre no basta: `Result<T>`. */
+  titleOf: (id: SymbolId) => string | undefined = () => undefined,
+): Hit[] {
   const paths = new Map(model.modules.map(({ id, path }) => [id, path]));
   const found: Hit[] = [];
-  const seen = new Set<string>();
-  const add = (hit: Omit<Hit, "id">) => found.push({ ...hit, id: found.length });
-  const brief = (summary: string | undefined) => (summary ?? "").slice(0, MAX_SUMMARY);
+  const add = (hit: Omit<Hit, "id">) => {
+    found.push({ ...hit, id: found.length });
+  };
 
+  const keys = symbolKeys(model.symbols);
+  /** Las declaraciones de cada símbolo: las sobrecargas son uno. */
+  const grouped = new Map<string, SymbolNode[]>();
   for (const symbol of model.symbols) {
+    const key = keys.get(symbol.id) as string;
+    const group = grouped.get(key);
+    if (group) group.push(symbol);
+    else grouped.set(key, [symbol]);
+  }
+  for (const group of grouped.values()) {
+    const shown = shownDeclarations(group);
+    const symbol = shown[0] as SymbolNode;
     const path = paths.get(symbol.moduleId);
     if (path === undefined) continue;
-    // Las sobrecargas son un solo resultado.
-    const key = JSON.stringify([path, symbol.qualifiedName, symbol.kind]);
-    if (seen.has(key)) continue;
-    seen.add(key);
     add({
       kind: symbol.kind,
-      name: symbol.qualifiedName,
+      name: titleOf(symbol.id) ?? symbol.qualifiedName,
       path,
-      summary: brief(symbol.doc?.summary),
+      // El comentario puede estar solo en una sobrecarga posterior.
+      summary: brief(summaryOf(shown)),
       exported: symbol.exported,
       target: { symbol: symbol.id },
+      ...(symbol.modifiers.includes("static") && { isStatic: true }),
     });
   }
-  for (const { path, doc } of model.modules) {
+  const overviews = new Map(described.map(({ path, doc }) => [path, doc?.summary ?? ""]));
+  for (const { path } of model.modules) {
     add({
       kind: "module",
       name: path.slice(path.lastIndexOf("/") + 1),
       path,
-      summary: brief(doc?.summary),
+      summary: brief(overviews.get(path) ?? ""),
       exported: true,
       target: { module: path },
     });

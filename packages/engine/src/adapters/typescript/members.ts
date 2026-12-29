@@ -10,7 +10,15 @@ import {
 } from "./callable";
 import type { Context, Draft } from "./context";
 import { contaminated, headerBroken } from "./errors";
-import { namedChildren, nameSpanOf, rangeOf, type SyntaxNode, spanOf } from "./source";
+import {
+  FUNCTION_VALUES,
+  namedChildren,
+  nameSpanOf,
+  rangeOf,
+  type SyntaxNode,
+  spanOf,
+  unwrap,
+} from "./source";
 
 const NONE: ReadonlySet<number> = new Set();
 const flagsOf = (context: Context, body: SyntaxNode) =>
@@ -98,7 +106,7 @@ function method(
   const modifiers = modifiersOf(node);
   const isConstructor =
     inClass && !accessor && !modifiers.includes("static") && context.text(name) === "constructor";
-  const callable = callableOf(context.source, node);
+  const callable = callableOf(context, node);
   let valueType = null;
   if (accessor) valueType = callable.returnType ?? callable.parameters[0]?.type ?? null;
   addMember(context, {
@@ -111,7 +119,7 @@ function method(
     headerEnd: body?.startIndex,
     extra: {
       modifiers,
-      typeParameters: typeParameters(context.source, node),
+      typeParameters: typeParameters(context, node),
       callable: accessor ? null : callable,
       valueType,
     },
@@ -142,7 +150,7 @@ function parameterProperties(context: Context, method: SyntaxNode, owner: Draft)
       headerEnd: value?.startIndex,
       extra: {
         modifiers: modifiersOf(node),
-        valueType: typeText(context.source, node.childForFieldName("type")),
+        valueType: typeText(context, node.childForFieldName("type")),
       },
     });
   }
@@ -163,9 +171,11 @@ function field(context: Context, node: SyntaxNode, owner: Draft, outer: SyntaxNo
     headerEnd: value?.startIndex,
     extra: {
       modifiers: modifiersOf(node),
-      valueType: typeText(context.source, node.childForFieldName("type")),
+      valueType: typeText(context, node.childForFieldName("type")),
     },
   });
+  const draft = context.drafts.at(-1);
+  if (draft && value && FUNCTION_VALUES.has(unwrap(value).type)) draft.holdsFunction = true;
 }
 
 const CLASS_METHODS = new Set([
@@ -186,8 +196,11 @@ export function classMembers(context: Context, body: SyntaxNode, owner: Draft): 
       continue;
     }
     if (!broken.has(node.id)) {
-      if (CLASS_METHODS.has(type)) method(context, node, owner, decorators, true);
-      else if (CLASS_FIELDS.has(type)) field(context, node, owner, decorators);
+      // En JavaScript van dentro del método y en TypeScript, delante.
+      if (CLASS_METHODS.has(type)) {
+        const all = [...decorators, ...childrenOfType(node, "decorator")];
+        method(context, node, owner, all, true);
+      } else if (CLASS_FIELDS.has(type)) field(context, node, owner, decorators);
     }
     decorators = [];
   }
@@ -211,7 +224,7 @@ export function typeMembers(context: Context, body: SyntaxNode, owner: Draft): v
         decorators: [],
         extra: {
           modifiers: modifiersOf(node),
-          valueType: typeText(context.source, node.childForFieldName("type")),
+          valueType: typeText(context, node.childForFieldName("type")),
         },
       });
     } else if (node.type === "construct_signature") {
@@ -225,8 +238,8 @@ export function typeMembers(context: Context, body: SyntaxNode, owner: Draft): v
         visibility: "public",
         decorators: [],
         extra: {
-          typeParameters: typeParameters(context.source, node),
-          callable: callableOf(context.source, node),
+          typeParameters: typeParameters(context, node),
+          callable: callableOf(context, node),
         },
       });
     }

@@ -15,14 +15,25 @@ interface Format {
   added?: boolean;
 }
 
-/** Donde no sigue una palabra ya empezada. Un salto o un tabulador escritos, `\n`, no lo son. */
-const START = "(?:(?<![A-Za-z0-9_-])|(?<=\\\\[nrt]))";
+/**
+ * Donde no sigue una palabra ya empezada. Un salto o un tabulador escritos, `\n`, no lo son, ni lo
+ * que acaba otro escape: `\u0022`, `\x3d` o `%3D`.
+ */
+const START =
+  "(?:(?<![A-Za-z0-9_-])|(?<=\\\\[nrt]|\\\\u[0-9a-fA-F]{4}|\\\\x[0-9a-fA-F]{2}|%[0-9a-fA-F]{2}))";
 const key = (body: string, accepts?: Format["accepts"]): Format => ({
   pattern: new RegExp(`${START}()(${body})`, "g"),
   ...(accepts && { accepts }),
 });
 
 const hasDigit = (text: string) => /\d/.test(text);
+/** Una versión o el número de una norma, como en «Bearer RFC6750». */
+const NOT_A_TOKEN = /^(?:v?\d+(?:\.\d+)*|RFC\d+)\.?$/i;
+/** Desde este largo, un `Bearer` con una cifra se tapa sea lo que sea, como en la 3.6. */
+const MIN_BEARER = 16;
+/** `host:8080?to=a@b`: un puerto y una consulta, no una contraseña que empieza por cifras. */
+const PORT = /^(\d{1,5})[?#][\w.%-]{0,80}[=&]/;
+const isPort = (value: string): boolean => Number(PORT.exec(value)?.[1] ?? Number.NaN) <= 65_535;
 const notPlaceholder = (text: string) => !isPlaceholder(text);
 
 const FORMATS: readonly Format[] = [
@@ -70,16 +81,20 @@ const FORMATS: readonly Format[] = [
   { pattern: /(?<!\d)()(\d{8,10}:AA[A-Za-z0-9_-]{30,})/g },
   // JWT
   key("eyJ[A-Za-z0-9_-]{4,}\\.[A-Za-z0-9_-]{4,}\\.[A-Za-z0-9_-]*"),
-  // Con una cifra o muy largo: «Bearer authentication» no es una clave.
+  // Con una cifra o muy largo: «Bearer authentication» no es una clave. Con menos de 16, tampoco una
+  // versión. Lo que sigue se mira sin consumirlo: en `Bearer Bearer x`, lo segundo empieza otro.
   {
-    pattern: /([Bb]earer[ \t]{1,4})([A-Za-z0-9._~+/=-]{16,})/g,
-    accepts: (token) => (hasDigit(token) || token.length >= 32) && !isPlaceholder(token),
+    pattern: /([Bb]earer[ \t]{1,4})(?=([A-Za-z0-9._~+/=-]{4,}))/g,
+    accepts: (token) =>
+      !isPlaceholder(token) &&
+      (token.length >= 32 ||
+        (hasDigit(token) && (token.length >= MIN_BEARER || !NOT_A_TOKEN.test(token)))),
   },
   // La contraseña de una URL, hasta la última `@`. El usuario puede llevar otra, como `a@srv`, y
-  // la contraseña `#` o `?`, pero no detrás de lo que es un puerto.
+  // la contraseña `#` o `?`, salvo que lo de antes sea un puerto y lo de después, una consulta.
   {
     pattern: /(:\/\/[^\s/?#:"'`<>]{0,200}:)([^\s/"'`<>]{1,512})(?=@)/g,
-    accepts: (password) => !/^\d{1,5}[?#]/.test(password) && !isPlaceholder(password),
+    accepts: (password) => !isPort(password) && !isPlaceholder(password),
   },
   {
     pattern: /((?:AccountKey|SharedAccessKey|SharedAccessSignature)=)([^;"'`\s]{8,})/g,

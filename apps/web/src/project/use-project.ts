@@ -1,7 +1,7 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
-import { storage } from "../storage/projects";
+import { onRemovedElsewhere, storage } from "../storage/projects";
 import { createBrowserSupervisor } from "../worker/browser";
 import { saveFile } from "./download";
 import {
@@ -13,6 +13,7 @@ import {
 } from "./store";
 
 export const projectStore = createProjectStore(createBrowserSupervisor, storage, saveFile);
+onRemovedElsewhere((ids) => projectStore.removedElsewhere(ids));
 
 export function useProject(): ProjectState {
   return useSyncExternalStore(

@@ -128,7 +128,8 @@ describe("store", () => {
 describe("views", () => {
   it("reads only the registered views from the fragment", () => {
     expect(readView("#vista=resumen")).toBe("resumen");
-    expect(readView("#vista=constructor")).toBe("revision");
+    // Una vista que no existe es un enlace roto, y los enseña la referencia (fallo 6 del repaso).
+    expect(readView("#vista=constructor")).toBe("referencia");
     expect(readView("")).toBe("revision");
   });
 });

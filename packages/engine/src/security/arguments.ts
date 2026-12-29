@@ -1,20 +1,22 @@
 // Una clave como argumento de una llamada cualquiera (R6 de la 3.8): con su nombre justo delante,
 // `headers.set("x-api-key", "…")`, o en una función cuyo nombre lo lleva, `setPassword("…")`. Todo
 // se mira con tope alrededor de cada hallazgo, y ninguna búsqueda hacia atrás llega más lejos.
-import type { Finding } from "./finding";
+import { type Finding, newGroup } from "./finding";
 import {
   ENV_NAME,
   isAlphabet,
   isCompound,
+  isDisplayed,
+  isFragment,
   isNamedKey,
   isOption,
   isSecret,
   isTechnical,
   looksLikeKey,
-  SECRET_WORD,
 } from "./judge";
 import { isQuote, literalAt, quoteAt, stringAt } from "./literals";
 import { endsAsKey, namesPassword } from "./names";
+import { type Key, type Source, sourceOf, ValueReader } from "./values";
 
 /** Un texto que puede ser el nombre de una clave. */
 const NAMED = /(["'`])([#.]?[A-Za-z_][\w.:[\]-]{0,60})\1/g;
@@ -42,8 +44,6 @@ const ACTION =
 const RULES = /^[a-z_]+(?::[\w,{}]*)?(?:\|[a-z_]+(?::[\w,]*)?){1,8}$/;
 /** La clave de una caché, como `refresh:user:1`. */
 const CACHE_KEY = /^[a-z_]+(?::[a-z0-9_{}]+){1,6}$/;
-/** Una sola palabra con mayúscula inicial: lo que se enseña, como `Contraseña`. */
-const CAPITAL_WORD = /^\p{Lu}\p{Ll}+$/u;
 /** El tipo de una columna, como en `add_column("users", "password", "varchar")`. */
 const COLUMN_TYPE =
   /^(?:n?varchar|n?char|text|string|blob|uuid|bytea|varbinary|binary)(?:\([\w]{1,6}\))?$/i;
@@ -60,6 +60,13 @@ const MAX_ARGUMENTS = 300;
 const MAX_DEPTH = 3;
 /** Un argumento más largo no es una clave escrita a mano. */
 const MAX_STRING = 1_000;
+/** Cuántos argumentos de una llamada se leen enteros. */
+const MAX_READ = 8;
+/** Una función, un objeto o una lista: lo que llevan dentro no es el argumento. */
+const NOT_A_VALUE =
+  /^(?:(?:async|function|lambda)(?![\w$])|[{[]|\([^()\n]{0,80}\)[ \t]{0,4}=>|[\w$]{1,60}[ \t]{0,4}=>)/;
+/** `name="x"` de Python y `name: "x"` de C#, delante del argumento. */
+const LABEL = /[A-Za-z_]\w{0,60}[ \t]{0,4}(?:=(?![=>])|:(?!:))/y;
 
 /** El nombre de la función cuyo paréntesis está en `open`, con sus puntos. */
 function nameAt(text: string, open: number): string {
@@ -126,44 +133,104 @@ function isEntry(text: string, from: number, after: number): boolean {
   return text.charAt(back - 1) === "{" && text.charAt(after) === "}";
 }
 
-/** El texto que sigue a `name`, escrito de `from` a `to`, si es el argumento que le corresponde. */
-function argumentOf(text: string, found: Finding[], name: string, from: number, to: number): void {
-  const comma = skipGap(text, to);
-  if (text.charAt(comma) !== ",") return;
-  const literal = stringAt(text, skipGap(text, comma + 1), MAX_STRING);
-  if (!literal) return;
-  const after = skipGap(text, literal.next);
-  const value = literal.fixed;
-  if (isOption(value) || isTechnical(value) || COLUMN_TYPE.test(value)) return;
+/** Si `value` puede ser la clave que se pasa tras `name`. */
+function isValue(name: string, value: string): boolean {
+  if (isOption(value) || isTechnical(value) || COLUMN_TYPE.test(value)) return false;
   // `check("DB_PASSWORD", "SMTP_PASSWORD")`: dos nombres de variable, no una clave.
-  if (ENV_NAME.test(name) && ENV_NAME.test(value)) return;
-  // `Contraseña` es lo que se enseña; `Supersecret`, con la palabra dentro, es la clave (R1).
-  if (CAPITAL_WORD.test(value) && !SECRET_WORD.test(value.toLowerCase())) return;
-  if (RULES.test(value) || !isNamedKey(name, value)) return;
+  if (ENV_NAME.test(name) && ENV_NAME.test(value)) return false;
+  return !isDisplayed(value) && !RULES.test(value) && isNamedKey(name, value);
+}
+
+/** Si lo que va de `from` a `after` es el argumento de una llamada que lo guarda o lo manda. */
+function isPassed(text: string, name: string, value: string, from: number, after: number): boolean {
   // Con pinta de clave, ni el nombre de una acción ni el de la función la dejan a la vista.
   const isShaped = looksLikeKey(value) && (!isCompound(value) || hasMixedParts(value));
-  if (!isShaped && (ACTION.test(name) || CACHE_KEY.test(value))) return;
-  if (isEntry(text, from, after)) {
-    if (!isShaped) return;
-  } else {
-    if (text.charAt(after) !== ")" && text.charAt(after) !== ",") return;
-    const callee = calleeOf(text, from);
-    if (callee === null || callee === "" || KEYWORD.test(callee)) return;
-    if (!isShaped && (TRANSLATES.test(callee) || REPORTS.test(callee))) return;
+  if (!isShaped && (ACTION.test(name) || CACHE_KEY.test(value))) return false;
+  if (isEntry(text, from, after)) return isShaped;
+  if (text.charAt(after) !== ")" && text.charAt(after) !== ",") return false;
+  const callee = calleeOf(text, from);
+  if (callee === null || callee === "" || KEYWORD.test(callee)) return false;
+  return isShaped || !(TRANSLATES.test(callee) || REPORTS.test(callee));
+}
+
+/** Un trozo que acaba o empieza en un blanco, como `"Token "`: lo que va delante de una clave. */
+const PREFIXING = /^\s|\s$/;
+
+/**
+ * Los trozos escritos de un argumento que pueden ser la clave: una suma es una sola; cada respaldo o
+ * rama, otra.
+ */
+function written(key: Key): Key {
+  const pieces = key.filter(({ mode, text }) => mode !== "call" || looksLikeKey(text));
+  // `"user-" + id`: junto a una variable, un trozo así es el nombre de algo.
+  const fixed = pieces.filter(({ mixed, text }) => !(mixed && isFragment(text)));
+  return fixed.length > 1 ? fixed.filter(({ text }) => !PREFIXING.test(text)) : fixed;
+}
+
+const joined = (pieces: Key): string => pieces.map(({ text }) => text).join("");
+
+function push(found: Finding[], key: Key): void {
+  const group = key.length > 1 ? newGroup() : null;
+  for (const { start, end } of key) found.push({ start, end, group });
+}
+
+/** Las claves del argumento que empieza en `start` y dónde acaba; `null` si no es un valor. */
+function argumentAt(source: Source, start: number): { keys: Key[]; after: number } {
+  const { text } = source;
+  const reader = new ValueReader(source, start, null);
+  const keys = reader.argument();
+  const after = skipGap(text, reader.at);
+  // `x && "activo"` no es un respaldo, y lo de una función no se pasa.
+  const isValueOf =
+    !NOT_A_VALUE.test(text.slice(start, start + 100)) &&
+    !text.slice(start, reader.at).includes("&&");
+  return { keys: isValueOf ? keys : [], after };
+}
+
+/** El texto que sigue a `name`, escrito de `from` a `to`, si es el argumento que le corresponde. */
+function argumentOf(
+  source: Source,
+  found: Finding[],
+  name: string,
+  from: number,
+  to: number,
+): void {
+  const { text } = source;
+  const comma = skipGap(text, to);
+  if (text.charAt(comma) !== ",") return;
+  const start = skipGap(text, comma + 1);
+  const literal = stringAt(text, start, MAX_STRING);
+  if (literal) {
+    const after = skipGap(text, literal.next);
+    if (text.charAt(after) === ")" || text.charAt(after) === "," || isEntry(text, from, after)) {
+      const value = literal.fixed;
+      if (isValue(name, value) && isPassed(text, name, value, from, after)) {
+        found.push({ start: literal.start, end: literal.end, group: null });
+      }
+      return;
+    }
   }
-  found.push({ start: literal.start, end: literal.end, group: null });
+  // Una suma, un respaldo, una rama o algo que se le hace al texto.
+  const { keys, after } = argumentAt(source, start);
+  for (const key of keys) {
+    const pieces = written(key);
+    const value = joined(pieces);
+    if (pieces.length === 0 || !isValue(name, value)) continue;
+    if (isPassed(text, name, value, from, after)) push(found, pieces);
+  }
 }
 
 /** El nombre de la clave justo delante. */
-function namedArguments(text: string, found: Finding[]): void {
+function namedArguments(source: Source, found: Finding[]): void {
+  const { text } = source;
   for (const match of text.matchAll(NAMED)) {
     const [whole, , written = ""] = match;
     const name = written.replace(/[\]:]{1,4}$/, "");
-    if (endsAsKey(name)) argumentOf(text, found, name, match.index, match.index + whole.length);
+    if (endsAsKey(name)) argumentOf(source, found, name, match.index, match.index + whole.length);
   }
   for (const match of text.matchAll(SELECTOR)) {
     const [whole, , , name = ""] = match;
-    if (endsAsKey(name)) argumentOf(text, found, name, match.index, match.index + whole.length);
+    if (endsAsKey(name)) argumentOf(source, found, name, match.index, match.index + whole.length);
   }
 }
 
@@ -218,18 +285,42 @@ const DATE = /^\d{4}-\d{2}-\d{2}(?:$|[T_])/;
 const VERSIONED = /[-_.:/]v\d{1,3}$/i;
 
 /** La función lleva el nombre de la clave: solo lo que tiene pinta de una. */
-function namedFunctions(text: string, found: Finding[]): void {
+function isShapedKey(name: string, value: string, isReader: boolean): boolean {
+  if (!looksLikeKey(value) || !isSecret(value, namesPassword(name))) return false;
+  // El nombre de una variable de entorno, de un algoritmo o de una cabecera no es la clave.
+  if (ENV_NAME.test(value) || isTechnical(value) || isAlphabet(value)) return false;
+  // Ni una fecha, ni lo que se lee por su nombre, ni un nombre con su versión.
+  return !DATE.test(value) && !(isCompound(value) && (isReader || VERSIONED.test(value)));
+}
+
+/** Los argumentos que no son un texto solo, leídos enteros. */
+function* readArguments(source: Source, from: number) {
+  const { text } = source;
+  let at = from;
+  for (let count = 0; count < MAX_READ; count += 1) {
+    let start = skipGap(text, at);
+    LABEL.lastIndex = start;
+    if (LABEL.test(text)) start = skipGap(text, LABEL.lastIndex);
+    const { keys, after } = argumentAt(source, start);
+    yield* keys;
+    if (text.charAt(after) !== ",") return;
+    at = after + 1;
+  }
+}
+
+function namedFunctions(source: Source, found: Finding[]): void {
+  const { text } = source;
   for (const match of text.matchAll(CALL)) {
     const [whole, name = ""] = match;
     if (!carriesKey(name)) continue;
     const isReader = READS.test(name);
-    for (const { start, end, fixed } of literalArguments(text, match.index + whole.length)) {
-      if (!looksLikeKey(fixed) || !isSecret(fixed, namesPassword(name))) continue;
-      // El nombre de una variable de entorno, de un algoritmo o de una cabecera no es la clave.
-      if (ENV_NAME.test(fixed) || isTechnical(fixed) || isAlphabet(fixed)) continue;
-      // Ni una fecha, ni lo que se lee por su nombre, ni un nombre con su versión.
-      if (DATE.test(fixed) || (isCompound(fixed) && (isReader || VERSIONED.test(fixed)))) continue;
-      found.push({ start, end, group: null });
+    const from = match.index + whole.length;
+    for (const { start, end, fixed } of literalArguments(text, from)) {
+      if (isShapedKey(name, fixed, isReader)) found.push({ start, end, group: null });
+    }
+    for (const key of readArguments(source, from)) {
+      const pieces = written(key);
+      if (pieces.length > 0 && isShapedKey(name, joined(pieces), isReader)) push(found, pieces);
     }
   }
 }
@@ -241,6 +332,7 @@ const HAS_NAME =
 const HAS_CALL = /(?:pass|pwd|secret|token|api_?key)[\w$]{0,60}[ \t]{0,4}\(/i;
 
 export function argumentKeys(text: string, found: Finding[]): void {
-  if (HAS_NAME.test(text)) namedArguments(text, found);
-  if (HAS_CALL.test(text)) namedFunctions(text, found);
+  // Cada recorrido, con su presupuesto: lo que lee uno no se lo quita al otro.
+  if (HAS_NAME.test(text)) namedArguments(sourceOf(text, true), found);
+  if (HAS_CALL.test(text)) namedFunctions(sourceOf(text, true), found);
 }

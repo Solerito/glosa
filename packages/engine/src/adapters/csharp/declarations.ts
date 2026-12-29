@@ -366,7 +366,7 @@ class Walk {
       signature: context.line(typeStart, name.endIndex),
       typeParameters: [],
       callable: null,
-      valueType: { text: context.text(type) },
+      valueType: { text: context.written(type.startIndex, type.endIndex) },
       span: context.spanBetween({ start, end }),
       nameSpan: spanOf(name),
       doc: null,
@@ -422,7 +422,7 @@ class Walk {
     const lines = context.spanBetween({ start: head.start, end: node.endIndex });
     return {
       parameters: parametersOf(context, list).map(({ parameter }) => parameter),
-      returnType: returns ? { text: context.text(returns) } : null,
+      returnType: returns ? { text: context.written(returns.startIndex, returns.endIndex) } : null,
       throws: (facts?.throws ?? []).map((thrown) => this.thrown(thrown)),
       complexity: facts?.complexity ?? 1,
       lineCount: lines.endLine - lines.startLine + 1,
@@ -525,7 +525,7 @@ class Walk {
       to,
       isExplicit,
       signature,
-      valueType: { text: context.text(type) },
+      valueType: { text: context.written(type.startIndex, type.endIndex) },
       modifiers,
     });
   }
@@ -546,7 +546,7 @@ class Walk {
     const start = context.line(head.start, type.endIndex);
     const modifiers = modifiersOf(head.modifiers);
     const decorators = decoratorsOf(context, head.attributes);
-    const valueType = { text: context.text(type) };
+    const valueType = { text: context.written(type.startIndex, type.endIndex) };
     for (const declarator of declarators) {
       const name = declarator.childForFieldName("name");
       if (!name || declarator.children.some((child) => child.isError || child.isMissing)) continue;

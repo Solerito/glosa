@@ -44,6 +44,12 @@ let opening: Promise<IDBPDatabase<Schema>> | undefined;
 /** Lo borrado, aquí o en otra pestaña. Los identificadores no se repiten. */
 const removed = new Set<string>();
 let channel: BroadcastChannel | undefined;
+const elsewhere = new Set<(ids: string[]) => void>();
+
+/** Avisa de lo que se borra desde otra pestaña. */
+export function onRemovedElsewhere(listener: (ids: string[]) => void): void {
+  elsewhere.add(listener);
+}
 
 /** Las demás pestañas se enteran de lo borrado antes de que se les ocurra escribir en ello. */
 function listen() {
@@ -51,6 +57,7 @@ function listen() {
   channel = new BroadcastChannel(DB_NAME);
   channel.onmessage = ({ data }) => {
     for (const id of data as string[]) removed.add(id);
+    for (const listener of elsewhere) listener(data as string[]);
   };
 }
 

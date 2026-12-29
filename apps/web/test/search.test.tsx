@@ -1,4 +1,7 @@
 // @vitest-environment happy-dom
+// El buscador carga el motor al usarlo. Importado aquí antes, la prueba no espera a esa primera
+// carga, que tarda según el equipo.
+import "@glosa/engine";
 import type { StoredProject } from "@glosa/engine";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
@@ -117,6 +120,7 @@ describe("search index", () => {
         moduleId: `m${at % 200}`,
         qualifiedName: `loadUserRecord${at}`,
         kind: "function",
+        modifiers: [],
         exported: at % 2 === 0,
         doc: { summary: `Carga el registro número ${at} de una persona usuaria.` },
       })),
@@ -154,6 +158,7 @@ describe("Search", () => {
         moduleId: "m",
         qualifiedName: `task${at}`,
         kind: "function",
+        modifiers: [],
         exported: true,
         doc: null,
       })),

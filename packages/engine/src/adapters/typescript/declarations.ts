@@ -13,6 +13,7 @@ import {
   rangeOf,
   type SyntaxNode,
   trimSignature,
+  uncommented,
   unwrap,
   withoutHalfPair,
 } from "./source";
@@ -159,8 +160,8 @@ export function declare(
       headerEnd: headerEndOf(node, body),
       extra: {
         modifiers: modifiersOf(node),
-        typeParameters: typeParameters(context.source, node),
-        callable: callableOf(context.source, node),
+        typeParameters: typeParameters(context, node),
+        callable: callableOf(context, node),
       },
     });
     if (added.draft) context.owners.set(node.id, added.draft);
@@ -174,7 +175,7 @@ export function declare(
       headerEnd: body?.startIndex,
       extra: {
         modifiers: modifiersOf(node),
-        typeParameters: typeParameters(context.source, node),
+        typeParameters: typeParameters(context, node),
       },
     });
     if (added.draft) context.owners.set(node.id, added.draft);
@@ -188,8 +189,8 @@ export function declare(
       name,
       headerEnd: members?.startIndex,
       extra: {
-        typeParameters: typeParameters(context.source, node),
-        valueType: value ? { text: context.text(value) } : null,
+        typeParameters: typeParameters(context, node),
+        valueType: value ? { text: uncommented(context.source, value, context.comments) } : null,
       },
     });
     if (added.draft && members) typeMembers(context, members, added.draft);
@@ -212,6 +213,10 @@ export function declare(
       name,
       headerEnd: body?.startIndex,
     });
+    // `declare module "x"`: lo de dentro se importa como `x`, así que se ve desde fuera (R11).
+    if (added.draft && statement.ambient && name?.type === "string") {
+      added.draft.exportedByName = true;
+    }
     if (added.draft && body) namespace(context, body, added.draft, statement.ambient ?? false);
     return declared(added);
   }
@@ -485,10 +490,9 @@ function declareVariable(context: Context, statement: Statement, input: Declarat
       modifiers: fn ? modifiersOf(fn) : [],
       decorators: decorators.map((decorator) => context.text(decorator)),
       signature,
-      typeParameters: source ? typeParameters(context.source, source) : [],
-      callable: fn ? callableOf(context.source, fn) : null,
-      valueType:
-        simple && !source ? typeText(context.source, declarator.childForFieldName("type")) : null,
+      typeParameters: source ? typeParameters(context, source) : [],
+      callable: fn ? callableOf(context, fn) : null,
+      valueType: simple && !source ? typeText(context, declarator.childForFieldName("type")) : null,
       hash: {
         range: context.rangeOf(declarator),
         prefix: `${prefix.text} `,
