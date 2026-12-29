@@ -3,7 +3,7 @@
 import * as fc from "fast-check";
 import markdownIt from "markdown-it";
 import { describe, expect, it } from "vitest";
-import { blocks, codeSpan, inline, table } from "../src/generators/markdown";
+import { blocks, codeSpan, inline, paragraph, table } from "../src/generators/markdown";
 
 // Con HTML activado, para que se vea si algo se cuela; y `linkify`, el visor que enlaza solo.
 const viewer = markdownIt({ html: true, linkify: true });
@@ -216,5 +216,82 @@ describe("lo que no puede colarse sigue escapado", () => {
       }),
       { numRuns: 2000 },
     );
+  });
+});
+
+describe("fallo 169: ningún enlace queda detrás de un `!`", () => {
+  const PIECES = [
+    ...["a", " ", "\n", "!", "\\", "[", "]", "(", ")", "`", "_", "|", "- ", "1. "],
+    ...["<https://example.test/p>", "<mailto:a@example.test>", "https://example.test/a_b"],
+    ...["[x](https://example.test/q)", "![x](https://example.test/q)", "www.example.test"],
+  ];
+  /** Párrafo y lista, celda y README. */
+  const everywhere = (text: string) => {
+    const line = text.replaceAll("\n", " ");
+    return [
+      blocks(text),
+      blocks(`- ${text}`),
+      table(["a"], [[inline(line, { table: true })]]),
+      paragraph(text),
+    ];
+  };
+
+  it.each([
+    "a!<https://example.test/p.png>",
+    "a\\!<https://example.test/p.png>",
+    "a!!<mailto:a@example.test>",
+    "a!https://example.test/a_b",
+    "a!![x](https://example.test/p.png)",
+  ])("fallo 169: %j es un enlace y no una imagen", (text) => {
+    for (const out of everywhere(text)) {
+      expect(paint(out)).not.toContain("<img");
+      expect(paint(out)).toContain("<a href=");
+      expect(paint(out)).toContain("!");
+    }
+  });
+
+  it("fallo 169: una admiración normal no gana barras", () => {
+    expect(blocks("¡Ojo! No [x] y (a)!")).not.toContain("\\!");
+  });
+
+  it("fallo 169: con texto al azar no sale ninguna imagen", async () => {
+    await fc.assert(
+      fc.property(fc.array(fc.constantFrom(...PIECES), { maxLength: 9 }), (pieces) => {
+        for (const out of everywhere(pieces.join(""))) expect(paint(out)).not.toContain("<img");
+      }),
+      { numRuns: 1500, seed: 39 },
+    );
+  });
+});
+
+describe("fallo 156: la virgulilla tampoco tacha", () => {
+  it.each(["~~no~~", "~no~", "a ~~b~~ c", "~~~a~~~", "x~~y~~z", "(~/a y ~/b~)"])(
+    "fallo 156: %j se lee igual",
+    (text) => {
+      for (const out of [blocks(text), paragraph(text), table(["a"], [[inline(text)]])]) {
+        const html = paint(out);
+        expect(html).not.toContain("<s>");
+        expect(html).toContain(text);
+      }
+    },
+  );
+
+  it.each(["~~~a", "~~~", "~~~~ x", "texto\n~~~\nmás"])(
+    "fallo 156: la línea %j no abre una valla",
+    (text) => {
+      for (const out of [blocks(`${text}\n\nfin`), `${paragraph(text)}\n\nfin`]) {
+        expect(paint(out)).not.toContain("<pre>");
+        expect(paint(out)).toContain("~~~");
+        expect(paint(out)).not.toContain("\\");
+      }
+    },
+  );
+
+  it("fallo 156: el código, las direcciones y los destinos no cambian", () => {
+    expect(blocks("`~~a~~`")).toBe("`~~a~~`");
+    expect(blocks("ver https://example.test/~u/a")).toBe("ver https://example.test/~u/a");
+    expect(blocks("[u](https://example.test/~u)")).toBe("[u](https://example.test/~u)");
+    expect(blocks("```\n~~a~~\n```")).toBe("```\n~~a~~\n```");
+    expect(blocks("vale a ~ b")).toBe("vale a ~ b");
   });
 });

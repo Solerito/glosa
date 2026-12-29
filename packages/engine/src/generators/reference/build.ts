@@ -13,7 +13,7 @@ import type {
   SymbolId,
   SymbolNode,
 } from "../../model/project";
-import { arityOf, symbolKeys } from "../identity";
+import { arityOf, nameKey, symbolKeys } from "../identity";
 
 export type ReferenceLink =
   | {
@@ -135,10 +135,7 @@ function setTitles(roots: ReferenceSymbol[][]): void {
   const pending = roots.map((list) => ({ list, parent: null as ReferenceSymbol | null }));
   for (let item = pending.pop(); item; item = pending.pop()) {
     const { list, parent } = item;
-    const keyOf = (symbol: ReferenceSymbol) => {
-      const { qualifiedName, kind, modifiers } = firstDeclaration(symbol);
-      return JSON.stringify([qualifiedName, kind, modifiers.includes("static")]);
-    };
+    const keyOf = (symbol: ReferenceSymbol) => nameKey(firstDeclaration(symbol));
     const least = new Map<string, number>();
     for (const symbol of list) {
       const key = keyOf(symbol);

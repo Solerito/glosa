@@ -11,6 +11,8 @@ export interface TextContext {
   table?: boolean;
   /** Dentro de la etiqueta de un enlace no puede haber otro. */
   isLabel?: boolean;
+  /** Ni cursiva ni negrita: el texto no es un comentario escrito en Markdown. */
+  isLiteral?: boolean;
 }
 
 /** Saltos de línea de un solo tipo y sin caracteres de control. */
@@ -288,6 +290,12 @@ function write(text: string, context: TextContext, prefixes: readonly string[] |
   let path = 0;
   let isStart = prefixes !== null;
 
+  /** El único sitio que añade enlaces: con un `!` delante serían imágenes. */
+  const addLink = (markdown: string) => {
+    if (parts.at(-1) === "!") parts[parts.length - 1] = "\\!";
+    parts.push(markdown);
+  };
+
   /** Lo que se consume de una vez, ya en una sola línea. */
   const skip = (end: number) => {
     for (; at < end; at += 1) if (text.charAt(at) === "\n") line += 1;
@@ -304,7 +312,7 @@ function write(text: string, context: TextContext, prefixes: readonly string[] |
         at += source.length;
         continue;
       }
-      if (source.startsWith("#") || source.startsWith("~~~")) parts.push("\\");
+      if (source.startsWith("#")) parts.push("\\");
     }
     if (char === "\n") {
       line += 1;
@@ -348,7 +356,7 @@ function write(text: string, context: TextContext, prefixes: readonly string[] |
       if (found && url !== null) {
         // La etiqueta no lleva corchetes: dentro no puede haber otro enlace.
         const label = (found[1] ?? "").replaceAll("\n", " ");
-        parts.push(`[${write(label, { ...context, isLabel: true }, null)}](${url})`);
+        addLink(`[${write(label, { ...context, isLabel: true }, null)}](${url})`);
         skip(LINK.lastIndex);
         continue;
       }
@@ -359,7 +367,7 @@ function write(text: string, context: TextContext, prefixes: readonly string[] |
       const found = AUTOLINK.exec(text);
       const link = found && selfLink(found[1] ?? "", context);
       if (link) {
-        parts.push(link);
+        addLink(link);
         at = AUTOLINK.lastIndex;
         continue;
       }
@@ -372,12 +380,23 @@ function write(text: string, context: TextContext, prefixes: readonly string[] |
         // Con un `_` suelto, fuera de un enlace podría ser cursiva.
         const link =
           LOOSE_UNDERSCORE.test(url) && !/^www\./i.test(url) ? selfLink(url, context) : null;
-        // Un `!` delante lo haría imagen.
-        if (link && parts.at(-1) === "!") parts[parts.length - 1] = "\\!";
-        parts.push(link ?? url.replace(ENTITY, "&amp;"));
+        if (link) addLink(link);
+        else parts.push(url.replace(ENTITY, "&amp;"));
         at += url.length;
         continue;
       }
+    }
+    // GitHub y otros visores tachan con `~`: nada se tacha a propósito.
+    if (char === "~") {
+      let end = at + 1;
+      while (text.charAt(end) === "~") end += 1;
+      const { canOpen, canClose } = flanking("*", charBefore(text, at), charAt(text, end));
+      // Tres o más al principio de una línea abrirían además una valla.
+      const isFence =
+        prefixes !== null && end - at > 2 && (at === 0 || text.charAt(at - 1) === "\n");
+      parts.push(canOpen || canClose || isFence ? "\\~".repeat(end - at) : text.slice(at, end));
+      at = end;
+      continue;
     }
     if (char === "*" || char === "_") {
       let end = at + 1;
@@ -388,18 +407,14 @@ function write(text: string, context: TextContext, prefixes: readonly string[] |
         part: parts.length,
         sign: char,
         length: end - at,
-        ...intent(char, end - at, before, after),
+        ...(context.isLiteral
+          ? { opens: false, closes: false }
+          : intent(char, end - at, before, after)),
         ...flanking(char, before, after),
         spaces,
       });
       parts.push(text.slice(at, end));
       at = end;
-      continue;
-    }
-    // Delante de un enlace, lo haría imagen.
-    if (char === "!" && text.charAt(at + 1) === "[") {
-      parts.push("\\!");
-      at += 1;
       continue;
     }
     if (/\s/.test(char)) spaces += 1;

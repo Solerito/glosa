@@ -432,3 +432,108 @@ describe("fallo 142: `static` distingue miembros, no tipos", () => {
     expect(page).toContain("S.B");
   });
 });
+
+describe("fallo 130: las declaraciones de un tipo son sus partes", () => {
+  it.each(["class", "struct", "record", "interface"])(
+    "fallo 130: de un `%s` anidado se enseñan todas",
+    async (kind) => {
+      const page = await pageOf("a.cs", [
+        "public class Outer",
+        "{",
+        `    public partial ${kind} Inner { }`,
+        "    /// <summary>De la segunda.</summary>",
+        `    partial ${kind} Inner : System.IDisposable { }`,
+        "}",
+      ]);
+      expect(page).toContain("De la segunda.");
+      expect(page).toContain("Inner : System.IDisposable");
+    },
+  );
+
+  it("fallo 130: un tipo anidado privado en todas sus partes sigue sin salir", async () => {
+    const page = await pageOf("a.cs", [
+      "public class Outer",
+      "{",
+      "    private partial class Hidden { }",
+      "    partial class Hidden { }",
+      "}",
+    ]);
+    expect(page).not.toContain("Hidden`");
+  });
+});
+
+describe("fallo 127: la identidad de nombre de un tipo no mira su clase", () => {
+  it.each([
+    ["public class Result { }", "public record Result<T>(T Value);"],
+    ["public class Result { }", "public struct Result<T> { }"],
+    ["public interface Result { }", "public delegate void Result<T>(T value);"],
+    ["public static class Result { }", "public sealed record Result<T>(T Value);"],
+  ])("fallo 127: `%s` y `%s`", async (plain, generic) => {
+    const page = await pageOf("a.cs", ["namespace App;", plain, generic]);
+    expect(page).toContain("\n### `Result`\n");
+    expect(page).toContain("\n### `Result<T>`\n");
+  });
+
+  it("fallo 127: miembros estáticos y de instancia no ganan `<>`", async () => {
+    const page = await pageOf("a.cs", [
+      "public class A { public static void F<T>() { } public void F() { } }",
+    ]);
+    expect(page).not.toContain("F<T>`");
+  });
+});
+
+describe("fallo 137: `@throws` sin llaves", () => {
+  const thrower = (comment: string) =>
+    pageOf("a.ts", [
+      `/** @throws ${comment} */`,
+      "export function f(x: number) {",
+      "  try { if (x < 0) throw new RangeError(); } catch (e) { throw e; }",
+      "}",
+    ]);
+
+  it("fallo 137: una condición sin tipo sigue contando como el error sin tipo", async () => {
+    const page = await thrower("si falla la red");
+    expect(page).toContain("si falla la red");
+    expect(page).not.toContain("Un error sin tipo escrito");
+  });
+
+  it("fallo 137: un tipo lanzado sin nombre de error tampoco tapa el relanzado", async () => {
+    const page = await pageOf("a.ts", [
+      "/** @throws Fallo si x es negativo */",
+      "export function f(x: number) {",
+      "  if (x < 0) throw new Fallo();",
+      "  try { g(); } catch (e) { throw e; }",
+      "}",
+    ]);
+    expect(page).toContain("Un error sin tipo escrito");
+    expect(page).not.toContain("- `Fallo`");
+  });
+
+  it("fallo 137: el tipo nombrado sigue en una sola línea", async () => {
+    const page = await thrower("RangeError si x es negativo");
+    expect(count(page, "RangeError si x")).toBe(1);
+    expect(page).not.toContain("- `RangeError`");
+  });
+});
+
+describe("fallo 164: fuera de las vallas, el ejemplo es texto literal", () => {
+  it("fallo 164: sin cursiva ni negrita, y sin las vallas a la vista", async () => {
+    const page = await pageOf("a.ts", [
+      "/**",
+      " * Con _énfasis_.",
+      " *",
+      " * @example",
+      " * Uso _real_ y **doble**:",
+      " * ```ts",
+      " * f();",
+      " * ```",
+      " */",
+      "export function f() {}",
+    ]);
+    const html = paint(page);
+    expect(html).toContain("Uso _real_ y **doble**:");
+    expect(html).toContain("<em>énfasis</em>");
+    expect(html).toContain('<code class="language-ts">f();');
+    expect(html).not.toContain("```");
+  });
+});

@@ -18,10 +18,19 @@ export const arityOf = ({ kind, typeParameters }: SymbolNode): number =>
   TYPES.has(kind) ? typeParameters.length : 0;
 
 /**
+ * Lo que comparten los que se leen con el mismo nombre. De un tipo, solo el nombre: `static` y la
+ * clase de tipo no se ven en un título. De lo demás, además la clase y si es `static`, que
+ * distingue miembros.
+ */
+export const nameKey = ({ qualifiedName, kind, modifiers }: SymbolNode): string =>
+  JSON.stringify(
+    TYPES.has(kind) ? [qualifiedName] : [qualifiedName, kind, modifiers.includes("static")],
+  );
+
+/**
  * La identidad de cada símbolo: las declaraciones con la misma son uno. Juntas van las sobrecargas y
- * los tipos declarados en partes; `Result` y `Result<T>` son dos, con sus miembros. `static`
- * distingue miembros, no tipos: basta con que una parte del tipo lo lleve. Una función decorada que
- * se llama `_` es siempre la suya: el nombre dice que no importa.
+ * los tipos declarados en partes; `Result` y `Result<T>` son dos, con sus miembros. Una función
+ * decorada que se llama `_` es siempre la suya: el nombre dice que no importa.
  */
 export function symbolKeys(symbols: readonly SymbolNode[]): Map<SymbolId, string> {
   const byId = new Map(symbols.map((symbol) => [symbol.id, symbol]));
@@ -50,10 +59,9 @@ export function symbolKeys(symbols: readonly SymbolNode[]): Map<SymbolId, string
   };
   return new Map(
     symbols.map((symbol) => {
-      const { id, moduleId, qualifiedName, kind, modifiers, name, decorators } = symbol;
+      const { id, moduleId, kind, name, decorators } = symbol;
       const isAnonymous = name === "_" && decorators.length > 0;
-      const isStatic = !TYPES.has(kind) && modifiers.includes("static");
-      const key = [moduleId, qualifiedName, kind, isStatic, nestingOf(symbol)];
+      const key = [moduleId, nameKey(symbol), kind, nestingOf(symbol)];
       return [id, JSON.stringify(isAnonymous ? [...key, id] : key)];
     }),
   );
@@ -62,9 +70,14 @@ export function symbolKeys(symbols: readonly SymbolNode[]): Map<SymbolId, string
 const isPrivateMember = ({ visibility, parentId }: SymbolNode) =>
   visibility === "private" && parentId !== null;
 
-/** Las que se enseñan: las sobrecargas privadas no, si hay alguna que no lo es. */
+/**
+ * Las que se enseñan. De un tipo, todas: son sus partes. De lo demás, las sobrecargas privadas no, si
+ * hay alguna que no lo es.
+ */
 export function shownDeclarations<T extends SymbolNode>(declarations: readonly T[]): T[] {
-  const open = declarations.filter((declaration) => !isPrivateMember(declaration));
+  const open = declarations.filter(
+    (declaration) => TYPES.has(declaration.kind) || !isPrivateMember(declaration),
+  );
   return open.length > 0 ? open : [...declarations];
 }
 

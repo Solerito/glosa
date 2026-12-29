@@ -139,6 +139,9 @@ function writtenType(text: string): string {
   return word.slice(0, end);
 }
 
+/** Cómo se llama un tipo de error, lo lance o no el código hacia fuera. */
+const ERROR_NAME = /(?:Error|Exception)$/;
+
 /** Las líneas de un elemento de lista, detrás de la primera. */
 const indented = (text: string) =>
   text
@@ -152,10 +155,16 @@ function errors(declarations: SymbolNode[], anchors: ReadonlySet<string>): strin
   const named = new Set<string>();
   const written = new Set<string>();
   let isUnknownSaid = false;
+  const thrown = new Set(
+    declarations.flatMap(({ callable }) => (callable?.throws ?? []).map(({ type }) => type)),
+  );
   for (const { doc } of declarations) {
     for (const { type, text } of doc?.throws ?? []) {
-      named.add(type || writtenType(text));
-      isUnknownSaid ||= type === "";
+      const name = type || writtenType(text);
+      named.add(name);
+      // Sin llaves, puede que empiece por un tipo: entonces habla de ese, no del que no lo tiene.
+      // El que se captura dentro no está entre los lanzados, y se conoce por el nombre.
+      isUnknownSaid ||= type === "" && !thrown.has(name) && !ERROR_NAME.test(name);
       const span = codeSpan(type);
       // Sin tipo, el texto abre la línea de la lista: se escribe como cualquier bloque.
       const item = span
@@ -178,9 +187,9 @@ function errors(declarations: SymbolNode[], anchors: ReadonlySet<string>): strin
   return lines.length > 0 ? `**${TEXTS.errors}:**\n\n${lines.join("\n")}` : null;
 }
 
-/** Con vallas dentro, lo de fuera es prosa; sin ellas, todo es código. */
+/** Con vallas dentro, lo de fuera es texto, sin cursiva ni negrita; sin ellas, todo es código. */
 const example = (text: string, language: string, anchors: ReadonlySet<string>): string =>
-  hasFence(text) ? blocks(text, { anchors }, language) : fenced(text, language);
+  hasFence(text) ? blocks(text, { anchors, isLiteral: true }, language) : fenced(text, language);
 
 const tagText = (doc: DocComment, tag: string) =>
   doc.tags.filter(({ name }) => name.toLowerCase() === tag).map(({ text }) => text);
