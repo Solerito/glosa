@@ -1,0 +1,46 @@
+// 1 MB de cada forma de la 3.10 en menos de 1 s.
+import { describe, expect, it } from "vitest";
+import { redactSecrets } from "../src";
+import { hideSecrets, redactComment } from "../src/security/redact";
+import { fastest, SECRETS_LIMIT, SECRETS_TIMEOUT } from "./timing";
+
+const MB = 1_048_576;
+const fill = (unit: string) => unit.repeat(Math.ceil(MB / unit.length));
+
+const HOSTILE: [string, string][] = [
+  ["etiqueta corta", fill("a password: b1 ")],
+  ["etiqueta en cada línea", fill("Database password: abc\n")],
+  ["etiqueta que se tapa", fill("a password: b1c2d3e4 ")],
+  ["nombres pegados", fill("password:")],
+  ["énfasis sin fin", fill("password**")],
+  ["paréntesis tras el nombre", fill("password (")],
+  ["_PASS", fill("DB_PASS = ")],
+  ["_PASS con corchetes", fill("DB_PASS = [")],
+  ["privateKey", fill('privateKey: "a1b2" ')],
+  ["API key", fill("API key: ")],
+  ["contraseña", fill("contraseña = (")],
+  ["tipos con |", fill("a<b|c>{ ")],
+  ["--token", fill("--token ")],
+  ["--a-a-a", fill("--a-")],
+  ["--set", fill("--set a=1,")],
+  ["npm", fill("npm ")],
+  ["npm --", fill("npm x -- A=")],
+  ["setx", fill("setx API_KEY ")],
+  ["redis-cli", fill("redis-cli ")],
+  ["gh secret set", fill("gh secret set ")],
+  ["_authToken", fill("_authToken=")],
+  ["ENV", fill("ENV A_TOKEN x\n")],
+  ["name y value", fill("name: DB_PASSWORD\nvalue: ")],
+  ["permisos", fill("id-token: write\n")],
+  ["listas de permisos", fill('secrets: ["get", ')],
+  ["listas de un analizador", fill("aToken = ['word', x]\n")],
+  ["my", fill('password = "my1" ')],
+];
+
+describe("3.10: 1 MB en menos de 1 s", () => {
+  it.each(HOSTILE)("%s", { timeout: SECRETS_TIMEOUT }, (_, text) => {
+    for (const redact of [redactSecrets, redactComment, hideSecrets]) {
+      expect(fastest(() => redact(text), SECRETS_LIMIT)).toBeLessThan(SECRETS_LIMIT);
+    }
+  });
+});

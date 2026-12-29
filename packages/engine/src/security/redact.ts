@@ -1,4 +1,5 @@
 // Cambia las claves de un texto por `***` (R19 a R23 de la 1.5). Lo demás queda byte a byte.
+import { aliased } from "./aliases";
 import { argumentKeys } from "./arguments";
 import { assignments } from "./assignments";
 import { commandKeys } from "./commands";
@@ -20,8 +21,11 @@ import {
 import { assignments as floor } from "./floor";
 import { knownFormats } from "./formats";
 import { holeKeys } from "./holes";
+import { labelKeys } from "./labels";
 import { optionKeys } from "./options";
+import { orderKeys } from "./orders";
 import { privateKeys } from "./pem";
+import { isAllowed } from "./permissions";
 import { positionalPasswords } from "./positional";
 import { randomKeys } from "./random";
 import { splitKeys } from "./split";
@@ -230,7 +234,10 @@ function findings(text: string, reading: Reading, withNew: boolean, depth = 0): 
   const inTags = (all: Finding[]) =>
     extended ? all.map(beforeTag).filter(({ start, end }) => end > start) : all;
   const settled = (all: Finding[]) =>
-    merged(inTags(all)).flatMap((finding) => withoutInterpolations(text, finding, extended));
+    merged(inTags(all))
+      .flatMap((finding) => withoutInterpolations(text, finding, extended))
+      // Las únicas excepciones de la 3.10 (R6 y R8), sobre el trozo que se iba a tapar.
+      .filter((finding) => !isAllowed(text, finding, isLoose));
 
   // Lo nuevo se junta aparte: unido antes a lo otro, podría mover el principio de un hallazgo y,
   // con él, lo que se toma por un hueco de plantilla, y volvería a verse algo tapado.
@@ -417,6 +424,31 @@ function moved(found: Finding[], cuts: Cut[]): Finding[] {
 }
 
 /**
+ * Las formas de la 3.10. Leen lo que las de antes ya han tapado, así que solo pueden añadir: nada de
+ * lo tapado vuelve a verse. Las reglas de siempre se repiten sobre la copia con los nombres nuevos.
+ */
+function laterKeys(text: string, reading: Reading): Finding[] {
+  const view = aliased(text);
+  const seen = view?.text ?? text;
+  const found: Finding[] = [];
+  if (view) {
+    const { basic, extra } = findings(seen, reading, true);
+    for (const finding of basic) found.push(finding);
+    for (const finding of extra) found.push(finding);
+  }
+  orderKeys(seen, found, reading.isCode);
+  if (reading.isLoose) labelKeys(seen, found);
+  const allowed = found.filter((finding) => !isAllowed(seen, finding, reading.isLoose));
+  if (!view) return merged(allowed);
+  return merged(
+    allowed.map((finding) => {
+      const [start, end] = view.place(finding.start, finding.end);
+      return { ...finding, start, end };
+    }),
+  ).flatMap((finding) => withoutInterpolations(text, finding, reading.extended));
+}
+
+/**
  * Primero, las pasadas de la 3.6, que leen el mismo texto que leían: nada que tapara puede volver a
  * verse. Al final se tapa lo nuevo, que se leyó del texto de partida.
  */
@@ -452,7 +484,13 @@ function redact(text: string, reading: Reading, isReread = false): { text: strin
     current = again.text;
     count = Math.max(0, count + again.uncounted);
   }
-  return { text: current, count };
+  const later = mask(current, laterKeys(current, reading), new Set(), true);
+  count += later.count;
+  // Tapado algo más, puede quedar a la vista lo que iba pegado: tapar dos veces es como una.
+  if (later.cuts.length === 0 || text.length > MAX_REREAD) return { text: later.text, count };
+  // Lo que alarga algo ya tapado no se cuenta otra vez.
+  const again = redact(later.text, reading, true);
+  return { text: again.text, count: count + again.count };
 }
 
 export function redactSecrets(
@@ -496,7 +534,15 @@ const DEFAULT_RUNS = runsOf(DEFAULT_MARKS);
  * una clave partida, solo el primer trozo lleva la letra que se cuenta.
  */
 export function hideSecrets(source: string, { extended = true }: SecretOptions = {}): string {
-  return hideWith(source, { isCode: true, extended, isLoose: false }, marksFor(source));
+  return hideAll(source, { isCode: true, extended, isLoose: false }, marksFor(source));
+}
+
+/** `hideSecrets`: las pasadas de siempre y, sobre lo que dejan, las de la 3.10. */
+function hideAll(source: string, reading: Reading, marks: string): string {
+  const text = hideWith(source, reading, marks);
+  const later = hide(text, laterKeys(text, reading), new Set(), marks);
+  if (later === text || source.length > MAX_REREAD) return later;
+  return hideAll(later, reading, marks);
 }
 
 function hideWith(source: string, reading: Reading, marks: string): string {

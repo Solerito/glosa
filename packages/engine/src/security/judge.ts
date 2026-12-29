@@ -44,7 +44,7 @@ const isPasswordLabel = (value: string) =>
 export function isSecret(value: string, isPassword = false): boolean {
   if (value.length < 4 || /\s/.test(value) || !/[A-Za-z0-9]/.test(value)) return false;
   // Una expresión regular que valida contraseñas.
-  if (value.startsWith("^") || isPlaceholder(value)) return false;
+  if (value.startsWith("^") || isPlaceholder(value, isPassword)) return false;
   const patterns = [UUID, GIT_HASH, DOTTED, VERSION];
   if (isPath(value, isPassword) || patterns.some((pattern) => pattern.test(value))) return false;
   return !isLabel(value) || (isPassword && !isPasswordLabel(value));

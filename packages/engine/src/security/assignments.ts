@@ -154,7 +154,7 @@ const BEHIND = 100;
 const MAX_PLAIN = 300;
 
 /** Palabras que son un tipo o una variable, no un valor. */
-const NOT_A_VALUE =
+export const NOT_A_VALUE =
   /^(?:string|number|boolean|str|bool|int|bytes|any|unknown|never|object|value|data|input|result|bigint|symbol|void|Buffer|ArrayBuffer|CryptoKey|KeyObject|SecretStr|SecretString|(?:Big)?(?:Ui|I)nt(?:8|16|32|64)(?:Clamped)?Array)$/i;
 /** `settings.api_key`: un campo de algo. */
 const MEMBER = /^[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+$/;
@@ -239,6 +239,16 @@ function signedValue(line: string): string | null {
   const value = (comment < 0 ? line : line.slice(0, comment)).trimEnd();
   if (!SIGNS.test(value) || /[\s"'`]/.test(value) || GOES_BELOW.test(value)) return null;
   return isCodeShaped(value) || isReference(value) ? null : value;
+}
+
+/** Si `value`, solo en una línea `password: value` de un texto suelto, se taparía (R2 de la 3.10). */
+export function settingValue(value: string, isPassword: boolean): boolean {
+  const plain =
+    plainValue(value, ":", false, true) ??
+    (isPassword ? plainValue(value, ":", false, true, true) : null);
+  const signed = plain === null ? signedValue(value) : null;
+  const taken = plain ?? (signed !== null && (isPassword || looksLikeKey(signed)) ? signed : null);
+  return taken !== null && isSecret(taken, isPassword);
 }
 
 /** Un valor sin comillas con un único `;` o `,` detrás, que el primer grupo deja fuera. */
@@ -549,7 +559,9 @@ export function assignments(
     if (numbered && value !== null && /^[A-Za-z_]+\d{1,4}$/.test(value) && endsAsKey(value)) {
       continue;
     }
-    if (value === null || isCount(value) || !isSecret(value, isSetting)) continue;
+    // Con `my` delante y cifras, tras una contraseña, también en el código (R5 de la 3.10).
+    const isMine = isPassword && /^my.*\d/i.test(value ?? "");
+    if (value === null || isCount(value) || !isSecret(value, isSetting || isMine)) continue;
     // `token=sentinel)`, el valor por defecto de un parámetro: un nombre.
     const isDefault = isCode && operator.trim() === "=" && isBareName(value);
     if (isDefault && closesList(text, at + value.length) && !zone(at).isProse) continue;

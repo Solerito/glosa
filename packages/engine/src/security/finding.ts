@@ -59,7 +59,7 @@ const PLACEHOLDER = [
   /^%5B.{0,200}%5D$|^%3C.{0,200}%3E$|^%7B.{0,200}%7D$/i,
   /^\$(?:[{(]|[A-Za-z_]\w*$|\d+$)/,
   /^(?:change[-_]?me|dummy|example|placeholder|redacted|todo|none|null|undefined|true|false)$/i,
-  /^(?:your[-_]|my[-_]?(?:password|secret|token|key))/i,
+  /^your[-_]/i,
   /[-_]here$/i,
 ];
 
@@ -73,5 +73,14 @@ const hasHole = (value: string): boolean =>
     return at >= 0 && value.indexOf(close, at + open.length) >= 0;
   });
 
-export const isPlaceholder = (value: string): boolean =>
-  hasHole(value) || PLACEHOLDER.some((pattern) => pattern.test(value));
+/** `mysecret`, lo que se pone en un ejemplo. */
+const MINE = /^my[-_]?(?:password|secret|token|key)/i;
+
+/**
+ * `isPassword`: tras un nombre de contraseña o de secreto, lo que empieza por `my` y lleva cifras no
+ * es un ejemplo (R5 de la 3.10).
+ */
+export const isPlaceholder = (value: string, isPassword = false): boolean =>
+  hasHole(value) ||
+  PLACEHOLDER.some((pattern) => pattern.test(value)) ||
+  (MINE.test(value) && !(isPassword && /\d/.test(value)));

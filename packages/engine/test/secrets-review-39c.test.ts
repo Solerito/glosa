@@ -335,9 +335,10 @@ describe("Fallo 216: en un comentario, la clave con texto detrás en su línea",
     unchanged(line);
   });
 
-  it("Fallo 216: fuera de un comentario no cambia", () => {
+  // Cambiado por la 3.10 (R1): en un texto suelto, la clave se tapa esté donde esté en su línea.
+  it("Fallo 216: en el código no cambia; en un texto suelto, se tapa (3.10 R1)", () => {
     const text = `password: ${K} (solo en desarrollo)`;
-    expect(redactSecrets(text).text).toBe(text);
+    expect(redactSecrets(text).text).toBe("password: *** (solo en desarrollo)");
     expect(hideSecrets(text)).toBe(text);
   });
 

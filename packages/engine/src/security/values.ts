@@ -996,7 +996,8 @@ function takenOf(
 }
 
 /** `pass`, `secret` o `token`, aunque lleven `_` o `-` en medio. */
-const RELAXED = /p[_-]*a[_-]*s[_-]*s|s[_-]*e[_-]*c[_-]*r[_-]*e[_-]*t|t[_-]*o[_-]*k[_-]*e[_-]*n/i;
+const RELAXED =
+  /p[_-]*a[_-]*s[_-]*s|s[_-]*e[_-]*c[_-]*r[_-]*e[_-]*t|t[_-]*o[_-]*k[_-]*e[_-]*n|^my/i;
 const mayBeRelaxed = (key: Key): boolean =>
   RELAXED.test(key.length === 1 ? (key[0] as Piece).text : key.map((piece) => piece.text).join(""));
 

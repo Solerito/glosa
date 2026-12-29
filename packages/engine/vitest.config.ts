@@ -6,6 +6,7 @@ const TIMED = [
   "test/secrets-time.test.ts",
   "test/secrets-break-time.test.ts",
   "test/secrets-visible-time.test.ts",
+  "test/secrets-time-310.test.ts",
 ];
 
 export default defineConfig({
