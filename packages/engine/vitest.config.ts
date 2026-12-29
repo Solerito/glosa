@@ -6,6 +6,7 @@ import { configDefaults, defineConfig } from "vitest/config";
  */
 const TIMED = [
   "test/csharp-limits.test.ts",
+  "test/facts-hostile.test.ts",
   "test/secrets-time.test.ts",
   "test/secrets-break-time.test.ts",
   "test/secrets-visible-time.test.ts",
