@@ -38,6 +38,8 @@ const HOSTILE: [string, string][] = [
   // Una forma de las de antes y, al final, un nombre nuevo: no se lee todo dos veces.
   ["corchetes y un nombre nuevo", `${fill('password=["a1b2",')}\ncontraseña = 1`],
   ["corchetes y un nombre nuevo en la línea", `${fill('password=["a1b2",')} contraseña = 1`],
+  ["nombres nuevos y de antes, alternados", fill('password=["a1b2", DB_PASS=["a1b2",')],
+  ["lista de un nombre nuevo", fill("- DB_PASS: a\n")],
   ["pass sin fin", fill("pass ")],
   ["pass y user", fill('user=a pass="b" ')],
   ["pass con línea de user", `user: a ${fill("pass ")}`],

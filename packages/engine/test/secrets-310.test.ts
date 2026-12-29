@@ -518,9 +518,7 @@ describe("Un blanco raro tras una orden no cuelga el tapado", () => {
 
   it("tras `docker login -p`, la clave se tapa con cualquier blanco", () => {
     for (const blank of BLANKS) {
-      expect(redactSecrets(`docker login -p${blank}${K}`).text).toBe(
-        `docker login -p${blank}***`,
-      );
+      expect(redactSecrets(`docker login -p${blank}${K}`).text).toBe(`docker login -p${blank}***`);
     }
   });
 });

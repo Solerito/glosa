@@ -973,7 +973,7 @@ Se tapan sin serlo:
 
 Tiempo: con 1 MB que mezcla las dos peores formas tarda cerca de 1 s. La prueba de esas parejas (`test/secrets-time.test.ts`) tiene un tope de 1,6 veces el normal.
 
-La R9 de la 3.10 pedía menos de 1 s con 1 MB. No se cumple en todo: dos formas hostiles pasan de ahí o lo rozan. Nombres nuevos y antiguos alternados tardan de 0,9 a 1 s. `- DB_PASS: a` repetido en un comentario tarda 1,1 s. El tiempo crece en proporción al tamaño. `test/secrets-time-310.test.ts` mide las formas de la 3.10.
+La R9 de la 3.10 pide menos de 1 s con 1 MB. Las peores formas conocidas tardan de 0,7 a 0,95 s en el portátil: nombres nuevos y antiguos alternados, `- DB_PASS: a` repetido y `pass_word` repetido, la más justa. El tiempo crece en proporción al tamaño. `test/secrets-time-310.test.ts` mide las formas de la 3.10, menos esa última.
 
 ## Hechos del proyecto
 `extractFacts` (`analysis/facts/facts.ts`) recibe los archivos del modelo, el texto de lo leído y una función que tapa claves. Devuelve `ProjectFacts` y sus diagnósticos. Lo llama `analyzeProject`. Los requisitos y los límites conocidos están en `docs/specs/fase-2/2.1-hechos-del-proyecto.md`. La web no tiene una pantalla de hechos: enseña los dos avisos, los usa en el README generado y busca con `existingReadme` el README que ya había.
