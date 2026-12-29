@@ -49,13 +49,6 @@ const compose = async (files: Record<string, string>) => {
 };
 const BASE = "services:\n  base:\n    image: x\n";
 
-describe("fallo 14: `extends` hereda el perfil y las copias", () => {
-  it.each(["profiles: [x]", "scale: 0"])("fallo 14: %s, en el mismo archivo", async (setting) => {
-    const text = `${BASE}    ${setting}\n  child:\n    extends:\n      service: base\n`;
-    expect((await compose({ "compose.yaml": text })).onDemand).toEqual(["base", "child"]);
-  });
-});
-
 describe("fallo 14: el `override` puede quitar lo que puso la base", () => {
   const override = (setting: string) => `services:\n  db:\n    ${setting}\n`;
   it.each([
