@@ -52,11 +52,38 @@ function inlineOf(text: string): Inline[] {
   });
 }
 
+const NUMBER = /^\d{1,4}[.)]\s/;
+
+/** Las columnas de sangría de una línea; un tabulador cuenta como cuatro. */
+const indentOf = (line: string): number =>
+  line.slice(0, line.length - line.trimStart().length).replaceAll("\t", "    ").length;
+
+/** Un trozo de un elemento de lista: sus líneas seguidas y lo que lo separa del trozo anterior. */
+type Piece = { gap: "\n" | "\n\n"; lines: string[] };
+
+type List = { ordered: boolean; start: number; indent: number; items: Piece[][] };
+
+/** Un número más sangrado que la marca de su lista numerada: no es un elemento más. */
+const isNestedNumber = (list: List | null, line: string): boolean =>
+  list?.ordered === true && NUMBER.test(line.trimStart()) && indentOf(line) >= list.indent + 2;
+
+// Cada trozo se lee por separado: un acento suelto no se empareja con el de otra línea propia.
+const itemParts = (pieces: Piece[]): Inline[] =>
+  pieces.flatMap(({ gap, lines }, at): Inline[] => {
+    const parts = parseInline(lines.join(" "));
+    return at === 0 ? parts : [{ kind: "text", text: gap }, ...parts];
+  });
+
+/**
+ * Las listas siguen la regla de Markdown, simplificada: una línea pegada, o sangrada tras una en
+ * blanco, es del último elemento. Dentro de una numerada, un número más sangrado no cuenta: se queda
+ * en ese elemento, en su línea.
+ */
 export function parseComment(text: string): Block[] {
   const blocks: Block[] = [];
   let paragraph: string[] = [];
-  let list: { ordered: boolean; start: number; items: string[] } | null = null;
-  /** Una línea en blanco dentro de una lista: sigue si lo siguiente es otro de sus elementos. */
+  let list: List | null = null;
+  /** Una línea en blanco dentro de una lista: aún puede seguir. */
   let isLoose = false;
   let fence: { mark: string; lines: string[] } | null = null;
 
@@ -71,7 +98,7 @@ export function parseComment(text: string): Block[] {
         kind: "list",
         ordered,
         ...(start !== 1 && { start }),
-        items: items.map(parseInline),
+        items: items.map(itemParts),
       });
       list = null;
     }
@@ -97,7 +124,8 @@ export function parseComment(text: string): Block[] {
       else close();
       continue;
     }
-    const bullet = BULLET.exec(line);
+    const isNested = isNestedNumber(list, line);
+    const bullet = isNested ? null : BULLET.exec(line);
     const start = Number(bullet?.[2] ?? 1);
     const wasLoose = isLoose;
     isLoose = false;
@@ -105,10 +133,15 @@ export function parseComment(text: string): Block[] {
     if (bullet && !(paragraph.length > 0 && start !== 1)) {
       const ordered = bullet[1] === undefined;
       if (paragraph.length > 0 || (list && list.ordered !== ordered)) close();
-      list ??= { ordered, start, items: [] };
-      list.items.push(bullet[3] ?? "");
-    } else if (list && !wasLoose && /^\s/.test(line)) {
-      list.items[list.items.length - 1] += ` ${trimmed}`;
+      list ??= { ordered, start, indent: indentOf(line), items: [] };
+      const said = (bullet[3] ?? "").trim();
+      list.items.push(said ? [{ gap: "\n", lines: [said] }] : []);
+    } else if (list && (!wasLoose || /^\s/.test(line))) {
+      const item = list.items.at(-1) as Piece[];
+      const last = item.at(-1);
+      const gap = wasLoose ? "\n\n" : "\n";
+      if (last && !wasLoose && !isNested) last.lines.push(trimmed);
+      else item.push({ gap, lines: [trimmed] });
     } else {
       if (list) close();
       paragraph.push(trimmed);

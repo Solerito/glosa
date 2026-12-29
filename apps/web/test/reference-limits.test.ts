@@ -171,6 +171,8 @@ describe("R14: hostile comments", () => {
       "{@link ".repeat(150_000),
       "- a\n".repeat(100_000),
       `- a\n${"  b\n".repeat(100_000)}`,
+      `1. a\n${"   1. b\n".repeat(100_000)}`,
+      `1. a\n${"\n   b\n".repeat(100_000)}`,
       "  ".repeat(50_000) + "- ".repeat(50_000),
       "```\n".repeat(100_001),
     ]) {

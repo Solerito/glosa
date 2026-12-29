@@ -12,6 +12,7 @@ import {
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { nodeHost } from "../../../packages/engine/test/node-host";
+import { Comment } from "../src/components/comment";
 import { SymbolView } from "../src/components/reference/symbol";
 import { Coverage } from "../src/components/screens/coverage";
 import { Diagnostics } from "../src/components/screens/diagnostics";
@@ -67,6 +68,46 @@ describe("fallo 45: numeración de las listas", () => {
       { ordered: false },
       { ordered: true, start: 2 },
     ]);
+  });
+
+  // Cada elemento como texto, con sus saltos.
+  const lists = (text: string) =>
+    parseComment(text).map((block) =>
+      block.kind === "list"
+        ? block.items.map((item) =>
+            item.map((part) => (part.kind === "link" ? part.label : part.text)).join(""),
+          )
+        : block.kind,
+    );
+
+  it.each([
+    ["una línea en blanco deja la lista en espera", "- a\n\n- b", [["a", "b"]]],
+    ["una valla la cierra", "1. a\n```\nx\n```\n2. b", [["a"], "code", ["b"]]],
+    ["otra clase de marca abre otra", "- a\n1. b\n- c", [["a"], ["b"], ["c"]]],
+    ["pegada y sin sangrar, sigue", "1. Abre\ny entra.\n2. Cierra", [["Abre y entra.", "Cierra"]]],
+    ["pegada y sangrada, sigue", "- a\n  b\n- c", [["a b", "c"]]],
+    ["sangrada tras un blanco, aparte", "1. a\n\n   b\n   c\n2. d", [["a\n\nb c", "d"]]],
+    ["sin sangrar tras un blanco, fuera", "1. a\n\nb", [["a"], "paragraph"]],
+    ["número sangrado, dentro", "1. a\n   1. x\n   sigue\n2. b", [["a\n1. x sigue", "b"]]],
+    ["número sangrado tras un blanco", "1. a\n\n   7. x\n2. b", [["a\n\n7. x", "b"]]],
+    ["dos columnas desde la primera marca", "  1. a\n    2. x\n  3. b", [["a\n2. x", "b"]]],
+    ["una columna no basta", "1. a\n 2. b", [["a", "b"]]],
+    ["con tabulador y muy sangrado", "1. a\n\t1. x\n          2. y", [["a\n1. x\n2. y"]]],
+    ["elemento vacío sin salto de sobra", "-  \n\n  a", [["a"]]],
+  ])("fallo 45: %s", (_, text, expected) => {
+    expect(lists(text)).toEqual(expected);
+    expect(lists(text.replaceAll("\n", "\r\n"))).toEqual(expected);
+  });
+
+  it("fallo 45: un acento suelto no se empareja con otra línea propia del elemento", () => {
+    expect(lists("1. un ` suelto\n   1. y ` otro")).toEqual([["un ` suelto\n1. y ` otro"]]);
+  });
+
+  it("fallo 45: el elemento pinta sus saltos", () => {
+    const { container } = render(<Comment text={"1. a\n\n   b"} />);
+    const item = container.querySelector("li");
+    expect(item?.className).toBe("whitespace-pre-line");
+    expect(item?.textContent).toBe("a\n\nb");
   });
 
   it("fallo 45: un año al principio de una línea no abre una lista", () => {

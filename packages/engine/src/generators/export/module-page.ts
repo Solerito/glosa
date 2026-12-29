@@ -160,6 +160,8 @@ function errors(declarations: SymbolNode[], anchors: ReadonlySet<string>): strin
   );
   for (const { doc } of declarations) {
     for (const { type, text } of doc?.throws ?? []) {
+      // Vacío no dice nada: ni nombra un tipo ni calla el error sin tipo.
+      if (!type && !text) continue;
       const name = type || writtenType(text);
       named.add(name);
       // Sin llaves, puede que empiece por un tipo: entonces habla de ese, no del que no lo tiene.

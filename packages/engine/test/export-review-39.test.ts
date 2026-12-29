@@ -497,6 +497,12 @@ describe("fallo 137: `@throws` sin llaves", () => {
     expect(page).not.toContain("Un error sin tipo escrito");
   });
 
+  it("fallo 209: un `@throws` vacío no calla el error sin tipo", async () => {
+    const page = await thrower("");
+    // El `RangeError` se captura dentro: hacia fuera solo sale el relanzado.
+    expect(page).toContain("- Un error sin tipo escrito (línea 3)");
+  });
+
   it("fallo 137: un tipo lanzado sin nombre de error tampoco tapa el relanzado", async () => {
     const page = await pageOf("a.ts", [
       "/** @throws Fallo si x es negativo */",
