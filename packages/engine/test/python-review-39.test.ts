@@ -463,3 +463,89 @@ def outer():
     expect(await paths({ "a.py": source })).toEqual(["GET /x"]);
   });
 });
+
+describe("fallo 87: `methods` solo manda en una vista de Flask", () => {
+  const method = "    methods = ['POST']\n\n    def get(self, r):\n        pass\n";
+
+  it.each([
+    ["una base de otro archivo", "from .base import Base\n\nclass V(Base):\n"],
+    ["sin base", "class V:\n"],
+  ])("sin nada que diga que es de Flask (%s), valen sus métodos", async (_, head) => {
+    const files = {
+      "base.py": "from django.views import View\n\nclass Base(View):\n    pass\n",
+      "a.py": `${head}${method}`,
+      "u.py":
+        "from django.urls import path\nfrom a import V\nurlpatterns = [path('x', V.as_view())]\n",
+    };
+    expect(await paths(files)).toEqual(["GET /x ?"]);
+  });
+
+  it("es de Flask por una clase del archivo", async () => {
+    const source = `${FLASK}from flask.views import View\n\nclass Base(View):\n    pass\n\nclass V(Base):\n    methods = ['POST']\n\napp.add_url_rule('/x', view_func=V.as_view('v'))\n`;
+    expect(await paths({ "a.py": source })).toEqual(["POST /x"]);
+  });
+
+  const view = (body: string) =>
+    `${FLASK}from flask.views import MethodView\n\nclass V(MethodView):\n${body}\n    def get(self):\n        pass\n\napp.add_url_rule("/x", view_func=V.as_view("v"))\n`;
+
+  it("`methods = None` es como no escribirlo", async () => {
+    expect(await paths({ "a.py": view("    methods = None\n") })).toEqual(["GET /x"]);
+  });
+
+  it.each([
+    ["dentro de una condición", "    if X:\n        methods = ['POST']\n"],
+    ["sumado después", "    methods = ['GET']\n    methods += ['POST']\n"],
+  ])("%s, probable", async (_, body) => {
+    const found = await paths({ "a.py": view(body) });
+    expect(found.filter((line) => !line.includes("?"))).toEqual([]);
+    expect(found).not.toHaveLength(0);
+  });
+});
+
+describe("fallo 111: un alias escrito según una condición no da rutas seguras", () => {
+  const two = `from fastapi import APIRouter, FastAPI
+app = FastAPI()
+a = APIRouter()
+b = APIRouter()
+
+@a.get("/x")
+def x():
+    pass
+
+@b.get("/y")
+def y():
+    pass
+`;
+  const sure = async (source: string) =>
+    (await paths({ "a.py": source })).filter((line) => !line.includes("?"));
+
+  it.each([
+    ["`if` y `else`", "if X:\n    r = a\nelse:\n    r = b\n"],
+    ["`try` y `except`", "try:\n    r = a\nexcept E:\n    r = b\n"],
+    ["solo `if`", "if X:\n    r = a\n"],
+    ["en un bucle", "for _ in X:\n    r = a\n"],
+    ["sobre uno ya creado", "r = APIRouter()\nif X:\n    r = a\n"],
+  ])("%s", async (_, body) => {
+    const found = await sure(`${two}${body}app.include_router(r, prefix="/r")\n`);
+    expect(found.filter((line) => line.includes("/r/"))).toEqual([]);
+  });
+
+  it("sin condiciones sigue siendo segura", async () => {
+    const found = await sure(`${two}r = a\napp.include_router(r, prefix="/r")\n`);
+    expect(found).toEqual(["GET /r/x"]);
+  });
+});
+
+describe("fallo 150: lo envuelto, con nombre o guardado antes", () => {
+  const app =
+    "from fastapi import FastAPI\nfrom flask import Flask\nfrom werkzeug.middleware.dispatcher import DispatcherMiddleware\n" +
+    "main = FastAPI()\nsub = Flask('s')\n\n@sub.get('/y')\ndef y():\n    pass\n\n";
+
+  it.each([
+    ["`app=sub`", "main.mount('/v1', WSGIMiddleware(app=sub))\n"],
+    ["en una variable", "w = WSGIMiddleware(sub)\nmain.mount('/v1', w)\n"],
+    ["el diccionario en una variable", "m = {'/v1': sub}\nfront = DispatcherMiddleware(main, m)\n"],
+  ])("%s", async (_, mount) => {
+    expect((await paths({ "a.py": app + mount })).join()).toContain("/v1/y");
+  });
+});

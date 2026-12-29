@@ -1,6 +1,6 @@
 // Lee el texto de un `/** */`. Todo en pasadas lineales: el comentario puede medir 1 MB.
 import type { DocComment, Span } from "../../model/project";
-import { fences, paragraphs } from "../shared/blocks";
+import { fences, indentOf, paragraphs } from "../shared/blocks";
 
 export interface ParsedDoc {
   doc: DocComment;
@@ -20,12 +20,16 @@ interface Block {
 }
 
 /**
- * Una etiqueta. Con el segundo grupo no lo es: `@Module(…)`, `@app.get` y `@nestjs/common` son
- * código.
+ * Una etiqueta. Con el segundo grupo, si el nombre no es conocido o está en un ejemplo, es código:
+ * `@Module(…)`, `@app.get`, `@nestjs/common`.
  */
 const TAG = /^@([A-Za-z][A-Za-z0-9_-]*)(\(|\.[A-Za-z_$]|\/)?/;
 const MODULE_TAGS = new Set(["file", "fileoverview", "module", "packageDocumentation"]);
 const TYPE_TAGS = new Set(["typedef", "callback"]);
+/** Las que se separan del texto: ninguna valla las cruza. */
+const SPLIT_TAGS = new Set(
+  "param arg argument returns return throws exception example deprecated".split(" "),
+);
 /** Las de JSDoc y TSDoc. Dentro de un ejemplo, lo demás que empiece por `@` es código. */
 const KNOWN_TAGS = new Set(
   (
@@ -48,26 +52,56 @@ function cleanLines(comment: string): string[] {
   let end = body.length;
   while (end > 0 && body.charAt(end - 1) === "*") end -= 1;
   body = body.slice(0, end);
-  return body.split("\n").map((line, at) => {
+  const lines = body.split("\n").map((line, at) => {
     let text = line.trimStart();
     // En la primera, un `*` que no va pegado a `/**` es texto: `/** **Nota:** */`.
     const isGutter = text.startsWith("*") && (at > 0 || text === line);
-    if (isGutter) text = text.slice(text.startsWith("* ") ? 2 : 1);
+    // El blanco que sigue al `*`, espacio o tabulador, es margen.
+    if (isGutter) text = text.slice(text.charAt(1) === " " || text.charAt(1) === "\t" ? 2 : 1);
     return text.trimEnd();
   });
-}
-
-/** La etiqueta con la que empieza la línea, o `null` si no empieza por ninguna. */
-function tagOf(line: string): { name: string; rest: string } | null {
-  const trimmed = line.trimStart();
-  const tag = TAG.exec(trimmed);
-  if (!tag || tag[2] !== undefined) return null;
-  return { name: tag[1] ?? "", rest: trimmed.slice(tag[0].length).trimStart() };
+  return dedented(lines);
 }
 
 /**
+ * La sangría de referencia es la del primer texto, no la del margen: se quita de todas las líneas, y
+ * solo es código lo que tiene cuatro columnas más. Con texto junto a `/**`, es ninguna.
+ */
+function dedented(lines: string[]): string[] {
+  const first = lines.find((line) => line !== "") ?? "";
+  const margin = indentOf(first);
+  if (margin === 0) return lines;
+  return lines.map((line) => {
+    let at = 0;
+    let columns = 0;
+    while (columns < margin && (line.charAt(at) === " " || line.charAt(at) === "\t")) {
+      columns += line.charAt(at) === " " ? 1 : 4 - (columns % 4);
+      at += 1;
+    }
+    return line.slice(at);
+  });
+}
+
+/**
+ * La etiqueta con la que empieza la línea, o `null` si no empieza por ninguna. `isCall`: lleva `(`,
+ * `.` o `/` detrás, y solo vale si es conocida.
+ */
+function tagOf(line: string): { name: string; rest: string; isCall: boolean } | null {
+  const trimmed = line.trimStart();
+  const tag = TAG.exec(trimmed);
+  if (!tag) return null;
+  const name = tag[1] ?? "";
+  const isCall = tag[2] !== undefined;
+  if (isCall && !KNOWN_TAGS.has(name)) return null;
+  return { name, rest: trimmed.slice(name.length + 1).trimStart(), isCall };
+}
+
+/** Puede ser una etiqueta que no se conoce: un decorador empieza por mayúscula. */
+const isLower = (name: string) => /^[a-z]/.test(name);
+
+/**
  * De cada línea, si lo que la sigue, saltando los blancos, son solo etiquetas o nada. Una que no se
- * conoce cuenta como tal si va sola en su línea y lo de detrás también.
+ * conoce cuenta como tal si empieza en minúscula, va sola en su línea y lo de detrás también.
  */
 function onlyTagsAfter(lines: readonly string[]): boolean[] {
   const found = new Array<boolean>(lines.length);
@@ -77,7 +111,10 @@ function onlyTagsAfter(lines: readonly string[]): boolean[] {
     const line = lines[at] as string;
     if (line === "") continue;
     const tag = tagOf(line);
-    onlyTags = tag !== null && (KNOWN_TAGS.has(tag.name) || (tag.rest === "" && onlyTags));
+    onlyTags =
+      tag !== null &&
+      !tag.isCall &&
+      (KNOWN_TAGS.has(tag.name) || (isLower(tag.name) && tag.rest === "" && onlyTags));
   }
   return found;
 }
@@ -86,30 +123,38 @@ function split(lines: string[]): { text: string[]; blocks: Block[] } {
   const text: string[] = [];
   const blocks: Block[] = [];
   // Una valla puede empezar en la línea de su etiqueta: `@example ```ts`.
+  const tags = lines.map(tagOf);
   const code = fences(
-    lines.map((line) => {
-      const tag = tagOf(line);
+    lines.map((line, at) => {
+      const tag = tags[at];
       return tag && KNOWN_TAGS.has(tag.name) ? tag.rest : line;
     }),
+    (at) => {
+      const tag = tags[at];
+      return !!tag && !tag.isCall && SPLIT_TAGS.has(tag.name);
+    },
   );
   const onlyTags = onlyTagsAfter(lines);
   /** Dónde se cierra la valla abierta, y si el bloque en el que se está ya ha cerrado alguna. */
   let close = -1;
   let hasCode = false;
+  let hasText = false;
   for (const [at, line] of lines.entries()) {
-    const tag = at <= close ? null : tagOf(line);
-    // En un ejemplo, lo que no se conoce es un decorador, salvo que el código ya haya acabado.
+    const tag = at <= close ? null : (tags[at] ?? null);
+    // En un ejemplo, lo que no se conoce es un decorador, salvo que sea claro que ya ha acabado.
     const isCode =
       tag !== null &&
       blocks.at(-1)?.name === "example" &&
-      !KNOWN_TAGS.has(tag.name) &&
-      !hasCode &&
-      !(tag.rest === "" && onlyTags[at]);
+      (tag.isCall ||
+        (!KNOWN_TAGS.has(tag.name) &&
+          !(isLower(tag.name) && hasText && onlyTags[at] && (hasCode || tag.rest === ""))));
     if (tag && !isCode) {
       blocks.push({ name: tag.name, lines: [tag.rest] });
       hasCode = false;
+      hasText = tag.rest !== "";
     } else {
       (blocks.at(-1)?.lines ?? text).push(line);
+      hasText ||= line !== "";
     }
     close = code.get(at) ?? close;
     if (at === close) hasCode = true;

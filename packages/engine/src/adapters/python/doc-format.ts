@@ -73,6 +73,9 @@ const DIRECTIVE = ".. deprecated::";
 const NAME = /^\*{0,2}[\p{L}\p{M}\p{N}_]+$/u;
 /** Más nombres en una cabecera no se separan: el texto se copiaría en cada uno. */
 const MAX_NAMES = 16;
+/** Y por comentario, lo que se puede llegar a copiar; pasado, los nombres van juntos en una fila. */
+const MAX_EXTRA_ROWS = 200;
+const MAX_COPIED = 100_000;
 /** Lo que no es un tipo aunque vaya delante de `:`. */
 const NOT_TYPES = new Set(["True", "False", "Note", "Warning", "Example", "Examples"]);
 
@@ -179,6 +182,8 @@ export const isUnderline = (line: string | undefined): boolean => {
 class Parser {
   private readonly lines: readonly string[];
   private readonly blocks: ReadonlyMap<number, number>;
+  private extraRows = 0;
+  private copied = 0;
   private readonly free: string[] = [];
   private readonly params: DocParam[] = [];
   private readonly byName = new Map<string, DocParam>();
@@ -283,6 +288,18 @@ class Parser {
     return param;
   }
 
+  /** Los nombres de una cabecera: cada uno con su fila, mientras quepa la copia de su texto. */
+  private spread(names: string[], length: number): string[] {
+    const extra = names.length - 1;
+    if (extra === 0) return names;
+    if (this.extraRows + extra > MAX_EXTRA_ROWS || this.copied + extra * length > MAX_COPIED) {
+      return [names.join(", ")];
+    }
+    this.extraRows += extra;
+    this.copied += extra * length;
+    return names;
+  }
+
   /** El de `:param x:`: el que un `:type` ya haya abierto, o uno nuevo. */
   private paramOf(name: string): DocParam {
     const known = this.byName.get(name);
@@ -299,7 +316,7 @@ class Parser {
       const names = listed ?? [stripStars(unescaped(arg.slice(space + 1)))];
       if (names[0] === "") return null;
       const inline = arg.slice(0, Math.max(space, 0)).trim() || null;
-      for (const name of names) {
+      for (const name of this.spread(names, body.length)) {
         // `:type` puede ir delante de su `:param`.
         const param = this.paramOf(name);
         // Ya lo dijo un `:type`: el de aquí, si es otro, se queda en el texto.
@@ -312,7 +329,9 @@ class Parser {
       if (names[0] === "" || body === "") return null;
       // Si alguno ya tiene tipo, este se queda escrito en el texto.
       if (names.some((name) => (this.byName.get(name)?.type ?? null) !== null)) return null;
-      for (const name of names) (this.byName.get(name) ?? this.param(name)).type = body;
+      for (const name of this.spread(names, body.length)) {
+        (this.byName.get(name) ?? this.param(name)).type = body;
+      }
     } else if (kind === "rtype") {
       if (this.returnType !== null || body === "") return null;
       this.returnType = body;
@@ -348,7 +367,7 @@ class Parser {
     }
     for (const { names, type, rest, more } of items) {
       const text = join(rest, more);
-      for (const name of names) {
+      for (const name of this.spread(names, text.length)) {
         const param = this.param(name);
         param.type = type;
         param.text = text;
@@ -448,7 +467,7 @@ class Parser {
       const next = Math.min(this.indentedEnd(at + 1), end);
       const text = join("", this.lines.slice(at + 1, next));
       if (section === "raises") this.throws.push({ type: line.trim(), text });
-      for (const name of names) {
+      for (const name of names.length > 0 ? this.spread(names, text.length) : names) {
         const param = this.param(name);
         param.type = colon < 0 ? null : line.slice(colon + 2).trim() || null;
         param.text = text;

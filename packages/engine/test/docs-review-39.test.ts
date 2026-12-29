@@ -3,6 +3,7 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { extract, find } from "./adapter-helpers";
+import { analyze } from "./analyze-helpers";
 
 /** El comentario de `function f() {}` con `lines` dentro de un `/** *\/`. */
 async function js(...lines: string[]) {
@@ -404,5 +405,209 @@ describe("los comentarios grandes y raros: ni se pierde texto ni crece el tiempo
     const started = performance.now();
     await cs(...lines);
     expect(performance.now() - started).toBeLessThan(5_000);
+  });
+});
+
+// Partidas en dos para que no parezcan claves de verdad.
+const FAKE = `Zq8vL3x${"Trw9"}`;
+const SIGNED = `Zq8(vL3)${"xTw9"}`;
+
+/** El modelo entero de un archivo, con las claves ya tapadas. */
+const model = async (path: string, source: string) =>
+  JSON.stringify((await analyze({ [path]: source })).model);
+
+const WRITTEN = {
+  "a.ts": (lines: string[]) =>
+    `/**\n * R.\n *\n${lines.map((line) => ` * ${line}`).join("\n")}\n */\nexport function f() {}\n`,
+  "a.cs": (lines: string[]) =>
+    `/// <summary>R.\n///\n${lines.map((line) => `/// ${line}`).join("\n")}\n/// </summary>\nclass C { }\n`,
+  "a.py": (lines: string[]) =>
+    `def f():\n    """R.\n\n${lines.map((line) => `    ${line}`).join("\n")}\n    """\n`,
+};
+
+describe("fallo 180: una marca delante no deja una clave a la vista", () => {
+  const marks = [
+    ["viñeta `*`", `* password: ${FAKE}`],
+    ["viñeta `+`", `+ password: ${FAKE}`],
+    ["número", `1. password: ${FAKE}`],
+    ["cita", `> password: ${FAKE}`],
+    ["título", `## password: ${FAKE}`],
+    ["negrita en el nombre", `**password**: ${FAKE}`],
+    ["negrita con los dos puntos", `**password:** ${FAKE}`],
+    ["asterisco pegado", `*password: ${FAKE}`],
+    ["acento grave", `\`password\`: ${FAKE}`],
+    ["sangrada", `    password: ${FAKE}`],
+    ["sangrada y con signos", `    DB_PASSWORD=${SIGNED}`],
+    ["dos marcas", `> * password: ${FAKE}`],
+  ] as const;
+
+  for (const [path, write] of Object.entries(WRITTEN)) {
+    it.each(marks)(`${path}: %s`, async (_, line) => {
+      const found = await model(path, write([line]));
+      expect(found).not.toContain("Zq8");
+      expect(found).toContain("***");
+    });
+  }
+
+  it.each([
+    ["`@returns` partido", ["@returns password:", `  ${FAKE}`]],
+    ["dos `@deprecated`", ["@deprecated a", "@deprecated password:", ` ${FAKE}`]],
+    ["en el resumen, con negrita", ["**API_KEY**:", FAKE]],
+    ["con `=`", ["@param a token =", `\`${FAKE}\``]],
+  ])("el valor en la línea de debajo: %s", async (_, lines) => {
+    expect(await model("a.ts", WRITTEN["a.ts"](lines))).not.toContain(FAKE);
+  });
+
+  it("la prosa se queda como está", async () => {
+    const lines = [
+      "* password: the password of the user",
+      "> token: see the docs",
+      "Enter your password:",
+      "then press Enter.",
+      "**secret**: string",
+    ];
+    expect(await model("a.ts", WRITTEN["a.ts"](lines))).not.toContain("***");
+  });
+
+  it("el código no se toca: `*` y `>` son operadores", async () => {
+    const source = `export function f() { return a\n * password; }\nconst x = y\n > secret;\n`;
+    expect(await model("a.ts", source)).not.toContain("***");
+  });
+
+  it.each([1, 2, 4])(
+    "%s cuartos de MB de comentario con marcas, en tiempo",
+    async (size) => {
+      const lines = Array.from({ length: size * 8000 }, (_, i) => `* **token**: see ${i}`);
+      const started = performance.now();
+      await model("a.ts", WRITTEN["a.ts"](lines));
+      expect(performance.now() - started).toBeLessThan(10_000);
+    },
+    30_000,
+  );
+});
+
+describe("fallo 163: una valla no cruza una etiqueta", () => {
+  it.each(["@param b dos", "@returns r", "@throws {E} t", "@deprecated d", "@example"])(
+    "`%s` entre los acentos la deja sin cerrar",
+    async (tag) => {
+      const doc = await js("@param a uno", "```", tag, "```");
+      expect(
+        JSON.stringify([doc.params, doc.returns, doc.throws, doc.deprecated, doc.examples]),
+      ).not.toContain(tag.split(" ")[0]);
+    },
+  );
+
+  it("con `(` o `/` no es esa etiqueta y la valla vale", async () => {
+    const doc = await js("@example", "```ts", "@param(x)", "@returns/x", "```");
+    expect(doc.examples).toEqual(["```ts\n@param(x)\n@returns/x\n```"]);
+  });
+
+  it("apertura y cierre con más de 3 de sangría de diferencia no son una valla", async () => {
+    const lines = ["R.", "", "```", "a", "", "    ```"];
+    expect((await js(...lines)).description).toBe("```\na\n\n    ```");
+    const doc = await py(["R.", "", "```", "Args:", "    a: uno", "        ```"]);
+    expect(rows(doc.params)).toEqual(["a: uno\n```"]);
+  });
+
+  it("dentro de una lista sigue valiendo", async () => {
+    const doc = await js("R:", "      ```", "a", "", "b", "      ```");
+    expect(doc.summary).toContain("b\n      ```");
+  });
+
+  it.each(["@deprecated(2.0) usa g", "@returns(x) y", "@see(a) b"])(
+    "`%s` fuera de un ejemplo sigue siendo etiqueta",
+    async (line) => {
+      const doc = await js("R.", line);
+      expect(doc.summary).toBe("R.");
+    },
+  );
+
+  it("dentro de un ejemplo es código", async () => {
+    const doc = await js("@example", "class A {", "@override()", "f() {}", "}");
+    expect(doc.examples).toEqual(["class A {\n@override()\nf() {}\n}"]);
+  });
+});
+
+describe("fallo 144: la sangría se cuenta desde el primer texto", () => {
+  const read = async (comment: string) => {
+    const { doc } = find(await extract(`${comment}\nexport function f() {}\n`), "f");
+    return [doc?.summary, doc?.description, doc?.params[0]?.text];
+  };
+
+  it("todo sangrado igual no es código, tampoco en una etiqueta", async () => {
+    const comment =
+      "/**\n *     Resumen.\n *\n *     Más.\n *         a = 1\n * @param a\n *     uno\n */";
+    expect(await read(comment)).toEqual(["Resumen.", "Más.\n    a = 1", "uno"]);
+  });
+
+  it.each(["\t", "  \t"])("un blanco tras el `*` es margen: %j", async (blank) => {
+    const comment = `/**\n *${blank}Suma.\n *\n *${blank}Sin más.\n */`;
+    expect(await read(comment)).toEqual(["Suma.", "Sin más.", undefined]);
+  });
+
+  it("con texto en la primera línea, lo sangrado detrás sigue siendo código", async () => {
+    const comment = "/** Resumen.\n *\n *     a = 1\n */";
+    expect(await read(comment)).toEqual(["Resumen.", "    a = 1", undefined]);
+  });
+});
+
+describe("fallo 132: un decorador sin paréntesis no se lleva código fuera del ejemplo", () => {
+  it.each([
+    [
+      "en mayúscula, tras una valla",
+      ["```ts", "f()", "```", "Luego:", "@Controller", "class B {}"],
+    ],
+    ["en mayúscula, al final", ["class B {}", "@Injectable"]],
+    ["solo en el ejemplo", ["@frozen"]],
+    ["con texto detrás y sin valla", ["f()", "@custom texto"]],
+    ["en minúscula con código detrás", ["f()", "@frozen", "class A {}"]],
+    ["seguido de otro en mayúscula", ["f()", "@frozen", "@Controller"]],
+  ])("%s", async (_, lines) => {
+    const doc = await js("@example", ...lines);
+    expect(doc.examples).toEqual([lines.join("\n")]);
+    expect(doc.tags).toEqual([]);
+  });
+
+  it.each([
+    ["sola, tras el código", ["f()", "@publicApi"], ["publicApi"]],
+    ["con texto, tras una valla", ["```", "f()", "```", "@custom texto"], ["custom"]],
+  ])("%s, sí lo cierra", async (_, lines, tags) => {
+    const doc = await js("@example", ...lines);
+    expect(doc.tags.map(({ name }) => name)).toEqual(tags);
+  });
+});
+
+describe("fallo 134: quitar comentarios no recorta un valor de C#", () => {
+  it("un inicializador de más de 1.000 caracteres sale entero", async () => {
+    const items = Array.from({ length: 150 }, (_, i) => `"k${i}"`).join(", ");
+    const source = `class C { void F(string[] a = new[] { /* c */ ${items}, "ultimo" }) { } }`;
+    const { callable } = find(await extract(source, "a.cs"), "C.F");
+    expect(callable?.parameters[0]?.defaultValue).toContain('"ultimo" }');
+  });
+});
+
+describe("fallo 168: `~~~` es una valla también en un elemento de lista", () => {
+  it("no queda detrás de la viñeta, y lo de detrás empieza en otra línea", async () => {
+    const lines = ["<remarks><list>", "<item><description>~~~", "a", "~~~</description></item>"];
+    const doc = await cs(...lines, "<item>otro</item>", "</list></remarks>");
+    expect(doc.description).toBe("~~~\na\n~~~\n- otro");
+  });
+});
+
+describe("fallo 86: lo que se copia en cada nombre tiene tope por comentario", () => {
+  const header = `${Array.from({ length: 8 }, (_, i) => `a${i}`).join(", ")}`;
+
+  it("pasado el tope, los nombres salen juntos en una fila", async () => {
+    const many = Array.from({ length: 100 }, () => `    ${header} (int): x`);
+    const doc = await py(["R.", "", "Args:", ...many]);
+    expect(doc.params.length).toBeLessThan(400);
+    expect(doc.params.at(-1)).toMatchObject({ name: header, text: "(int) x" });
+  });
+
+  it("y el texto copiado no pasa de unos 100.000 caracteres", async () => {
+    const long = "x".repeat(20_000);
+    const doc = await py(["R.", "", ...Array(4).fill(`:param ${header}: ${long}`)]);
+    const total = doc.params.reduce((sum, { text }) => sum + text.length, 0);
+    expect(total).toBeLessThan(250_000);
   });
 });

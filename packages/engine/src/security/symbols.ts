@@ -2,7 +2,7 @@
 // 1.5). No modifica lo que recibe.
 import type { DocComment, Parameter, SymbolNode, TypeText } from "../model/project";
 import { isBareName } from "./literals";
-import { redactCode, redactSecrets, type SecretOptions } from "./redact";
+import { redactCode, redactComment, type SecretOptions } from "./redact";
 
 /** Tapa un texto y lleva la cuenta. */
 type Redact = (text: string) => string;
@@ -13,13 +13,13 @@ function counting(options: SecretOptions) {
     total += found;
   };
   const using =
-    (secrets: typeof redactSecrets): Redact =>
+    (secrets: typeof redactCode): Redact =>
     (written) => {
       const { text, count } = secrets(written, options);
       add(count);
       return text;
     };
-  return { redact: using(redactSecrets), code: using(redactCode), count: () => total, add };
+  return { redact: using(redactComment), code: using(redactCode), count: () => total, add };
 }
 
 function docWith(doc: DocComment, redact: Redact): DocComment {

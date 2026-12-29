@@ -89,6 +89,8 @@ const DJANGO: ReadonlyMap<string, "path" | "regex" | "include" | "admin"> = new 
 /** De qué marco es la base de una vista. */
 const DJANGO_BASE = /^(?:django|rest_framework)\./;
 const FLASK_BASE = /^flask(?:_[a-z]{1,30})?\./;
+/** Cuántas bases de una vista se siguen dentro de su archivo. */
+const MAX_BASES = 100;
 
 /** Los que montan otras aplicaciones de Werkzeug bajo sus prefijos. */
 const DISPATCHERS: ReadonlySet<string> = new Set([
@@ -255,6 +257,9 @@ class Builder {
   private readonly mades = new Map<string, RawMade>();
   /** No han cabido todos los otros nombres. */
   private isCut = false;
+  /** Las clases que se registran como vistas de Flask, por su nombre. */
+  private readonly flaskViews = new Set<string>();
+  private wrappers: Map<Scope, Map<string, SyntaxNode>> | undefined;
   /** Cuántos llevan ya cada nombre: dos de sitios distintos no pueden compartirlo. */
   private readonly taken = new Map<string, number>();
   private readonly routers = new Map<string, RawRouter>();
@@ -545,7 +550,7 @@ class Builder {
     let sure = 0;
     let others = 0;
     this.isCut = this.usage.aliasesCut === true;
-    for (const { name, scope, of, from, at } of this.usage.aliases) {
+    for (const { name, scope, of, from, at, isConditional } of this.usage.aliases) {
       if (name === of || name.length > MAX_NAME) continue;
       const source = find(from, of);
       const known = source && this.declaredAt(from, source, of, at);
@@ -558,8 +563,8 @@ class Builder {
       } else if (isImported) {
         this.record(scope, name, at, { framework: null, router: of, isRoot: false });
       } else if (!isMade) continue;
-      // Con dos valores, no se sabe de cuál es otro nombre.
-      const isTwice = (scope.names.get(name)?.writes ?? 0) > 1;
+      // Con dos valores no se sabe de cuál es otro nombre, y con una condición, si lo es.
+      const isTwice = isConditional || (scope.names.get(name)?.writes ?? 0) > 1;
       if (scope === this.module) {
         if ((known ? ++sure : ++others) <= MAX_SYMBOLS) {
           this.routes.aliases.push({ name, of: known?.router ?? of });
@@ -1004,6 +1009,9 @@ class Builder {
     const argument = isRule ? (named.get("view_func") ?? positional[2]) : added;
     const view = applied ?? argument;
     const handler = view ? this.handler(view, scope, onSelf) : null;
+    if (isRule && handler?.isClass && handler.receiver.kind === "none") {
+      this.flaskViews.add(handler.name);
+    }
     // `**opciones` puede traer los métodos que no se han escrito.
     const isOpen = hasSplat && !single && !named.has("methods");
     // Una clase dada sin `methods` atiende los verbos que tenga.
@@ -1073,7 +1081,8 @@ class Builder {
     for (let item = pending.pop(); item; item = pending.pop()) {
       const { node, depth } = item;
       if (node.type !== "call") continue;
-      for (const argument of this.argumentsOf(node).positional) {
+      const { positional, named } = this.argumentsOf(node);
+      for (const argument of [...positional, ...named.values()]) {
         looked += 1;
         if (looked > MAX_NODES) return found;
         const value = this.application(argument);
@@ -1086,12 +1095,29 @@ class Builder {
     return found;
   }
 
+  /** En `w = Envoltorio(sub)`, al montar `w` se monta lo que esa llamada lleva. */
+  private calledAs(node: SyntaxNode, scope: Scope): SyntaxNode {
+    if (node.type !== "identifier") return node;
+    const name = this.text(node);
+    const found = find(scope, name);
+    if (!found || this.declaredAt(scope, found, name, node.startIndex)) return node;
+    if (!this.wrappers) {
+      this.wrappers = new Map();
+      for (const made of this.usage.made) {
+        const names = this.wrappers.get(made.scope) ?? new Map<string, SyntaxNode>();
+        this.wrappers.set(made.scope, names.set(made.name, made.call));
+      }
+    }
+    return this.wrappers.get(found)?.get(name) ?? node;
+  }
+
   /** `DispatcherMiddleware(app, {"/x": otra})`. `false` si la llamada no es esa. */
   private dispatch({ node, scope }: CallSite, callee: SyntaxNode | null): boolean {
     const full = this.fullName(scope, callee);
     if (full === null || !DISPATCHERS.has(full)) return false;
     const { positional, named } = this.argumentsOf(node);
-    const mounts = positional[1] ?? named.get("mounts");
+    let mounts = positional[1] ?? named.get("mounts");
+    if (mounts?.type === "identifier") mounts = this.values.get(this.text(mounts)) ?? mounts;
     if (mounts?.type !== "dictionary") return true;
     for (const pair of mounts.namedChildren.slice(0, MAX_NODES)) {
       const key = pair.childForFieldName("key");
@@ -1128,7 +1154,7 @@ class Builder {
         this.addMount(target.router, child.child, written, node, false, child.isResult);
       }
       // `WSGIMiddleware(app)`: lo envuelto queda ahí, sin saber qué hace con ello quien lo envuelve.
-      for (const inner of this.wrapped(mounted, scope)) {
+      for (const inner of this.wrapped(this.calledAs(mounted, scope), scope)) {
         // Montarse en sí mismo dejaría sus propias rutas sin saber dónde quedan.
         if (inner.child.kind === "name" && inner.child.name === target.router) continue;
         this.addMount(target.router, inner.child, { ...prefix, isExact: false }, node);
@@ -1231,32 +1257,63 @@ class Builder {
   }
 
   /**
-   * El `methods = […]` de una vista de Flask manda sobre los nombres de sus métodos. Django no lo
-   * mira.
+   * El `methods = […]` de una vista de Flask manda sobre los nombres de sus métodos. Solo si algo
+   * dice que es de Flask, una base o su registro: Django no lo mira.
    */
   private viewMethods(classes: Map<Draft, Set<Method>>): void {
-    if (this.usage.viewMethods.length === 0) return;
-    /** Los nombres completos de las bases de cada clase. */
-    const bases = new Map<Draft, string[]>();
-    for (const { kind, base, name, scope, owner } of this.usage.uses) {
-      if (kind !== "extends" || !owner) continue;
-      const full = fullName(scope, base.kind === "chain" ? [...base.parts, name] : [name]);
-      if (full === null) continue;
-      const known = bases.get(owner);
-      if (known) known.push(full);
-      else bases.set(owner, [full]);
+    const written = new Map<Draft, Usage["viewMethods"]>();
+    for (const each of this.usage.viewMethods) {
+      // `methods = None` es como no escribirlo.
+      if (each.value?.type === "none") continue;
+      const known = written.get(each.draft);
+      if (known) known.push(each);
+      else written.set(each.draft, [each]);
     }
-    for (const { draft, value } of this.usage.viewMethods) {
-      const own = bases.get(draft) ?? [];
-      if (own.some((base) => DJANGO_BASE.test(base))) continue;
-      const methods = this.methods(value);
-      // Una lista sin ningún verbo es de otra cosa, y una que no se lee solo cuenta en Flask.
+    if (written.size === 0) return;
+    const frameworkOf = this.viewBases();
+    for (const [draft, list] of written) {
+      const framework = frameworkOf(draft);
+      if (framework === "django" || (!framework && !this.flaskViews.has(draft.name))) continue;
+      const value = list.at(-1)?.value;
+      const isDoubtful = list.some((each) => each.isDoubtful);
+      const methods = !isDoubtful && value ? this.methods(value) : null;
+      // Una lista sin ningún verbo es de otra cosa.
       if (methods && methods.length > 0) classes.set(draft, new Set(methods));
-      else if (!methods && own.some((base) => FLASK_BASE.test(base))) {
+      else if (!methods) {
         classes.delete(draft);
         this.routes.verbs.push({ draft, methods: [], isUnknown: true });
       }
     }
+  }
+
+  /** De qué marco es una clase por sus bases, directas o a través de las del archivo. */
+  private viewBases(): (draft: Draft) => "django" | "flask" | null {
+    const bases = new Map<Draft, { full: string | null; local: string | null }[]>();
+    const classes = new Map<string, Draft>();
+    for (const { kind, base, name, scope, owner } of this.usage.uses) {
+      if (kind !== "extends" || !owner) continue;
+      const chain = base.kind === "chain" ? [...base.parts, name] : [name];
+      const found = { full: fullName(scope, chain), local: chain.length === 1 ? name : null };
+      const known = bases.get(owner);
+      if (known) known.push(found);
+      else bases.set(owner, [found]);
+      if (scope === this.module) classes.set(owner.name, owner);
+    }
+    return (draft) => {
+      const seen = new Set<Draft>();
+      const pending = [draft];
+      for (let next = pending.pop(); next && seen.size < MAX_BASES; next = pending.pop()) {
+        if (seen.has(next)) continue;
+        seen.add(next);
+        for (const { full, local } of bases.get(next) ?? []) {
+          if (full !== null && DJANGO_BASE.test(full)) return "django";
+          if (full !== null && FLASK_BASE.test(full)) return "flask";
+          const own = full === null && local !== null ? classes.get(local) : undefined;
+          if (own) pending.push(own);
+        }
+      }
+      return null;
+    };
   }
 
   /** Las listas `urlpatterns` del módulo, y las que se meten en ellas. */

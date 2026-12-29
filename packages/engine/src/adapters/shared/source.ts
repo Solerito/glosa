@@ -76,8 +76,12 @@ function quoted(source: string, at: number): { end: number; isClosed: boolean } 
   for (; next < limit; next += 1) {
     const char = source.charAt(next);
     if (char === "\n" || char === "\r") break;
-    if (char === "\\" && !isVerbatim) next += 1;
-    else if (source.startsWith(mark, next)) return { end: next + mark.length, isClosed: true };
+    if (char === "\\" && !isVerbatim) {
+      // Con la barra al final, el texto sigue en otra línea: aquí no se cierra.
+      const after = source.charAt(next + 1);
+      if (after === "\n" || after === "\r") break;
+      next += 1;
+    } else if (source.startsWith(mark, next)) return { end: next + mark.length, isClosed: true };
   }
   return { end: next, isClosed: false };
 }
@@ -85,7 +89,8 @@ function quoted(source: string, at: number): { end: number; isClosed: boolean } 
 /**
  * El texto de `[start, end)` en una línea y sin los trozos de `cuts`, ordenados por `start`. Los
  * espacios de dentro de un texto entre comillas son suyos y no se juntan.
- * Recortado a 1.000 caracteres: no se lee más de lo que hace falta.
+ * Recortado a 1.000 caracteres: no se lee más de lo que hace falta. Sin `isCapped`, entero, para un
+ * tipo o un valor, que no se recortan.
  */
 export function oneLine(
   source: string,
@@ -94,7 +99,9 @@ export function oneLine(
   cuts: readonly Range[],
   /** Trozos cuyos espacios son suyos, como los textos: se copian tal cual. En orden. */
   kept: readonly Range[] = [],
+  isCapped = true,
 ): string {
+  const max = isCapped ? MAX_SIGNATURE : Number.POSITIVE_INFINITY;
   let out = "";
   let space = false;
   let afterCut = false;
@@ -103,7 +110,7 @@ export function oneLine(
   let at = start;
   let quotedUntil = start;
   const unclosed = new Map<string, number>();
-  while (at < end && out.length <= MAX_SIGNATURE) {
+  while (at < end && out.length <= max) {
     const cut = cuts[next];
     if (cut && cut.start <= at) {
       if (cut.end > at) {
@@ -115,12 +122,13 @@ export function oneLine(
     }
     while ((kept[keeping]?.end ?? Number.POSITIVE_INFINITY) <= at) keeping += 1;
     const mark = source.charAt(at);
-    if (at >= quotedUntil && QUOTES.has(mark) && at >= (unclosed.get(mark) ?? 0)) {
+    const isGiven = (kept[keeping]?.start ?? Number.POSITIVE_INFINITY) <= at;
+    if (!isGiven && at >= quotedUntil && QUOTES.has(mark) && at >= (unclosed.get(mark) ?? 0)) {
       const found = quoted(source, at);
       if (found.isClosed) quotedUntil = found.end;
       else unclosed.set(mark, found.end);
     }
-    const isKept = at < quotedUntil || (kept[keeping]?.start ?? Number.POSITIVE_INFINITY) <= at;
+    const isKept = isGiven || at < quotedUntil;
     if (!isKept && isSpace(source, at)) {
       // El hueco que deja un corte se va con él: `(@a x)` queda `(x)`.
       space ||= !afterCut;
@@ -134,7 +142,7 @@ export function oneLine(
     }
     at += 1;
   }
-  return capped(out);
+  return isCapped ? capped(out) : out;
 }
 
 /** Una firma, o un trozo de ella, con su tope. */

@@ -1,7 +1,7 @@
 // El XML de un comentario de documentación, leído a mano (R13 a R15). Lo que no se entiende se queda
 // como texto: no se pierde nada. Todo en pasadas lineales, porque puede medir 1 MB.
 import type { DocComment } from "../../model/project";
-import { fences } from "../shared/blocks";
+import { closesFence, fences, opensFence } from "../shared/blocks";
 
 export type XmlDoc = Pick<
   DocComment,
@@ -180,9 +180,8 @@ function itemText(text: string): string {
 }
 
 /** Empieza o acaba en un bloque de código: su valla necesita una línea para ella. */
-const opensBlock = (text: string): boolean => text.startsWith("```");
-const closesBlock = (text: string): boolean =>
-  /^`{3,}$/.test(text.slice(text.lastIndexOf("\n") + 1));
+const opensBlock = (text: string): boolean => opensFence(text.split("\n", 1)[0] as string);
+const closesBlock = (text: string): boolean => closesFence(text.slice(text.lastIndexOf("\n") + 1));
 
 /** Los une con `separator`, o en líneas distintas si hay una valla en medio. */
 function joined(first: string, second: string, separator: string, isClosed: boolean): string {

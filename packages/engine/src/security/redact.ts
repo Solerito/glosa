@@ -2,6 +2,7 @@
 import { argumentKeys } from "./arguments";
 import { assignments } from "./assignments";
 import { commandKeys } from "./commands";
+import { commentKeys } from "./comments";
 import { comparedKeys } from "./comparisons";
 import { configKeys } from "./config";
 import { declarationKeys } from "./declarations";
@@ -197,6 +198,8 @@ interface Reading {
   extended: boolean;
   /** Un texto suelto que puede no ser código: sus líneas pueden ser de configuración. */
   isLoose: boolean;
+  /** El texto de un comentario, que puede llevar marcas de Markdown delante de cada línea. */
+  isComment?: boolean;
 }
 
 /** Lo que hay que tapar de una lectura, cada lista en orden y sin pisarse. */
@@ -234,6 +237,14 @@ function findings(text: string, reading: Reading, withNew: boolean, depth = 0): 
   const basic = settled(found.filter(({ added }) => !added));
   if (!withNew) return { basic, extra: [] };
   for (const finding of addedKeys(text, reading, depth)) found.push(finding);
+  if (reading.isComment) {
+    const plain = { ...reading, isComment: false };
+    const read = (view: string) => {
+      const { basic, extra } = findings(view, plain, true, depth);
+      return [...basic, ...extra];
+    };
+    for (const finding of commentKeys(text, read)) found.push(finding);
+  }
   return { basic, extra: settled(found.filter(({ added }) => added)) };
 }
 
@@ -464,6 +475,14 @@ export function redactCode(
   { extended = true }: SecretOptions = {},
 ): { text: string; count: number } {
   return redact(text, { isCode: false, extended, isLoose: false });
+}
+
+/** Como `redactSecrets`, para el texto de un comentario (fallo 180 de la 3.9). */
+export function redactComment(
+  text: string,
+  { extended = true }: SecretOptions = {},
+): { text: string; count: number } {
+  return redact(text, { isCode: false, extended, isLoose: true, isComment: true });
 }
 
 /** Las tiras de las marcas, aunque lleven barras invertidas en medio. */

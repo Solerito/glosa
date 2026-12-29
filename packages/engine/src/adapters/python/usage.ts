@@ -126,12 +126,17 @@ export interface Aliased {
   /** Desde donde se lee `of`. */
   from: Scope;
   at: number;
+  /** Escrito dentro de una condición, un bucle o un `try`. */
+  isConditional: boolean;
 }
 
 /** El `methods = …` del cuerpo de una clase, que en una vista de Flask dice sus verbos. */
 export interface ViewMethods {
   draft: Draft;
-  value: SyntaxNode;
+  /** `null`: se le suma algo con `+=`. */
+  value: SyntaxNode | null;
+  /** Escrito dentro de una condición, o sumado: puede no ser ese. */
+  isDoubtful: boolean;
 }
 
 /** `self.x = algo(…)`. */
@@ -701,16 +706,20 @@ class Walk {
         if (scope.kind === "module") this.listed(object, name, args);
       }
     } else if (callee?.type === "call") this.applied(callee, args, scope);
-    routes ||= this.mayDispatch(args);
+    routes ||= this.mayDispatch(callee, args);
     if (routes) this.usage.calls.push({ node, scope, decorates });
     this.push([callee, args], frame);
   }
 
   /** `f(app, {"/x": otra})`, como el `DispatcherMiddleware` de Werkzeug. */
-  private mayDispatch(args: SyntaxNode | null): boolean {
+  private mayDispatch(callee: SyntaxNode | null, args: SyntaxNode | null): boolean {
     if (args?.type !== "argument_list") return false;
     const second = args.namedChild(1);
     if (second?.type === "dictionary") return true;
+    // Con el diccionario guardado antes, solo por el nombre.
+    if (second?.type === "identifier" && callee && this.text(callee).includes("Dispatcher")) {
+      return true;
+    }
     const name = second?.type === "keyword_argument" ? second.childForFieldName("name") : null;
     return name ? this.text(name) === "mounts" : false;
   }
@@ -801,7 +810,10 @@ class Walk {
         const at = node.startIndex;
         if (madeAs !== null) {
           if (this.usage.aliases.length < MAX_ALIASED) {
-            this.usage.aliases.push({ name, scope: target, of: madeAs, from: scope, at });
+            // En `a = b = Flask(…)` los dos son lo mismo, se ejecute o no.
+            const isConditional = conditional && bare?.type !== "call";
+            const alias = { name, scope: target, of: madeAs, from: scope, at, isConditional };
+            this.usage.aliases.push(alias);
           } else this.usage.aliasesCut = true;
         } else if (bare?.type === "call") {
           madeAs = name;
@@ -814,7 +826,8 @@ class Walk {
           });
         }
         if (name === "methods" && value && scope.kind === "class" && scope.cls) {
-          this.usage.viewMethods.push({ draft: scope.cls.draft, value });
+          const { draft } = scope.cls;
+          this.usage.viewMethods.push({ draft, value: bare, isDoubtful: conditional });
         }
       } else if (left.type === "attribute") {
         const found = this.attribute(scope, left);
@@ -855,6 +868,9 @@ class Walk {
       this.write(bound, scope, null, node.startIndex, frame.fallback, target !== scope);
       if (name === "urlpatterns" && target === moduleOf(scope) && right) {
         this.usage.urlpatterns.push(right);
+      }
+      if (name === "methods" && scope.kind === "class" && scope.cls) {
+        this.usage.viewMethods.push({ draft: scope.cls.draft, value: null, isDoubtful: true });
       }
     } else if (left?.type === "attribute") this.unknown(scope, left, frame.fallback);
     this.push([left, right], frame);
