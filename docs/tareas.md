@@ -2,7 +2,7 @@
 
 El detalle de cada tarea (archivos, dependencias, criterios y verificación) está en la sección 10 de `PLAN.md`.
 
-**En marcha: 3.9**, el repaso de todo lo hecho: veintidós rondas cerradas y 208 fallos apuntados (4 graves, 59 medios, 145 leves), 160 ya arreglados, en `docs/specs/fase-3/3.9-repaso.md`, en arreglo por lotes desde el 2026-12-26, con el visto bueno de Unai. Se cierra cuando una ronda hecha tras los arreglos no encuentre nada grave ni medio (R7, cambiado por Unai el 2026-12-28). La 3.8 está hecha. La fase 4 sigue bloqueada.
+**En marcha: 3.9**, el repaso de todo lo hecho: veintidós rondas cerradas y 208 fallos apuntados (4 graves, 59 medios, 145 leves), 163 ya arreglados, en `docs/specs/fase-3/3.9-repaso.md`, en arreglo por lotes desde el 2026-12-26, con el visto bueno de Unai. Se cierra cuando una ronda hecha tras los arreglos no encuentre nada grave ni medio (R7, cambiado por Unai el 2026-12-28). La 3.8 está hecha. La fase 4 sigue bloqueada.
 
 Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `implementador-web`.
 
@@ -327,7 +327,7 @@ Solo lo puede hacer él.
   - Resuelto en la 1.8: `limit-reached` con `params.limit` `endpoints` necesita texto.
   - Resuelto en la 3.2 (`RawMount.replaces`): el prefijo de `register_blueprint` de Flask sustituye al del `Blueprint`, y `RawMount` no sabe decirlo.
   - Resuelto en la 3.4: los montajes de C# llevan prefijo, porque el enlazador busca nombres sin import.
-  - 4.1: decidir si se tapan `docker run -e`, las cabeceras de `curl`, `?api_key=` y `Authorization: Basic`.
+  - Resuelto en la 3.6: se tapan `docker run -e`, las cabeceras de `curl`, `?api_key=` y `Authorization: Basic`.
 
 ### 1.6 Referencia y Markdown (2026-12-24)
 - Rama: `tarea/1.6-referencia-y-markdown`.
@@ -483,7 +483,7 @@ Solo lo puede hacer él.
   - Sin aprobar: un tope total para muchos manifiestos hostiles a la vez (propuesta de `guardian`; cambia R22).
   - Resuelto en la 2.2: el ejemplo del taller no tiene gestor de paquetes y su instalación queda pendiente.
   - Resuelto en la 2.2: `install` se ejecuta en la carpeta de su origen.
-  - 3.1 y 3.3: con los adaptadores de Python y C#, comprobar los hechos de un proyecto solo de esos lenguajes. El de Python, comprobado en la 3.1; falta el de C#.
+  - Resuelto: los hechos de un proyecto solo de Python se comprobaron en la 3.1, y los de C# tienen prueba con un `.csproj` solo (`test/facts-lists.test.ts`).
   - Sin tarea: las variables que solo están en el código.
 
 ### 2.2 Generador de README (2026-12-24)
@@ -686,7 +686,7 @@ Solo lo puede hacer él.
   - Resuelto en la 3.2: hasta entonces, la web decía «No importa nada» y «Ningún archivo importa otro» en Python, y no era cierto.
   - Resuelto en la 3.5: los textos de la web decían que solo se admitían TypeScript y JavaScript; las marcas de Sphinx (`:class:`) se veían en crudo; el buscador ponía el campo `Serializer.signer` antes que la clase `Signer`.
   - Sin tarea (motor): 1 MB de `b<c<c<…` en un `.ts` tumba la gramática (`crashed`).
-  - Sin tarea (motor): claves en listas, tuplas o `lambda` sin tapar.
+  - Resuelto en la 3.6 para listas y funciones. Límites que quedan, en `docs/arquitectura.md`, «Secretos».
 
 ### 3.2 Python: relaciones y endpoints (2026-12-25)
 - Rama: `tarea/3.2-python-relaciones`.
@@ -732,7 +732,7 @@ Solo lo puede hacer él.
 - Límites conocidos:
   - Las ramas de `#if` que no se juntan no dan aviso.
   - Dos entradas de 1 MB tumban la gramática y otra agota el tiempo.
-  - Las claves partidas (`"a" + "clave"`) no se tapan.
+  - Las claves partidas (`"a" + "clave"`) no se tapaban. Resuelto en la 3.6.
   - En TypeScript, JavaScript y Python siguen los falsos positivos que ya había (`"password=\""+x`).
 - A mano, en Brave, con `ardalis/GuardClauses`, público: clases, firmas y comentarios XML con sus referencias bien leídos. Hasta la 3.4 dice «No importa nada». Sin errores en la consola.
 - Sin comprobar: `#if` en un proyecto real, y que el worker de la web siga con el resto tras un archivo de C# que tumba la gramática (comprobado solo en el motor).
@@ -807,7 +807,7 @@ Solo lo puede hacer él.
 - Pendiente, sin tarea:
   - Reglas repetidas entre `floor.ts` y `assignments.ts` (`attributeKeys`, el valor sin comillas y las comillas escapadas).
   - Fallo anterior, ajeno a esta tarea: `test/readme-merge.test.ts` falló una vez con un caso al azar. Al unir un README que empieza por `<div>`, un comentario HTML con una línea en blanco dentro y un bloque `---`, una sección añadida puede quedar dentro de otra cosa. Semilla 840946091, camino `864:0:2:0:2:7:8:9`.
-  - `test/adapter-contract.test.ts` (C#, archivos cortados) falló una vez y no se ha repetido.
+  - Resuelto en la 3.9: `test/adapter-contract.test.ts` (C#, archivos cortados) fallaba a veces por un operador partido en dos líneas.
 
 ### 3.7 Rutas de FastAPI que faltan (2026-12-25)
 - Rama: `tarea/3.7-rutas-de-fastapi-que-faltan`.
