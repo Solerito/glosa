@@ -106,6 +106,9 @@ const RULE = /^[-=:|*_+ \t]+$/;
 const encodeChar = (char: string) =>
   `%${char.charCodeAt(0).toString(16).toUpperCase().padStart(2, "0")}`;
 
+/** Se ve igual, pero corta lo que un visor tomaría por una dirección. */
+const encodeEntity = (char: string) => `&#${char.charCodeAt(0)};`;
+
 /** `null` si no es de los que se admiten. */
 function safeUrl(url: string, anchors: ReadonlySet<string> | undefined): string | null {
   const isSafe = /^(?:https?:\/\/|mailto:)/i.test(url)
@@ -377,11 +380,16 @@ function write(text: string, context: TextContext, prefixes: readonly string[] |
       const found = URL_AT.exec(text)?.[0];
       if (found) {
         const url = urlEnd(found, charBefore(text, at) === "_");
+        // Pegada a un código, quien enlaza solo se llevaría su acento grave y lo dejaría suelto.
+        const isGlued = charAt(text, at + found.length) === "`";
         // Con un `_` suelto, fuera de un enlace podría ser cursiva.
         const link =
-          LOOSE_UNDERSCORE.test(url) && !/^www\./i.test(url) ? selfLink(url, context) : null;
+          (isGlued || LOOSE_UNDERSCORE.test(url)) && !/^www\./i.test(url)
+            ? selfLink(url, context)
+            : null;
+        const plain = url.replace(ENTITY, "&amp;");
         if (link) addLink(link);
-        else parts.push(url.replace(ENTITY, "&amp;"));
+        else parts.push(isGlued ? plain.replace(/:|\./, encodeEntity) : plain);
         at += url.length;
         continue;
       }

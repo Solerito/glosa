@@ -188,7 +188,9 @@ export function closingOf(
 
 export const isTriple = (text: string, at: number): boolean => {
   const quote = text.charAt(at);
-  return (quote === '"' || quote === "'") && text.startsWith(quote.repeat(3), at);
+  if (quote !== '"' && quote !== "'") return false;
+  // Las otras dos, sin crear las tres juntas: se pregunta por cada comilla.
+  return text.charAt(at + 1) === quote && text.charAt(at + 2) === quote;
 };
 
 /** Lo de dentro de una cadena de tres comillas, sin los blancos ni las barras de los extremos. */
@@ -224,6 +226,8 @@ export const isVerbatim = (text: string, at: number): boolean =>
 
 /** De una `f"…"`, una `$"…"` o una plantilla, solo es fijo lo que no va entre llaves. */
 function fixedPart(text: string, at: number, value: string, extended: boolean): string {
+  // Sin una llave no hay nada que quitar.
+  if (!value.includes("{")) return value;
   if (text.charAt(at) === "`") return value.replace(/\$\{[^{}]{0,80}\}/g, "");
   const interpolated = extended ? /[fF$]/ : /[fF]/;
   return interpolated.test(text.slice(Math.max(0, at - 2), at))

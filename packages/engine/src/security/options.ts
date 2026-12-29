@@ -32,7 +32,7 @@ const VARIABLE = /^\$\$?(?:env:|[{(]|[A-Za-z_]\w*$)/;
 /** `-p3306:3306`, los puertos de un contenedor. */
 const PORTS = /^\d{1,5}:\d{1,5}(?:\/[a-z]{2,5})?$/;
 /** Lo que sigue a la opción cuando se habla de ella en una frase o en una ayuda. */
-const PROSE =
+export const PROSE =
   /^(?:[a-z]{3,}ly|before|after|above|below|switch|prompts?|options|flags|arguments|parameters|opciones|argumentos|parámetros|with|to|from|and|or|the|is|for|of|option|flag|argument|parameter|when|if|in|on|are|be|this|that|will|can|must|should|your|you|via|as|by|an|not|only|instead|also|which|has|have|its|use|used|set|value|here|then|than|but|into|over|para|con|que|la|el|los|las|una|uno|por|del|como|cuando|opción)$/i;
 
 /** Antes de una opción en una columna de ayuda solo van el margen y su forma corta. */
@@ -65,7 +65,7 @@ interface Written {
 const OPENING = /\\?["']/y;
 
 /** Lo que hay escrito desde `at`, con o sin comillas. */
-function written(text: string, at: number): Written {
+export function written(text: string, at: number): Written {
   OPENING.lastIndex = at;
   const opening = OPENING.exec(text)?.[0] ?? "";
   const quote = opening.slice(-1);
@@ -106,7 +106,9 @@ function wordsAfter(text: string, from: number, next: number): Word[] {
   let at = from;
   while (at < stop && words.length < MAX_WORDS) {
     const char = text.charAt(at);
-    if (char === " " || char === "\t") {
+    // Cualquier blanco que no acabe la línea, también el de no separación: la palabra de abajo se
+    // para en todos, y con uno sin saltar no se avanzaría nunca.
+    if (char !== "\n" && char !== "\r" && /\s/.test(char)) {
       at += 1;
       continue;
     }

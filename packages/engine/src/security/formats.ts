@@ -94,7 +94,7 @@ const FORMATS: readonly Format[] = [
   // la contraseña `#` o `?`, salvo que lo de antes sea un puerto y lo de después, una consulta.
   {
     pattern: /(:\/\/[^\s/?#:"'`<>]{0,200}:)([^\s/"'`<>]{1,512})(?=@)/g,
-    accepts: (password) => !isPort(password) && !isPlaceholder(password),
+    accepts: (password) => !isPort(password) && !isPlaceholder(password, true),
   },
   {
     pattern: /((?:AccountKey|SharedAccessKey|SharedAccessSignature)=)([^;"'`\s]{8,})/g,

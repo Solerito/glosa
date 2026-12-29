@@ -1,11 +1,16 @@
 import { configDefaults, defineConfig } from "vitest/config";
 
-/** Miden cerca de su límite: con otras pruebas en paralelo cuentan también lo que esperan. */
+/**
+ * Miden cerca de su límite: con otras pruebas en paralelo cuentan también lo que esperan, y tras
+ * ellas, con el procesador caliente, tardan hasta un tercio más.
+ */
 const TIMED = [
   "test/csharp-limits.test.ts",
+  "test/facts-hostile.test.ts",
   "test/secrets-time.test.ts",
   "test/secrets-break-time.test.ts",
   "test/secrets-visible-time.test.ts",
+  "test/secrets-time-310.test.ts",
 ];
 
 export default defineConfig({
@@ -21,17 +26,17 @@ export default defineConfig({
           name: "motor",
           include: ["test/**/*.{test,spec}.{ts,tsx}"],
           exclude: [...configDefaults.exclude, ...TIMED],
-          sequence: { groupOrder: 0 },
+          sequence: { groupOrder: 1 },
         },
       },
       {
-        // Al acabar las demás, y de una en una.
+        // Antes que las demás, y de una en una.
         extends: true,
         test: {
           name: "tiempos",
           include: TIMED,
           fileParallelism: false,
-          sequence: { groupOrder: 1 },
+          sequence: { groupOrder: 0 },
         },
       },
     ],

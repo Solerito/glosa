@@ -14,7 +14,9 @@ import { closingOf } from "./literals";
 import { isKeyShapedPath } from "./paths";
 import { zonesOf } from "./zones";
 
-const RUN = /[A-Za-z0-9+/_~-]{32,}={0,2}/g;
+// La mirada atrás no cambia lo que se halla: una tira se lee entera desde su principio, y si desde
+// él no llega a 32, desde dentro tampoco. Sin ella se volvía a leer desde cada uno de sus caracteres.
+const RUN = /(?<![A-Za-z0-9+/_~-])[A-Za-z0-9+/_~-]{32,}={0,2}/g;
 /** Detrás de una barra, como en `\n` o `\u0041`, lo primero es parte del escape. */
 const ESCAPE = /^(?:u[0-9a-fA-F]{4}|x[0-9a-fA-F]{2}|[abfnrtv0])/;
 const MIN_LENGTH = 32;

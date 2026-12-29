@@ -100,20 +100,19 @@ const NUMBER = /^\d{1,7}$/;
 /** En `"x-csrf-token: missing"` hay un mensaje. */
 const PLAIN_WORD = /^[A-Za-z]?[a-z]+$/;
 
+/** Lo que abre cada cierre. */
+const OPENING_OF: Partial<Record<string, string>> = { ")": "(", "]": "[", "}": "{" };
+
 /** Sin la puntuación que cierra la frase o el paréntesis que envuelve la orden. */
 export function trimmed(value: string): string {
   let end = value.length;
   const count = (char: string) => value.split(char).length - 1;
-  const extra = new Map(
-    [
-      [")", "("],
-      ["]", "["],
-      ["}", "{"],
-    ].map(([close, open]) => [close, count(close as string) - count(open as string)]),
-  );
+  /** Cuántos cierres sobran de cada clase; se cuentan solo si al final hay uno. */
+  const extra = new Map<string, number>();
   while (end > 0) {
     const last = value.charAt(end - 1);
-    const unmatched = extra.get(last) ?? 0;
+    const open = OPENING_OF[last];
+    const unmatched = open === undefined ? 0 : (extra.get(last) ?? count(last) - count(open));
     if (unmatched > 0) extra.set(last, unmatched - 1);
     else if (!".,;:".includes(last)) break;
     end -= 1;
