@@ -501,3 +501,26 @@ describe("Ronda 2, L7: R1 con de una a cuatro cifras y texto detrás", () => {
     );
   });
 });
+
+describe("Un blanco raro tras una orden no cuelga el tapado", () => {
+  const BLANKS = ["\u00a0", "\ufeff", "\u2003", "\u2028", "\u3000", "\v", "\f"];
+  const ORDERS = ["mysql -p", "mysqldump -p", "mariadb -p", "docker login -p", "sshpass -p"];
+
+  it.each(ORDERS)("%s", (order) => {
+    for (const blank of BLANKS) {
+      for (const redact of [redactSecrets, redactCode, redactComment]) {
+        const text = `${order}${blank}x${blank}--password${blank}y`;
+        expect(redact(text).text.split("\n")).toHaveLength(1);
+      }
+      expect(hideSecrets(`${order}${blank}x`)).toHaveLength(order.length + 2);
+    }
+  });
+
+  it("tras `docker login -p`, la clave se tapa con cualquier blanco", () => {
+    for (const blank of BLANKS) {
+      expect(redactSecrets(`docker login -p${blank}${K}`).text).toBe(
+        `docker login -p${blank}***`,
+      );
+    }
+  });
+});

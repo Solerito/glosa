@@ -15,7 +15,7 @@ import { zonesOf } from "./zones";
 const NAME =
   /pass(?:word|wd|phrase)|pwd|secret[_-]?access[_-]?key|secret[_-]?key|secret|token|api[_-]?key/gi;
 /** Lo que seguiría si el nombre no acabara ahí. */
-const GOES_ON = /^(?:[A-Za-z0-9_$]|-[A-Za-z0-9])/;
+const GOES_ON = /(?:[A-Za-z0-9_$]|-[A-Za-z0-9])/y;
 /** Entre el nombre y su valor: la comilla y el corchete de la clave, y el signo. */
 const OPERATOR = /["'`]?\]?(?:[?!](?!=))?[ \t]{0,20}(?::=|=>|=(?![=>])|:(?![:=]))[ \t]{0,40}/y;
 /** `token: string = "x"`. */
@@ -110,6 +110,8 @@ const CALL = /^[A-Za-z_$][\w$.]*\(.*\);?$/;
 /** Un atributo que habla de identificarse. `Author` no es uno de ellos. */
 const KEY_ATTRIBUTE =
   /[[,][ \t]{0,4}(?:[A-Za-z_]\w{0,40}\.){0,4}[A-Za-z_]{0,40}?(?:Auth(?!or(?!i[sz]))|ApiKey|Secret|Token)\w{0,40}\(/g;
+/** Lo que `KEY_ATTRIBUTE` y `KEY_POSITIONAL` (con `ApiKey`) no pueden dejar de llevar. */
+const NAMES_AUTH = /Auth|ApiKey|Secret|Token/;
 /** En él, como en `[Auth(Key = "…")]`, `Key` es la clave. */
 const KEY_ARGUMENT = /(?<![\w.])Key[ \t]{0,4}=[ \t]{0,4}(?:[@$]{1,4})?(?=")/;
 /** `[ApiKey("…")]`: aquí la clave va sin nombre. */
@@ -173,8 +175,9 @@ function startOf(text: string, start: number, part: RegExp): number {
 function before(text: string, start: number, end: number) {
   const at = startOf(text, start, /[A-Za-z0-9_.$[\]"'-]/);
   const limit = Math.max(0, start - BEHIND);
-  let line = at;
-  while (line > limit && text.charAt(line - 1) !== "\n") line -= 1;
+  // El último salto entre el tope y el nombre: el trozo se recorta para no buscar más atrás.
+  const newline = text.slice(limit, at).lastIndexOf("\n");
+  const line = newline < 0 ? limit : limit + newline + 1;
   const known = line === 0 || text.charAt(line - 1) === "\n";
   return { prefix: known ? text.slice(line, at) : null, word: text.slice(at, end) };
 }
@@ -251,6 +254,9 @@ function attributeKeys(text: string, found: Finding[]): void {
     const [start, end] = content;
     if (accepts(text.slice(start, end))) found.push({ start, end, group: null });
   };
+  // Las dos expresiones prueban en cada coma y cada corchete. Sin una de las palabras que exigen,
+  // escrita tal cual, no pueden hallar nada.
+  if (!NAMES_AUTH.test(text)) return;
   for (const match of text.matchAll(KEY_ATTRIBUTE)) {
     const from = match.index + match[0].length;
     const rest = text.slice(from, from + MAX_ARGUMENTS).split("\n", 1)[0] as string;
@@ -278,7 +284,8 @@ export function assignments(
     const [name] = match;
     const { index } = match;
     const end = names.lastIndex;
-    if (GOES_ON.test(text.slice(end, end + 2))) continue;
+    GOES_ON.lastIndex = end;
+    if (GOES_ON.test(text)) continue;
     const isPassword = namesPassword(name);
     forms.readAfter.lastIndex = end;
     if (
@@ -371,7 +378,8 @@ export function assignments(
       // `type Token = "a" | "b"` es un tipo, y en la línea de abajo, `"a":` es una clave.
       if (text.charAt(after) === "|" || (isBelow && text.charAt(after) === ":")) continue;
       const { prefix } = before(text, index, end);
-      if (/(?:^|\s)type[ \t]+$/.test(prefix ?? "")) continue;
+      // La expresión prueba en cada posición: sin la palabra, no se pregunta.
+      if (prefix?.includes("type") && /(?:^|\s)type[ \t]+$/.test(prefix)) continue;
       const first = redact(at + 1, close, fixedPart(text, at, text.slice(at + 1, close), forms));
       if (!first) continue;
       const joined = opened.includes("(") ? forms.joinedWrapped : forms.joined;

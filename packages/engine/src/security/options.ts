@@ -106,7 +106,9 @@ function wordsAfter(text: string, from: number, next: number): Word[] {
   let at = from;
   while (at < stop && words.length < MAX_WORDS) {
     const char = text.charAt(at);
-    if (char === " " || char === "\t") {
+    // Cualquier blanco que no acabe la línea, también el de no separación: la palabra de abajo se
+    // para en todos, y con uno sin saltar no se avanzaría nunca.
+    if (char !== "\n" && char !== "\r" && /\s/.test(char)) {
       at += 1;
       continue;
     }

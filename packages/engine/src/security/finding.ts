@@ -63,12 +63,16 @@ const PLACEHOLDER = [
   /[-_]here$/i,
 ];
 
+/** Con lo que se abre y se cierra un hueco. */
+const HOLES: readonly (readonly [string, string])[] = [
+  ["${", "}"],
+  ["{{", "}}"],
+];
 /** Un hueco entero, `${…}` o `{{…}}`: unas llaves sueltas pueden ser parte de la clave. */
 const hasHole = (value: string): boolean =>
-  [
-    ["${", "}"],
-    ["{{", "}}"],
-  ].some(([open = "", close = ""]) => {
+  // Sin una llave no puede haber ninguno de los dos, y casi ningún valor la lleva.
+  value.includes("{") &&
+  HOLES.some(([open, close]) => {
     const at = value.indexOf(open);
     return at >= 0 && value.indexOf(close, at + open.length) >= 0;
   });

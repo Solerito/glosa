@@ -14,6 +14,17 @@ export interface Zone {
 /** La letra que puede ir pegada a la comilla que abre: `b"…"`, `rf'…'`, `u"…"`. */
 const PREFIX = /^[rRbBuUfF]$/;
 const WORD = /[\p{L}\p{N}]/u;
+const SPACE_BEFORE = /[\s;]/;
+/** `\n`, `"`, `'`, `` ` ``, `\`, `/`, `#` y `*`: con lo que empieza todo lo que mira `step`. */
+const isSign = (code: number): boolean =>
+  code === 10 ||
+  code === 34 ||
+  code === 39 ||
+  code === 96 ||
+  code === 92 ||
+  code === 47 ||
+  code === 35 ||
+  code === 42;
 
 /** `don't` y `12"` no abren una cadena. */
 function opens(text: string, at: number): boolean {
@@ -38,6 +49,8 @@ export function zonesOf(text: string): (at: number) => Zone {
   let position = 0;
   let lineStart = 0;
   let atLineStart: State = { ...state };
+
+  const isSpaced = (at: number) => at === 0 || SPACE_BEFORE.test(text.charAt(at - 1));
 
   const step = () => {
     const char = text.charAt(position);
@@ -65,7 +78,8 @@ export function zonesOf(text: string): (at: number) => Zone {
       return;
     }
     if (char === '"' || char === "'") {
-      if (text.startsWith(char.repeat(3), position)) {
+      // Sin crear las tres comillas para preguntar: se hace en cada comilla del texto.
+      if (text.charAt(position + 1) === char && text.charAt(position + 2) === char) {
         if (state.block === null) state.block = char.repeat(3);
         position += 3;
         return;
@@ -74,11 +88,10 @@ export function zonesOf(text: string): (at: number) => Zone {
     if ((char === '"' || char === "'" || char === "`") && opens(text, position)) {
       state.quote = char;
       state.openedAt = position;
-    } else if (state.block === null) {
-      const pair = text.slice(position, position + 2);
-      const isSpaced = position === 0 || /[\s;]/.test(text.charAt(position - 1));
-      if (pair === "/*") state.block = "*/";
-      else if (isSpaced && (pair === "//" || char === "#")) state.comment = true;
+    } else if (state.block === null && (char === "/" || char === "#")) {
+      const next = text.charAt(position + 1);
+      if (char === "/" && next === "*") state.block = "*/";
+      else if ((char === "#" || next === "/") && isSpaced(position)) state.comment = true;
     }
     position += 1;
   };
@@ -95,7 +108,11 @@ export function zonesOf(text: string): (at: number) => Zone {
         state = { ...atLineStart };
       }
     }
-    while (position < at && position < text.length) step();
+    while (position < at && position < text.length) {
+      // Lo que no es ninguno de estos signos no abre, cierra ni escapa nada: solo se pasa.
+      if (isSign(text.charCodeAt(position))) step();
+      else position += 1;
+    }
     return {
       quote: state.quote,
       openedAt: state.openedAt,

@@ -131,8 +131,15 @@ function unmarked(text: string): { text: string; place: (at: number) => number }
   };
   let lineStart = 0;
   let isMarked = false;
+  /** Las marcas solo dependen de la línea: las de una igual a la anterior ya se saben. */
+  let previous: string | null = null;
+  let marks: ReturnType<typeof marksOf> = [];
   for (const line of text.split("\n")) {
-    for (const [start, end] of marksOf(line)) {
+    if (line !== previous) {
+      previous = line;
+      marks = marksOf(line);
+    }
+    for (const [start, end] of marks) {
       cut(lineStart + start, lineStart + end);
       isMarked = true;
     }

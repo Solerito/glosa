@@ -93,6 +93,8 @@ const HOLDER =
  * nombre de clave y, además, guardar ajustes o llevar el signo en medio.
  */
 export function isSignedReference(value: string, isSetting = false): boolean {
+  // Sin ninguno de los dos signos no hay nada que quitar, y casi ningún valor los lleva.
+  if (!value.includes("?") && !value.includes("!")) return false;
   const plain = value.replace(/\?\./g, ".").replace(/!(?=\.|$)/g, "");
   if (plain === value || !MEMBER.test(plain)) return false;
   const isKey = endsAsKey(plain.slice(plain.lastIndexOf(".") + 1));

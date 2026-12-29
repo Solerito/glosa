@@ -23,7 +23,12 @@ import { findKeys, type Source, ValueReader } from "./values";
 import { zonesOf } from "./zones";
 
 /** Lo que seguiría si el nombre no acabara ahí. */
-const GOES_ON = /^(?:[A-Za-z0-9_$]|-[A-Za-z0-9])/;
+const GOES_ON = /(?:[A-Za-z0-9_$]|-[A-Za-z0-9])/y;
+/** Si el nombre sigue en `at`. */
+function goesOn(text: string, at: number): boolean {
+  GOES_ON.lastIndex = at;
+  return GOES_ON.test(text);
+}
 /** Entre el nombre y su valor: la comilla y el corchete de la clave, y el signo. */
 const OPERATOR =
   /\\?["'`]?\]?(?:[?!](?!=))?[ \t]{0,20}(?::=|\+=|\?\?=|\|\|=|&&=|=>|=(?![=>])|:(?![:=]))[ \t]{0,40}/y;
@@ -166,6 +171,8 @@ const CALL = /^[A-Za-z_$][\w$.]*\(.*\);?$/;
 /** Un atributo que habla de identificarse. `Author` no es uno de ellos. */
 const KEY_ATTRIBUTE =
   /[[,][ \t]{0,4}(?:[A-Za-z_]\w{0,40}\.){0,4}[A-Za-z_]{0,40}?(?:Auth(?!or(?!i[sz]))|ApiKey|Secret|Token)\w{0,40}\(/g;
+/** Lo que `KEY_ATTRIBUTE` y `KEY_POSITIONAL` (con `ApiKey`) no pueden dejar de llevar. */
+const NAMES_AUTH = /Auth|ApiKey|Secret|Token/;
 /** En él, como en `[Auth(Key = "…")]`, `Key` es la clave. */
 const KEY_ARGUMENT = /(?<![\w.])Key[ \t]{0,4}=[ \t]{0,4}(?:[@$]{1,4})?(?=")/;
 /** `[ApiKey("…")]`: aquí la clave va sin nombre. */
@@ -190,12 +197,17 @@ function startOf(text: string, start: number, part: RegExp): number {
   return at;
 }
 
+/** `type Token = …`. La expresión prueba en cada posición: sin la palabra, no se pregunta. */
+const isTypeAlias = (prefix: string | null): boolean =>
+  prefix?.includes("type") === true && /(?:^|\s)type[ \t]+$/.test(prefix);
+
 /** El identificador entero y lo que hay delante en su línea; `null` si es muy larga. */
 function before(text: string, start: number, end: number) {
   const at = startOf(text, start, /[A-Za-z0-9_.$[\]"'-]/);
   const limit = Math.max(0, start - BEHIND);
-  let line = at;
-  while (line > limit && text.charAt(line - 1) !== "\n") line -= 1;
+  // El último salto entre el tope y el nombre: el trozo se recorta para no buscar más atrás.
+  const newline = text.slice(limit, at).lastIndexOf("\n");
+  const line = newline < 0 ? limit : limit + newline + 1;
   const known = line === 0 || text.charAt(line - 1) === "\n";
   return { prefix: known ? text.slice(line, at) : null, word: text.slice(at, end) };
 }
@@ -327,6 +339,9 @@ function attributeKeys(text: string, found: Finding[]): void {
     const [start, end] = content;
     if (accepts(text.slice(start, end))) found.push({ start, end, group: null });
   };
+  // Las dos expresiones prueban en cada coma y cada corchete. Sin una de las palabras que exigen,
+  // escrita tal cual, no pueden hallar nada.
+  if (!NAMES_AUTH.test(text)) return;
   for (const match of text.matchAll(KEY_ATTRIBUTE)) {
     const from = match.index + match[0].length;
     const rest = text.slice(from, from + MAX_ARGUMENTS).split("\n", 1)[0] as string;
@@ -366,9 +381,9 @@ export function assignments(
     let end = names.lastIndex;
     const isPlural = numbered
       ? /^s/i.test(match[0].slice(name.length))
-      : /^s/i.test(text.charAt(end)) && !GOES_ON.test(text.slice(end + 1, end + 3));
+      : /^s/i.test(text.charAt(end)) && !goesOn(text, end + 1);
     if (isPlural && !numbered) end += 1;
-    else if (GOES_ON.test(text.slice(end, end + 2))) continue;
+    else if (goesOn(text, end)) continue;
     const isPassword = namesPassword(name);
     let isIndexed = false;
     if (text.charAt(end) === "[" || text.charAt(end) === "!") {
@@ -462,7 +477,7 @@ export function assignments(
     }
 
     const { prefix, word } = before(text, index, end);
-    if (/(?:^|\s)type[ \t]+$/.test(prefix ?? "")) continue;
+    if (isTypeAlias(prefix)) continue;
     const first = text.charAt(start) || " ";
     const bracket = "[({".includes(first);
     // En la línea de abajo, tras `:`, una palabra es otra sentencia y no el valor.

@@ -21,6 +21,8 @@ const BRACKETS = /[{}()]/;
 /** Una cadena, que se quita, o un comentario, que corta la línea. */
 const QUOTED_OR_COMMENT =
   /"(?:\\.|[^"\\\n]){0,300}"|'[^'\n]{0,300}'|`[^`\n]{0,300}`|(?<![^ \t])(?:#|\/\/)[\s\S]*$/g;
+/** Con lo que empieza todo lo que halla `QUOTED_OR_COMMENT`. */
+const MAY_QUOTE = /["'`#/]/;
 const BLANKS = /[ \t\uFEFF]{0,200}/y;
 
 interface Parent {
@@ -58,9 +60,11 @@ export function settingLines(
       afterComma = false;
       return;
     }
-    const bare = line
-      .replace(QUOTED_OR_COMMENT, (found) => (/^[#/]/.test(found) ? "" : '""'))
-      .trimEnd();
+    // Sin comillas, `#` ni `/` no hay nada que quitar.
+    const unquoted = MAY_QUOTE.test(line)
+      ? line.replace(QUOTED_OR_COMMENT, (found) => (/^[#/]/.test(found) ? "" : '""'))
+      : line;
+    const bare = unquoted.trimEnd();
     while ((parents.at(-1)?.indent ?? -1) >= indent) parents.pop();
     const parent = parents.at(-1);
 

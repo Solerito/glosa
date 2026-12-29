@@ -9,6 +9,8 @@ import { closingOf, finder, isQuote, newWalk, skipBlank, type Walk } from "./lit
 const PREFIX = /(?:[rRbBuUfF]{1,2}|[@$]{1,4})?(?=["'`])/y;
 /** Un trozo más largo no es parte de una clave. */
 const MAX_PIECE = 2_000;
+/** Lo que se salta tras una comilla, el `+` y las letras de `PREFIX`. */
+const MAY_JOIN = /[ \t\r\n\\/#+rRbBuUfF@$]/;
 
 type Finder = (from: number) => number;
 interface Finders {
@@ -39,6 +41,8 @@ function seam(text: string, at: number, finders: Finders): number {
   // Pegadas, lo más corriente, sin mirar nada más: un texto enorme puede tener cientos de miles.
   const adjacent = text.charAt(at + 1);
   if (isQuote(adjacent)) return text.charAt(at) !== "`" && adjacent !== "`" ? at + 1 : -1;
+  // Con otra cosa no se salta nada y no hay ni `+` ni comilla: no puede haber otro trozo.
+  if (!MAY_JOIN.test(adjacent)) return -1;
   const stop = Math.min(text.length, at + MAX_PIECE);
   let next = afterBlank(text, at + 1, stop, finders);
   const isSum = text.charAt(next) === "+";
@@ -80,11 +84,14 @@ function chains(text: string): { joined: string; segments: Segments } {
   /** La última comilla de cada clase, que es la que abre lo que la siguiente cierra. */
   const last = new Map<string, number>();
   let done = -1;
-  for (const match of text.matchAll(/["'`]/g)) {
-    const at = match.index;
+  // Con `test`, que no crea nada: de un texto enorme salen cientos de miles de comillas.
+  const quotes = /["'`]/g;
+  while (quotes.test(text)) {
+    const at = quotes.lastIndex - 1;
     if (text.charAt(at - 1) === "\\") continue;
-    const open = last.get(match[0]);
-    last.set(match[0], at);
+    const quote = text.charAt(at);
+    const open = last.get(quote);
+    last.set(quote, at);
     if (at <= done || open === undefined || at - open > MAX_PIECE) continue;
     if (seam(text, at, finders) < 0 || text.slice(open, at).includes("\n")) continue;
     const bounds = piecesFrom(text, open, at, finders);

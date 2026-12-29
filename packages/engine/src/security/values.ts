@@ -323,17 +323,20 @@ export class ValueReader {
   }
 
   private firstLine(keys: Key[]): Key[] {
-    if (!this.isBroken) return keys;
+    // Sin claves no hay nada que recortar.
+    if (!this.isBroken || keys.length === 0) return keys;
     const limit = endOfLine(this.source, this.from, this.stop);
     return keys.map((key) => key.filter((piece) => piece.start < limit)).filter((key) => key[0]);
   }
 
   private get isNearQuote(): boolean {
-    return this.source.quotes.some((next) => {
+    // Sin `some`: se pregunta por cada nombre y la función que pide sería una nueva cada vez.
+    for (const next of this.source.quotes) {
       const quote = next(this.from);
       // Con el presupuesto gastado, la comilla tiene que estar cerca.
-      return quote >= 0 && quote < this.stop;
-    });
+      if (quote >= 0 && quote < this.stop) return true;
+    }
+    return false;
   }
 
   /** Sin una comilla a su alcance no hay nada que tapar, y no se lee. */
@@ -377,6 +380,14 @@ export class ValueReader {
     const found = matches(pattern, this.text, this.at);
     if (found !== null) this.at += found.length;
     return found;
+  }
+
+  /** Como `take`, cuando no se mira lo hallado: sin crear su texto. */
+  private skip(pattern: RegExp): boolean {
+    pattern.lastIndex = this.at;
+    if (!pattern.test(this.text)) return false;
+    this.at = pattern.lastIndex;
+    return true;
   }
 
   private word(word: string): boolean {
@@ -462,7 +473,7 @@ export class ValueReader {
     const keys: Key[] = [];
     let depth = 0;
     while (!this.isOver) {
-      if (this.take(PLAIN) !== null) continue;
+      if (this.skip(PLAIN)) continue;
       const char = this.char();
       if (depth === 0 && (char === ")" || char === "]" || char === "}")) return keys;
       if (depth === 0 && stopsAtComma && (char === "," || char === ";")) return keys;
@@ -739,7 +750,7 @@ export class ValueReader {
         const member = this.take(WORD);
         // Solo importa el final: entero, en una cadena de llamadas crece sin parar.
         if (member !== null) name = `${name}.${member}`.slice(-MAX_LABEL);
-      } else if (char === "<" && isAttached && this.take(GENERIC) !== null) {
+      } else if (char === "<" && isAttached && this.skip(GENERIC)) {
         isTyped = true;
       } else if (char === "(" && isAttached) {
         joins = this.call(name, keys, depth, isTyped) || joins;
@@ -774,7 +785,7 @@ export class ValueReader {
 
   private operand(depth: number, inside: boolean): Key[] {
     this.lastQuote = "";
-    while (this.take(UNARY) !== null) this.blank(inside);
+    while (this.skip(UNARY)) this.blank(inside);
     if (this.isOver) return [];
     const found = this.literal();
     if (found === "unclosed") return [];
@@ -867,10 +878,10 @@ export class ValueReader {
       } else if (char === "+" && next !== "+" && next !== "=") {
         this.at += 1;
         this.addOperand(chain, depth, inside);
-      } else if (this.take(ALTERNATIVE) !== null) {
+      } else if (this.skip(ALTERNATIVE)) {
         chain.close();
         this.addOperand(chain, depth, inside);
-      } else if (this.take(COMPARISON) !== null) {
+      } else if (this.skip(COMPARISON)) {
         this.blank(true);
         this.operand(depth, inside);
       } else if (char === "?" && next !== "." && next !== "?") {
