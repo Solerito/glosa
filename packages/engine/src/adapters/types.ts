@@ -289,6 +289,15 @@ export interface RawVerbs {
   isUnknown?: boolean;
 }
 
+/** Lo que unos verbos dicen además, sin cambiar el contrato. */
+export type HintedVerbs = RawVerbs & {
+  /**
+   * Es la lista que escribe la clase, y solo cuenta en las rutas de ese marco: en ellas sustituye a
+   * los nombres de sus métodos, y en las demás no se mira.
+   */
+  onlyFor?: string;
+};
+
 /** Lo que un adaptador puede decirle además al enlazador, sin cambiar el contrato. */
 export interface LinkHints {
   /** Lo que guarda una función sin ser una, como un campo con una flecha: puede atender una ruta. */

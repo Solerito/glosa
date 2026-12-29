@@ -2,6 +2,7 @@
 // la fila.
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
+import { commentKeys } from "../src/security/comments";
 import { extract, find } from "./adapter-helpers";
 import { analyze } from "./analyze-helpers";
 
@@ -609,5 +610,60 @@ describe("fallo 86: lo que se copia en cada nombre tiene tope por comentario", (
     const doc = await py(["R.", "", ...Array(4).fill(`:param ${header}: ${long}`)]);
     const total = doc.params.reduce((sum, { text }) => sum + text.length, 0);
     expect(total).toBeLessThan(250_000);
+  });
+});
+
+describe("fallo 180: las marcas de la segunda lectura que faltaban", () => {
+  const marks = [
+    ["barra antes de `_`", `api\\_key: ${FAKE}`],
+    ["barra y `=`", `DB\\_PASSWORD=${SIGNED}`],
+    ["barra en otro nombre", `client\\_secret: ${FAKE}`],
+    ["barra antes de `*`", `password\\*: ${FAKE}`],
+    ["énfasis con `_`", `_password_: ${FAKE}`],
+    ["`_` en una lista", `- _API_KEY_: ${FAKE}`],
+    ["`_` con los dos puntos", `_password:_ ${FAKE}`],
+    ["tachado", `~~password~~: ${FAKE}`],
+    ["tachado y negrita", `**~~password~~**: ${FAKE}`],
+    ["casilla vacía", `* [ ] password: ${FAKE}`],
+    ["casilla marcada", `- [x] password: ${FAKE}`],
+    ["viñeta `•`", `• password: ${FAKE}`],
+    ["viñeta `·`", `· password: ${FAKE}`],
+  ] as const;
+
+  for (const [path, write] of Object.entries(WRITTEN)) {
+    it.each(marks)(`fallo 180, ${path}: %s`, async (_, line) => {
+      // En un `"""` de Python la barra se escribe tal cual, como en Markdown.
+      const found = await model(path, write([line]));
+      expect(found).not.toContain("Zq8");
+      expect(found).toContain("***");
+    });
+  }
+
+  it("fallo 180: un guion bajo a un lado o dentro del nombre no se quita", () => {
+    const seen: string[] = [];
+    commentKeys("* _password: a\n* password_: b\n* my_key: c\n* a_password_b: d", (view) => {
+      seen.push(view);
+      return [];
+    });
+    expect(seen).toEqual(["_password: a\npassword_: b\nmy_key: c\na_password_b: d"]);
+  });
+
+  it("fallo 180: el código no se toca", async () => {
+    const source = `export function f() { return ~~password; }\nconst a = [x]\n  • secret;\n`;
+    expect(await model("a.ts", source)).not.toContain("***");
+  });
+
+  it.each([
+    ["barras", "\\_\\*\\\\ \\_password\\_ "],
+    ["tachados", "~~_~~password~~_~~ "],
+    ["casillas", "- [ ] - [x] • · "],
+  ])("fallo 180: 1 MB de %s, en tiempo", (_, unit) => {
+    for (const size of [1, 4]) {
+      const text = unit.repeat(Math.ceil((size * 262_144) / unit.length));
+      const started = performance.now();
+      commentKeys(text, () => []);
+      commentKeys(text.replaceAll(" - ", "\n- "), () => []);
+      expect(performance.now() - started).toBeLessThan(2_000);
+    }
   });
 });

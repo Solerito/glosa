@@ -8,11 +8,11 @@ import {
   type ExtractedSymbol,
   type FileExtraction,
   type HintedMount,
+  type HintedVerbs,
   type LinkHints,
   MAX_ALIASES,
   type RawMount,
   type RawPrefix,
-  type RawVerbs,
 } from "../adapters/types";
 import type { Endpoint, Span, SymbolId } from "../model/project";
 import type { Names } from "./names";
@@ -124,9 +124,9 @@ export class Routes {
   /** Las constantes de ruta de cada módulo, por nombre. */
   private readonly constants = new Map<ModuleTable, Map<string, string>>();
   /** Los verbos de cada vista, por módulo. */
-  private readonly verbs = new Map<ModuleTable, Map<SymbolId, RawVerbs[]>>();
-  /** Lo de cada vista, preguntado una sola vez: la pueden usar miles de rutas. */
-  private readonly views = new Map<SymbolId, ViewVerbs>();
+  private readonly verbs = new Map<ModuleTable, Map<SymbolId, HintedVerbs[]>>();
+  /** Lo de cada vista en cada marco, preguntado una sola vez: la pueden usar miles de rutas. */
+  private readonly views = new Map<string, ViewVerbs>();
   /** Los otros nombres de enrutadores de cada módulo. */
   private readonly aliases = new Map<ModuleTable, Map<string, string>>();
   private readonly made = new Map<ModuleTable, Makes>();
@@ -632,7 +632,7 @@ export class Routes {
           if (handlerId === undefined) {
             handlerId = this.handler(table, extracted);
             if (extracted.methodsFromHandler) {
-              const view = this.viewVerbs(handlerId);
+              const view = this.viewVerbs(handlerId, framework);
               methods = view.methods ?? methods;
               isOpen = view.isOpen;
             }
@@ -654,7 +654,7 @@ export class Routes {
     return endpoints;
   }
 
-  private writtenVerbs(symbol: ExtractedSymbol): RawVerbs[] {
+  private writtenVerbs(symbol: ExtractedSymbol): HintedVerbs[] {
     const table = this.tables.module(symbol.moduleId);
     if (!table) return [];
     let found = this.verbs.get(table);
@@ -670,24 +670,29 @@ export class Routes {
     return found.get(symbol.id) ?? [];
   }
 
-  /** Los verbos que define o hereda una vista; `isOpen`: puede haber otros. */
-  private viewVerbs(id: SymbolId | null): ViewVerbs {
+  /** Los verbos que define o hereda una vista en ese marco; `isOpen`: puede haber otros. */
+  private viewVerbs(id: SymbolId | null, framework: string): ViewVerbs {
     const symbol = this.tables.symbol(id);
     if (!symbol) return { methods: null, isOpen: false };
-    const known = this.views.get(symbol.id);
+    const key = `${framework} ${symbol.id}`;
+    const known = this.views.get(key);
     if (known) return known;
 
     const methods = new Set<Endpoint["method"]>();
     let isOpen = false;
     let isUnreadable = false;
     let contributors = 0;
+    /** `true`: escribe su lista para este marco, que tapa todo lo de sus bases. */
     const add = (of: ExtractedSymbol) => {
-      const written = this.writtenVerbs(of);
+      const all = this.writtenVerbs(of);
+      const listed = all.filter(({ onlyFor }) => onlyFor === framework);
+      const written = listed.length > 0 ? listed : all.filter(({ onlyFor }) => !onlyFor);
       if (written.length > 0) contributors += 1;
       for (const verbs of written) {
         isUnreadable ||= verbs.isUnknown === true;
         for (const method of verbs.methods) methods.add(method);
       }
+      return listed.length > 0;
     };
     const group = isClass(symbol) ? this.tables.groupOf(symbol.id) : null;
     if (!group) add(symbol);
@@ -701,7 +706,9 @@ export class Routes {
         break;
       }
       isOpen ||= next.mayBringVerbs;
-      for (const own of next.symbols) add(own);
+      let isListed = false;
+      for (const own of next.symbols) isListed = add(own) || isListed;
+      if (isListed) continue;
       for (const base of next.bases) pending.push(base);
     }
     const found = [...methods];
@@ -710,7 +717,7 @@ export class Routes {
     const view: ViewVerbs = isUnreadable
       ? { methods: ["ANY"], isOpen: true }
       : { methods: found.length > 0 ? found : null, isOpen };
-    this.views.set(symbol.id, view);
+    this.views.set(key, view);
     return view;
   }
 

@@ -549,3 +549,157 @@ describe("fallo 150: lo envuelto, con nombre o guardado antes", () => {
     expect((await paths({ "a.py": app + mount })).join()).toContain("/v1/y");
   });
 });
+
+describe("fallo 87: `methods` se decide con todo el proyecto a la vista", () => {
+  const METHODVIEW = "from flask.views import MethodView\n\nclass Base(MethodView):\n    pass\n";
+  const VIEW = "from flask.views import View\n\nclass Base(View):\n    pass\n";
+  const app = `${FLASK}from v import V\napp.add_url_rule("/x", view_func=V.as_view("v"))\n`;
+  const both = "    def get(self):\n        pass\n\n    def post(self):\n        pass\n";
+  const flask = (base: string, body: string, head = "class V(Base):\n") =>
+    paths({ "base.py": base, "v.py": `from base import Base\n\n${head}${body}`, "app.py": app });
+
+  it("la lista manda con la base y el registro en otros archivos", async () => {
+    const body = `    methods = ["GET", "POST"]\n\n    def dispatch_request(self):\n        pass\n`;
+    expect(await flask(VIEW, body)).toEqual(["GET /x", "POST /x"]);
+  });
+
+  it("y manda sobre los nombres de sus métodos", async () => {
+    expect(await flask(METHODVIEW, `    methods = ["POST"]\n\n${both}`)).toEqual(["POST /x"]);
+  });
+
+  it.each([
+    ["que no se lee", "    methods = ALLOWED\n"],
+    ["según una condición", "    if X:\n        methods = ['POST']\n"],
+    ["sumada después", "    methods = ['GET']\n    methods += ['POST']\n"],
+  ])("una lista %s da `ANY` probable", async (_, body) => {
+    expect(await flask(METHODVIEW, `${body}\n${both}`)).toEqual(["ANY /x ?"]);
+  });
+
+  it("la heredada de una base de otro archivo cuenta igual", async () => {
+    const base = `${VIEW}    methods = ["POST"]\n`;
+    expect(await flask(base, "    def dispatch_request(self):\n        pass\n")).toEqual([
+      "POST /x",
+    ]);
+  });
+
+  it.each([
+    ["con su lista", `${VIEW}    methods = ["GET"]\n`],
+    [
+      "con sus métodos",
+      `${METHODVIEW.replace("    pass\n", "")}    def get(self):\n        pass\n`,
+    ],
+  ])("la lista de la clase tapa lo de una base %s", async (_, base) => {
+    expect(await flask(base, `    methods = ["POST"]\n`)).toEqual(["POST /x"]);
+  });
+
+  it("Django con la base en otro archivo no la mira", async () => {
+    const files = {
+      "base.py": "from django.views import View\n\nclass Base(View):\n    pass\n",
+      "v.py": `from base import Base\n\nclass V(Base):\n    methods = ["POST"]\n\n    def get(self, r):\n        pass\n`,
+      "u.py":
+        "from django.urls import path\nfrom v import V\nurlpatterns = [path('x', V.as_view())]\n",
+    };
+    expect(await paths(files)).toEqual(["GET /x ?"]);
+  });
+
+  it("una clase que no es vista no produce rutas", async () => {
+    const source = `${FLASK}class Job:\n    methods = ["POST"]\n\n    def get(self):\n        pass\n`;
+    expect(await paths({ "a.py": source })).toEqual([]);
+  });
+});
+
+describe("fallo 87: `as_view` guardado en una variable", () => {
+  const VIEWS = `${FLASK}from flask.views import MethodView
+
+class A(MethodView):
+    def get(self):
+        pass
+
+    def post(self):
+        pass
+
+class B(MethodView):
+    methods = ["DELETE"]
+
+def f():
+    pass
+`;
+  const flask = (tail: string) => paths({ "a.py": `${VIEWS}\n${tail}\n` });
+  const RULE = 'app.add_url_rule("/x", view_func=v)';
+
+  it.each([
+    ["sin más", 'v = A.as_view("a")'],
+    ["envuelta", 'v = login_required(A.as_view("a"))'],
+    ["con su tipo escrito", 'v: object = A.as_view("a")'],
+  ])("%s, cuenta como la llamada en el sitio", async (_, saved) => {
+    expect(await flask(`${saved}\n${RULE}`)).toEqual(["GET /x", "POST /x"]);
+  });
+
+  it("también dentro de la función que registra, y sin `view_func=`", async () => {
+    const tail = `def register(app: Flask):\n    v = B.as_view("b")\n    app.add_url_rule("/x", "b", v)`;
+    expect(await flask(tail)).toEqual(["DELETE /x"]);
+  });
+
+  it("cada registro es del valor que hay antes", async () => {
+    const tail = `v = A.as_view("a")\n${RULE}\nv = B.as_view("b")\napp.add_url_rule("/y", view_func=v)`;
+    expect(await flask(tail)).toEqual(["DELETE /y ?", "GET /x ?", "POST /x ?"]);
+  });
+
+  it.each([
+    ["dentro de una condición", 'if X:\n    v = B.as_view("b")'],
+    ["con dos valores", 'v = B.as_view("b")\nv = f'],
+    ["envuelta otra vez", 'v = B.as_view("b")\nv = login_required(v)'],
+    ["en un bucle", "for n in NAMES:\n    v = B.as_view(n)"],
+  ])("%s, probable", async (_, saved) => {
+    expect(await flask(`${saved}\n${RULE}`)).toEqual(["DELETE /x ?"]);
+  });
+
+  it("el `methods=` del registro sigue mandando", async () => {
+    const tail = `v = A.as_view("a")\napp.add_url_rule("/x", view_func=v, methods=["PUT"])`;
+    expect(await flask(tail)).toEqual(["PUT /x"]);
+  });
+
+  it("una función como `view_func` no cambia", async () => {
+    const source = `${FLASK}def f():\n    pass\n\napp.add_url_rule("/x", view_func=f)\n`;
+    expect(await routes({ "a.py": source })).toEqual(["GET /x a.py#f"]);
+  });
+
+  it.each([
+    ["sin más", "v = A.as_view()"],
+    ["envuelta", "v = login_required(A.as_view())"],
+  ])("en Django, %s", async (_, saved) => {
+    const django = (view: string, before = "") =>
+      paths({
+        "a.py": `from django.urls import path
+from django.views import View
+
+class A(View):
+    def get(self, r):
+        pass
+
+    def post(self, r):
+        pass
+
+${before}
+urlpatterns = [path("x", ${view})]
+`,
+      });
+    const written = await django("A.as_view()");
+    expect(written).toHaveLength(2);
+    expect(await django("v", saved)).toEqual(written);
+    const conditional = await django("v", `if X:\n    ${saved}`);
+    expect(conditional.map((line) => line.replace(" ?", ""))).toEqual(["GET /x", "POST /x"]);
+    expect(conditional.every((line) => line.endsWith(" ?"))).toBe(true);
+  });
+});
+
+it("fallo 87: miles de vistas guardadas y registradas, en tiempo", async () => {
+  const views = Array.from(
+    { length: 4_000 },
+    (_, i) => `v = A.as_view("a${i}")\napp.add_url_rule("/x${i}", view_func=v)\n`,
+  );
+  const source = `${FLASK}from flask.views import MethodView\n\nclass A(MethodView):\n    def get(self):\n        pass\n\n${views.join("")}`;
+  const started = performance.now();
+  await paths({ "a.py": source });
+  expect(performance.now() - started).toBeLessThan(10_000);
+}, 30_000);
