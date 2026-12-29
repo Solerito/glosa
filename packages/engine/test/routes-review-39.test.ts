@@ -1039,7 +1039,11 @@ const app = express();
 app.use("/pre", ${name});`;
 
   it.each([
-    ["`exports.x` dos veces", "exports.made = make();\nexports.made = null;", 'require("./l").made'],
+    [
+      "`exports.x` dos veces",
+      "exports.made = make();\nexports.made = null;",
+      'require("./l").made',
+    ],
     [
       "`module.exports` en las dos ramas",
       "if (x) module.exports = make();\nelse module.exports = make();",
@@ -1227,7 +1231,10 @@ def make(flag=True):
     ["`return None` además", "    if flag:\n        return None\n    return r"],
     ["`return` sin valor además", "    if flag:\n        return\n    return r"],
     ["entre paréntesis", "    return (r)"],
-    ["una función de dentro que devuelve otra cosa", "    def f():\n        return ready\n\n    return r"],
+    [
+      "una función de dentro que devuelve otra cosa",
+      "    def f():\n        return ready\n\n    return r",
+    ],
   ])("sigue segura con %s", async (_, body) => {
     expect(await routes(across(body))).toEqual(["GET /pre/x -"]);
   });

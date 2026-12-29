@@ -2,8 +2,8 @@
 // (R12 a R17). Solo cuenta lo que se ve que viene de esos marcos; lo de un nombre importado del
 // proyecto lo decide el enlazador, que sabe qué es en su archivo. Nada es recursivo.
 import type { FilePath } from "../../model/project";
-import { type Chunk, codeOf, type Part, type PathValue, pathOf, Texts } from "../shared/route-path";
 import { MAX_SYMBOLS } from "../shared/names";
+import { type Chunk, codeOf, type Part, type PathValue, pathOf, Texts } from "../shared/route-path";
 import { firstChildOf, namedChildren, type Range, type SyntaxNode } from "../shared/source";
 import type {
   ExtractedEndpoint,
