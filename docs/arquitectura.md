@@ -633,10 +633,10 @@ Los dos salen con `framework: "aspnet"`. Las rutas se normalizan: `{id:int}`, `{
 - Una lambda con un parámetro `RouteGroupBuilder` no publica sus rutas.
 
 **Arranque y ramas**
-- La tubería de un `IApplicationBuilder` es la aplicación si viene de un `WebApplication`, de la lambda de un `.Configure(…)` o del método de instancia `Configure` de una clase de arranque. Sobre ella solo `UseEndpoints` da un sitio de rutas. La de un método corriente cuelga de donde se le llame.
-- Es clase de arranque la que se llama `Startup`, la que escribe `IStartup` o `StartupBase` (si el proyecto no tiene un tipo propio con ese nombre) y la de `UseStartup<T>()` o `UseStartup(typeof(T))`. Cuentan también sus bases, y las derivadas de las que heredan del tipo del marco.
-- Si el proyecto llama o pasa ese `Configure`, manda eso. El de otra clase queda sin montar: sus rutas salen probables y sin prefijo.
-- `Map` y `MapWhen` sobre una tubería, un sitio de rutas o el parámetro de otra rama abren una rama que no se entiende. El parámetro de `UseWhen` es también una tubería.
+- La tubería de un `IApplicationBuilder` es la aplicación si viene de un `WebApplication`, de la lambda de un `.Configure(…)` o del método de instancia `Configure` de una clase de arranque que no reciba además un sitio de rutas. Sobre ella solo `UseEndpoints` da un sitio de rutas. La de un método corriente cuelga de donde se le llame.
+- Es clase de arranque la que se llama `Startup`, la que escribe `IStartup` o `StartupBase` (si el proyecto no tiene un tipo propio con ese nombre) y la de `UseStartup<T>()` o `UseStartup(typeof(T))`. Cuentan también sus bases. Las derivadas cuentan si la base escribe `IStartup` o `StartupBase` sin espacio de nombres; escrito entero, cuenta esa clase y no las que heredan de ella.
+- Si el proyecto llama a ese `Configure`, o lo pasa a `Map` o `MapWhen`, manda eso; pasado a otro método, sigue contando como el del arranque. El de otra clase queda sin montar: sus rutas salen probables y sin prefijo.
+- `Map` y `MapWhen` sobre una tubería, un sitio de rutas o el parámetro de otra rama abren una rama que no se entiende: si es una lambda, las rutas de su `UseEndpoints` no salen y no hay aviso (fallo 186 de la 3.9, pendiente). Un `Map` sobre el parámetro de `UseWhen` abre también una rama. El `UseEndpoints` de ese parámetro tampoco da rutas, salvo que escriba `IApplicationBuilder`: entonces salen probables y sin prefijo.
 
 Una constante del proyecto en una ruta se sustituye por su valor. Si no se conoce, la ruta es `inferred`.
 
@@ -902,7 +902,7 @@ Con `extended`, además, las formas de C#. El motor lo activa solo en los archiv
 - Cadenas de conexión con espacios alrededor del `=`. Una llamada, como `pwd=Leer()`, no se toma por contraseña.
 - La etiqueta XML que cierra no se tapa con la clave.
 
-`security/comments.ts` (`commentKeys`, llamado desde `redact.ts`) lee además una segunda vez el texto de los comentarios, sin sangría, marcas de lista, casilla, cita o título, barras de escape ni énfasis pegado a un nombre de clave. Solo añade hallazgos, y no se usa con el código.
+`security/comments.ts` (`commentKeys`, llamado desde `redact.ts`) lee además una segunda vez el texto de los comentarios, sin sangría, marcas de lista, casilla, cita o título, barras de escape ni énfasis pegado a un nombre de clave, y tapa un valor con forma de clave que vaya solo en la línea siguiente a `password:`. Solo añade hallazgos, y no se usa con el código.
 
 `redactSecrets` y `hideSecrets` llevan `extended` activado si no se dice otra cosa. El aviso de clave del editor de README de la web lo usa así.
 
@@ -931,7 +931,7 @@ Con `extended`, además, las formas de C#. El motor lo activa solo en los archiv
 
 ### Límites
 Quedan a la vista, entre otros:
-- **Sin comillas en texto suelto:** si la línea acaba en `{`, `(`, `,` o `;`, o la anterior en coma; si hay una llave o un paréntesis sin cerrar antes; bajo `class` o `def`; en PascalCase bajo `Args:`, `Parameters:` y parecidos; `NOMBRE=valor` con sangría y sin `export`, `ENV` ni `ARG`; el valor en la línea siguiente de `password:`; `{password: X}` en una línea; mapas bajo `passwords:`; contraseñas con espacios en YAML o XML; `# password: x` en un comentario.
+- **Sin comillas en texto suelto:** si la línea acaba en `{`, `(`, `,` o `;`, o la anterior en coma; si hay una llave o un paréntesis sin cerrar antes; bajo `class` o `def`; en PascalCase bajo `Args:`, `Parameters:` y parecidos; `NOMBRE=valor` con sangría y sin `export`, `ENV` ni `ARG`; el valor en la línea siguiente de `password:`, fuera de un comentario de código; `{password: X}` en una línea; mapas bajo `passwords:`; contraseñas con espacios en YAML o XML; `# password: x` fuera de un comentario de código.
 - **Con comillas:** `password = hash("supersecret")` (solo letras dentro de una llamada); los que empiezan por `my`; tuplas `("SECRET_KEY", "…")`; dos nombres en mayúsculas seguidos; `(password) == "…"`, `compare(password, "…")` y comparaciones partidas en más de una línea.
 - **Órdenes:** `--db-password x` y `--token x` con espacio; `podman login`, `mysqladmin`, `mariadb-dump` y `docker -H h login`.
 - **XML:** `<property name="password">x</property>`, `<setting><value>`, `<entry key>` y `<string name="password">` de Android.
