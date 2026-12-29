@@ -147,8 +147,9 @@ const JOINERS = /^(?:join|Join|concat|Concat)$/;
 
 const WORD = /[A-Za-z_$][\w$]*/y;
 const NUMBER = /\d[\w.]*/y;
+// El `ref` de Vue puede llevar su tipo, `ref<string | null>("…")`: va con él.
 const UNARY =
-  /(?:!(?!=)|\.\.\.|[-+*&~]{1,3}(?![=/])|(?:await|async|not|ref|yield|typeof)(?![\w$]))/y;
+  /(?:!(?!=)|\.\.\.|[-+*&~]{1,3}(?![=/])|ref<[\w.?, [\]<>|]{0,80}>(?=\()|(?:await|async|not|ref|yield|typeof)(?![\w$]))/y;
 /**
  * Al principio de una línea dentro de un corchete puede ir la marca de un comentario. Se salta si
  * lo que sigue parece parte del valor, como en una lista escrita dentro de un comentario; si no, la
@@ -188,7 +189,7 @@ const COMPARISON =
   /(?:===|!==|==|!=|<=>|<=|>=|<(?![<=/])|>(?![>=])|(?:instanceof|is[ \t]+not|is|not[ \t]+in|in)(?![\w$]))/y;
 /** Cualquier otro signo. Con `//` empieza un comentario. */
 const SIGN = /(?:>>>=?|<<=?|>>=?|\*\*=?|&&=|\|\|=|\?\?=|->|::|:=|\/(?!\/)=?|[-+*%^&|~!@.]=?)/y;
-const GENERIC = /<[\w.?, [\]<>]{0,80}>(?=[ \t\r\n]{0,40}[({[])/y;
+const GENERIC = /<(?:[\w.?, [\]<>]|(?<!\|)\|(?!\|)){0,80}>(?=[ \t\r\n]{0,40}[({[])/y;
 const CAST = /[ \t]{0,10}(?:const|[A-Za-z_$][\w.$]{0,60}(?:<[^<>\n]{0,60}>)?(?:\[\]){0,4})/y;
 const UNION = /[ \t]{0,10}(?:["'`(]|(?:null|undefined|string|number)\b)/y;
 

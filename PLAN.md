@@ -54,7 +54,6 @@ Tampoco entran: cuentas, colaboración, edición del código, análisis de binar
 | `next` / `react`, `react-dom` | 16.5.3 / 19.3.1 | Compatibles por `peerDependencies` |
 | `typescript` | 7.1.2 | Sin API de compilador; no se usa en el motor |
 | `tailwindcss`, `@tailwindcss/turbopack` | 4.3.5 | Misma configuración que Navaja |
-| `radix-ui`, `lucide-react` | 1.9.1, 1.95.0 | Base de los componentes de shadcn/ui |
 | `web-tree-sitter` | 0.27.3 | Admite gramáticas con ABI 13 a 15 |
 | `tree-sitter-typescript` | 0.23.2 | ABI 14, publicada en 2024; trae `.wasm` de TS y TSX (1,4 MB cada uno) |
 | `tree-sitter-javascript`, `tree-sitter-python` | 0.25.0 | ABI 15; `.wasm` de 0,4 MB |
@@ -63,9 +62,9 @@ Tampoco entran: cuentas, colaboración, edición del código, análisis de binar
 | `fflate`, `diff` | 0.8.4, 9.0.0 | Crear zips al exportar (para leerlos se usa `DecompressionStream`, spec 1.2), parches y diferencias. `ignore` se descartó el 2026-12-23: un `.gitignore` hostil de una línea lo cuelga (spec 1.2) |
 | `smol-toml`, `yaml` | 1.9.1, 2.9.1 | `pyproject.toml` y Compose |
 | `zod` | 4.6.7 | Esquemas en las fronteras |
-| `idb`, `minisearch` | 8.0.4, 7.2.0 | IndexedDB y buscador |
+| `idb` | 8.0.4 | IndexedDB. El buscador lleva un índice propio en vez de `minisearch` (1.11). Corregido el 2026-12-29: tampoco se usan `radix-ui` ni `lucide-react` |
 | `markdown-it`, `dompurify` | 15.2.0, 3.5.2 | Vista previa saneada. Desde la 2.2, `markdown-it` también parte el README existente en el motor |
-| `@biomejs/biome`, `vitest`, `fast-check` | 2.6.12, 5.1.2, 5.0.1 | Vitest admite Node 24 |
+| `@biomejs/biome`, `vitest`, `fast-check` | 2.6.11, 5.1.2, 5.0.1 | Vitest admite Node 24 |
 | `vite`, `@types/node` | 8.4.4, 24.19.5 | Solo desarrollo. Añadidas el 2026-12-23: Vitest exige `vite` como `peerDependency`; los tipos de Node son solo para las pruebas |
 | `@types/react`, `@types/react-dom` | 19.3.4, 19.3.0 | Solo desarrollo. Añadidas el 2026-12-23: React no trae sus tipos y sin ellos `tsc` no comprueba los `.tsx` |
 | `@playwright/test`, `@axe-core/playwright` | 1.66.1, 4.14.1 | `playwright-core` 1.66.1, añadida el 2026-12-23: es `peerDependency` obligatoria de `@axe-core/playwright` |
@@ -139,7 +138,7 @@ documentation-generator/
   package.json  pnpm-workspace.yaml  biome.json  tsconfig.base.json
   .claude/{settings.json, agents/, hooks/limit-paths.mjs}
   .github/{workflows/ci.yml, dependabot.yml}
-  docs/{tareas.md, arquitectura.md, decisiones/, pruebas/}
+  docs/{tareas.md, arquitectura.md, pruebas/, specs/}
   scripts/copy-grammars.mjs        # .wasm y highlights.scm -> apps/web/public/grammars
   fixtures/
     projects/{ts-basic, js-basic, py-basic, cs-basic, sample}/
@@ -1100,7 +1099,7 @@ Convenciones:
 
 **2.6 Entidad-relación** — M. Depende de: 1.6.
 - Archivos: `engine/analysis/schemas/{prisma,sql}.ts`, `engine/generators/diagrams/entities.ts`.
-- Acepta: Prisma con relaciones y N:M; `CREATE TABLE` y `ALTER TABLE ... ADD` de PostgreSQL, MySQL, SQLite y SQL Server; las migraciones se aplican en orden; lo no entendido da diagnóstico. Prueba con el proyecto PIN (1 Prisma y 52 SQL).
+- Acepta: Prisma con relaciones y N:M; `CREATE TABLE` y `ALTER TABLE ... ADD` de PostgreSQL, MySQL, SQLite y SQL Server; las migraciones se aplican en orden; lo no entendido da diagnóstico. Prueba con un proyecto propio (1 Prisma y 52 SQL).
 
 **2.7 Colocación y formatos** — M. Depende de: 2.5 y 2.6.
 - Archivos: `engine/generators/diagrams/{layout,svg,mermaid}.ts`.

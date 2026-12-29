@@ -38,7 +38,7 @@ Carpetas y archivos:
 - `src/parsing`: `code-parser.ts`, `highlighter.ts`, `runtime.ts`, `grammar-loader.ts` y `grammar-host.ts`.
 - `src`: código del motor. Su `tsconfig.json` hereda la base y añade `skipLibCheck`.
 - `test`: pruebas con Vitest. Su `tsconfig.json` añade `types: ["node"]` y `skipLibCheck`.
-- `vitest.config.ts` lleva `fsModuleCache: false`: con la caché, los archivos nuevos no se prueban y no avisa. Lleva también `server.deps.inline: ["web-tree-sitter"]`, para que `vi.resetModules` arranque un runtime nuevo. Tiene dos proyectos: `motor` y `tiempos`. El segundo (`test/secrets-time.test.ts`, `test/secrets-break-time.test.ts` y `test/secrets-visible-time.test.ts`) se ejecuta al final y de una en una. `test/timing.ts` se queda con la mejor de hasta tres medidas; el límite es 1 s y, en la CI, 3 s.
+- `vitest.config.ts` lleva `fsModuleCache: false`: con la caché, los archivos nuevos no se prueban y no avisa. Lleva también `server.deps.inline: ["web-tree-sitter"]`, para que `vi.resetModules` arranque un runtime nuevo. Tiene dos proyectos: `motor` y `tiempos`. El segundo (`test/secrets-time.test.ts`, `test/secrets-break-time.test.ts`, `test/secrets-visible-time.test.ts` y `test/csharp-limits.test.ts`) se ejecuta al final y de una en una. `test/timing.ts` se queda con la mejor de hasta tres medidas; el límite es 1 s y, en la CI, 3 s.
 - Dependencias: `web-tree-sitter` 0.27.3, `zod` 4.6.7, `fflate` 0.8.4 (solo en `generators/export`), `smol-toml` 1.9.1 (en `analysis/` y `adapters/python`), `yaml` 2.9.1 (solo en `analysis/`), `markdown-it` 15.2.0 (solo en `generators/readme`) y `@dagrejs/dagre` 3.1.5 (solo en `generators/diagrams`).
 - `package.json` declara `sideEffects`, para que el empaquetador de la web pueda quitar lo que no se usa. La única excepción es `src/model/schema.ts`, que configura `zod` al importarse (ver «`zod` sin JIT»): si se quitara, saltaría la CSP. `test/side-effects.test.ts` comprueba que ningún otro módulo de `src` hace nada al importarse.
 
@@ -902,7 +902,7 @@ Con `extended`, además, las formas de C#. El motor lo activa solo en los archiv
 - Cadenas de conexión con espacios alrededor del `=`. Una llamada, como `pwd=Leer()`, no se toma por contraseña.
 - La etiqueta XML que cierra no se tapa con la clave.
 
-`security/comments.ts` (`commentKeys`, llamado desde `redact.ts`) lee además una segunda vez el texto de los comentarios, sin sangría, marcas de lista, casilla, cita o título, barras de escape ni énfasis pegado a un nombre de clave, y tapa un valor con forma de clave que vaya solo en la línea siguiente a `password:`. Solo añade hallazgos, y no se usa con el código.
+`security/comments.ts` (`commentKeys`, llamado desde `redact.ts`) lee además una segunda vez el texto de los comentarios, sin sangría, marcas de lista, casilla, cita o título, barras de escape ni énfasis pegado a un nombre de clave, y tapa un valor con forma de clave que vaya solo en la línea siguiente a `password:`, o que siga al nombre en su línea con más texto detrás (`password: *** (solo en desarrollo)`). Solo añade hallazgos, y no se usa con el código.
 
 `redactSecrets` y `hideSecrets` llevan `extended` activado si no se dice otra cosa. El aviso de clave del editor de README de la web lo usa así.
 
@@ -933,7 +933,7 @@ Con `extended`, además, las formas de C#. El motor lo activa solo en los archiv
 Quedan a la vista, entre otros:
 - **Sin comillas en texto suelto:** si la línea acaba en `{`, `(`, `,` o `;`, o la anterior en coma; si hay una llave o un paréntesis sin cerrar antes; bajo `class` o `def`; en PascalCase bajo `Args:`, `Parameters:` y parecidos; `NOMBRE=valor` con sangría y sin `export`, `ENV` ni `ARG`; el valor en la línea siguiente de `password:`, fuera de un comentario de código; `{password: X}` en una línea; mapas bajo `passwords:`; contraseñas con espacios en YAML o XML; `# password: x` fuera de un comentario de código.
 - **Con comillas:** `password = hash("supersecret")` (solo letras dentro de una llamada); los que empiezan por `my`; tuplas `("SECRET_KEY", "…")`; dos nombres en mayúsculas seguidos; `(password) == "…"`, `compare(password, "…")` y comparaciones partidas en más de una línea.
-- **Órdenes:** `--db-password x` y `--token x` con espacio; `podman login`, `mysqladmin`, `mariadb-dump` y `docker -H h login`.
+- **Órdenes:** se leen `set X=`, `cross-env`, `config:set`, `config set`, `--build-arg`, `--from-literal`, `-Dx=` y `user-secrets set` (`commands.ts`), pero no `helm --set`, `terraform -var`, `npm run x -- X=` ni `vercel env add`; `--db-password x` y `--token x` con espacio; `podman login`, `mysqladmin`, `mariadb-dump` y `docker -H h login`.
 - **XML:** `<property name="password">x</property>`, `<setting><value>`, `<entry key>` y `<string name="password">` de Android.
 - `password_v2`; claves en prosa y en tablas de Markdown; textos al azar de menos de 32 caracteres sin nombre de clave; direcciones con el token en la ruta, salvo Slack y Discord.
 - En C#, `new("u", "…")` sin el tipo delante.

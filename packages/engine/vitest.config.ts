@@ -2,6 +2,7 @@ import { configDefaults, defineConfig } from "vitest/config";
 
 /** Miden cerca de su límite: con otras pruebas en paralelo cuentan también lo que esperan. */
 const TIMED = [
+  "test/csharp-limits.test.ts",
   "test/secrets-time.test.ts",
   "test/secrets-break-time.test.ts",
   "test/secrets-visible-time.test.ts",

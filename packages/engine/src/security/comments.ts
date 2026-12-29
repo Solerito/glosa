@@ -1,8 +1,11 @@
 // El texto de un comentario, leído también sin lo que Markdown o el margen ponen: la sangría, las
 // marcas de lista, de casilla, de cita y de título, las barras de escape y el énfasis pegado a un
 // nombre de clave (fallo 180 de la 3.9). Solo añade hallazgos, y no se usa con el código, donde `*` y `>` son operadores.
-import type { Finding } from "./finding";
-import { isSecret, looksLikeKey } from "./judge";
+import { NUMBERED_WORD, SIGNS } from "./assignments";
+import { isCodeShaped } from "./code-shape";
+import { trimmed } from "./commands";
+import { type Finding, MASK } from "./finding";
+import { accepts, isSecret, looksLikeKey } from "./judge";
 import { KEY_NAME, namesPassword } from "./names";
 
 const MARGIN = /^[ \t]*(?:(?:[*+•·-]|\d{1,9}[.)]|>|#{1,6})[ \t]*(?:\[[ xX]\][ \t]*)?)*/;
@@ -11,6 +14,15 @@ const ESCAPE = /\\([!-/:-@[-`{-~])/g;
 const NAMES = new RegExp(`(?:${KEY_NAME})(?:s?[_-]?\\d{1,4})?s?`, "gi");
 /** Un nombre de clave con su signo al final de la línea, sin su valor. */
 const DANGLING = new RegExp(`(${KEY_NAME})(?:s?[_-]?\\d{1,4})?s?["']?[ \\t]{0,4}[:=]$`, "i");
+/** Un nombre de clave que abre su línea, con su signo (fallo 216 de la 3.9). */
+const LEADING = new RegExp(
+  `^[\\w.-]{0,60}?(${KEY_NAME})(?:s?[_-]?\\d{1,4})?s?["']?[ \\t]{0,4}[:=][ \\t]{0,8}`,
+  "i",
+);
+/** Lo que sigue hasta un blanco o una comilla. */
+const TERM = /[^\s"'`]{1,8192}/y;
+/** Una marca de tapado suelta: no es énfasis, y sin ella lo de detrás pasaría por el valor. */
+const MASKED = new RegExp(`${MASK.replaceAll("*", "\\*")}(?!\\S)`, "y");
 const WORD = /[A-Za-z0-9_-]/;
 const EMPHASIS = /[*`]/;
 /** Cuánto se mira a cada lado de un nombre. */
@@ -60,7 +72,11 @@ function emphasisOf(line: string): number[] {
       close += 2;
     }
     const after = skip(run(close, EMPHASIS));
-    if (line.charAt(after) === ":" || line.charAt(after) === "=") run(after + 1, /[*_`]/);
+    MASKED.lastIndex = after + 1;
+    const isSigned = line.charAt(after) === ":" || line.charAt(after) === "=";
+    // Con énfasis delante del nombre, esos signos son su cierre: `***Password:*** x`.
+    const isMask = MASKED.test(line) && !EMPHASIS.test(line.charAt(start - 1));
+    if (isSigned && !isMask) run(after + 1, /[*_`]/);
   }
   return [...found].sort((a, b) => a - b);
 }
@@ -165,10 +181,48 @@ function below(text: string): Finding[] {
   return found;
 }
 
+/** Una letra o una cifra: detrás del valor hay algo más que signos. */
+const TEXT = /[\p{L}\p{N}]/u;
+
+/** El valor es código, o el principio de una llamada con blancos tras sus comas. */
+function isCode(value: string, rest: string): boolean {
+  const call = rest.slice(0, rest.indexOf(")") + 1).replace(/,[ \t]{1,4}/g, ",");
+  return isCodeShaped(value) || isCodeShaped(call);
+}
+
+/**
+ * `password: x (solo en desarrollo)`: el nombre abre la línea y detrás del valor hay más texto. Puede
+ * ser prosa, así que el valor tiene que tener forma de clave y no ser un tipo ni una llamada.
+ */
+function leading(text: string): Finding[] {
+  const found: Finding[] = [];
+  let start = 0;
+  for (const line of text.split("\n")) {
+    const at = start;
+    start += line.length + 1;
+    const match = LEADING.exec(line.slice(0, AROUND * 2));
+    if (!match) continue;
+    const [head, name = ""] = match;
+    TERM.lastIndex = head.length;
+    const written = TERM.exec(line)?.[0] ?? "";
+    const after = head.length + written.length;
+    // Con una comilla pegada detrás, no se sabe dónde acaba.
+    if (after < line.length && line.charAt(after).trim() !== "") continue;
+    const value = trimmed(written);
+    // Sin texto detrás, la línea ya la leen las reglas de siempre.
+    if (!TEXT.test(line.slice(head.length + value.length))) continue;
+    if (!accepts(value, "call", namesPassword(name)) || NUMBERED_WORD.test(value)) continue;
+    if (SIGNS.test(value) && isCode(value, line.slice(head.length))) continue;
+    found.push({ start: at + head.length, end: at + head.length + value.length, group: null });
+  }
+  return found;
+}
+
 /** Lo que además hay que tapar en un comentario. `read`: las reglas de siempre sobre un texto. */
 export function commentKeys(text: string, read: (view: string) => readonly Finding[]): Finding[] {
   const view = unmarked(text);
-  const inView = view ? [...read(view.text), ...below(view.text)] : below(text);
+  const seen = view?.text ?? text;
+  const inView = [...(view ? read(seen) : []), ...below(seen), ...leading(seen)];
   return inView.map(({ start, end, group }) => ({
     start: view ? view.place(start) : start,
     end: view ? view.place(end - 1) + 1 : end,

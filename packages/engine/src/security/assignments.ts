@@ -78,7 +78,7 @@ const YAML_TAG =
 /** Las que dicen que lo que sigue es el nombre de otra cosa. */
 const NAMING_TAG = /!(?:Ref|GetAtt|ImportValue)[ \t]/;
 /** Los signos que, solos, no dicen que un valor sin comillas sea código. */
-const SIGNS = /[(){}[\]<>,;|]/;
+export const SIGNS = /[(){}[\]<>,;|]/;
 /** Con lo que acaba una línea de código que sigue en otras. */
 const GOES_BELOW = /[{(,;]$/;
 /** Lo que puede ir delante del valor: una línea nueva y la marca de una lista de YAML. */
@@ -200,7 +200,7 @@ function before(text: string, start: number, end: number) {
   return { prefix: known ? text.slice(line, at) : null, word: text.slice(at, end) };
 }
 
-const isReference = (value: string) =>
+export const isReference = (value: string) =>
   MEMBER.test(value) &&
   (HOLDER.test(value) || SECRET_WORD.test(value.toLowerCase().replace(/_/g, "")));
 
@@ -245,7 +245,7 @@ function signedValue(line: string): string | null {
 const TRAILED = /^([^\s"'`]*[^\s"'`;,{(])[;,]$/;
 
 /** Un número en medio y una palabra detrás: un tipo o una variable, como `oauth2Token`. */
-const NUMBERED_WORD = /^[A-Za-z]{1,40}\d{1,4}(?:[A-Z][a-z]{1,30}){1,6}$/;
+export const NUMBERED_WORD = /^[A-Za-z]{1,40}\d{1,4}(?:[A-Z][a-z]{1,30}){1,6}$/;
 /** Con letras y cifras, aunque sea corta como `abc123`: en una línea de configuración es una clave. */
 const isShortKey = (value: string): boolean =>
   value.length >= 6 && /[A-Za-z]/.test(value) && /\d/.test(value) && !NUMBERED_WORD.test(value);

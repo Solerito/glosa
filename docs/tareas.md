@@ -2,7 +2,7 @@
 
 El detalle de cada tarea (archivos, dependencias, criterios y verificación) está en la sección 10 de `PLAN.md`.
 
-**En marcha: 3.9**, el repaso de todo lo hecho: veintidós rondas cerradas y 213 fallos apuntados (4 graves, 59 medios, 150 leves), 178 ya arreglados, en `docs/specs/fase-3/3.9-repaso.md`, en arreglo por lotes desde el 2026-12-26, con el visto bueno de Unai. Se cierra cuando una ronda hecha tras los arreglos no encuentre nada grave ni medio (R7, cambiado por Unai el 2026-12-28). La 3.8 está hecha. La fase 4 sigue bloqueada.
+**Siguiente: 3.10**, lo que dejó la 3.9, con su especificación por escribir y aprobar. La 3.9, el repaso de todo lo hecho, está hecha: 24 rondas y 230 fallos apuntados (4 graves, 63 medios, 163 leves), 184 ya arreglados, 45 leves pendientes y 1 que se queda así, en `docs/specs/fase-3/3.9-repaso.md`. La fase 4 sigue bloqueada por Unai.
 
 Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `implementador-web`.
 
@@ -51,11 +51,16 @@ Estados: `pendiente`, `en curso`, `hecha`. M = `implementador-motor`, W = `imple
 - **3.6** Ampliar el tapado de claves, en todos los lenguajes (M). Añadida el 2026-12-25 a petición de Unai. Depende de: 3.5. Estado: `hecha`
 - **3.7** Rutas de FastAPI que faltan: `add_api_route` y `websocket` (M, y W para la prueba E2E). Añadida el 2026-12-25, al revisar Unai la 3.2. Especificación en `docs/specs/fase-3/3.7-rutas-de-fastapi-que-faltan.md`, aprobada por Unai el 2026-12-25. Depende de: 3.6. Estado: `hecha`
 - **3.8** Claves que siguen a la vista: los límites que dejó la 3.6 (M). Añadida el 2026-12-25 a petición de Unai. Especificación en `docs/specs/fase-3/3.8-claves-que-siguen-a-la-vista.md`, aprobada por Unai el 2026-12-25. Depende de: 3.7. Estado: `hecha`
-- **3.9** Repaso de todo lo hecho, de la 0.1 a la 3.8 (guardian y probador; arregla quien toque). Añadida el 2026-12-25 a petición de Unai. Depende de: 3.8. Estado: `en curso`
+- **3.9** Repaso de todo lo hecho, de la 0.1 a la 3.8 (guardian y probador; arregla quien toque). Añadida el 2026-12-25 a petición de Unai. Depende de: 3.8. Estado: `hecha`
+- **3.10** Lo que dejó la 3.9 (M y W). Unai juntó aquí todo el 2026-12-29. Falta la especificación. Va antes de la fase 4. Depende de: 3.9. Estado: `pendiente`
+  - De `docs/specs/fase-3/3.9-repaso.md`: «Para Unai», con lo ya decidido en cada punto; «Decisiones por revisar», y los 45 leves `pendiente` de la tabla. Lo primero, las claves que aún se ven en un comentario (`Database password: K`), los nombres y las órdenes que faltan.
+  - De la 3.8: tapar `--db-password x`, `--api-key x` y `--token x`, separados por un espacio, y `"MyPassword123"` y parecidos, dejando `my-password` y `my_secret`.
+  - De la 3.7: que la ficha de función enseñe las rutas que atiende, en todos los lenguajes. Y revisar «Cambios tras aprobarla» de la 3.7 y la 3.8.
+  - Nada de lo que hoy se tapa puede quedar a la vista.
 
 ## Fase 4: explicaciones y comentarios
 
-**Bloqueada por Unai (2026-12-25).** No se empieza, ni se hace ninguna prueba con IA, hasta que estén hechas la 3.6, la 3.8 y una revisión de todo lo que podría salir del navegador, y Unai dé el visto bueno.
+**Bloqueada por Unai (2026-12-25).** No se empieza, ni se hace ninguna prueba con IA, hasta que estén hechas la 3.6, la 3.8, la 3.10 y una revisión de todo lo que podría salir del navegador, y Unai dé el visto bueno.
 
 - **4.1** Contexto, prompt y validación (M). Depende de: 1.6. Estado: `pendiente`
 - **4.2** Servidor de IA (W). Depende de: 4.1. Estado: `pendiente`
@@ -77,10 +82,9 @@ Solo lo puede hacer él.
 - Descargar un SVG y un PNG a mano, también en un iPhone.
 - Pegar en GitHub los cinco diagramas del ejemplo en Mermaid, para ver que los pinta.
 - Probar los diagramas en un móvil de verdad y con VoiceOver.
-- Revisar lo precisado en «Cambios tras aprobarla» de la 3.7, sobre todo si quiere que la ficha de función enseñe las rutas que atiende (R6). Recomendación: sí, para todos los lenguajes, como tarea aparte.
-- Revisar «Cambios tras aprobarla» de la 3.8.
-- Decidir si `"MyPassword123"` y parecidos (los que empiezan por `my`) se tapan. Recomendación: sí, dejando solo `my-password`, `my_secret` y parecidos exactos.
-- Decidir si entran `--db-password x`, `--api-key x` y `--token x`, separados por un espacio. Recomendación: sí, antes de la fase 4.
+- Dar el visto bueno para empezar la fase 4, cuando esté hecha la 3.10.
+
+Lo demás que había aquí está en la 3.10.
 
 ## Registro de tareas cerradas
 
@@ -470,7 +474,7 @@ Solo lo puede hacer él.
 - Hecho: los hechos (`packages/engine/src/analysis/facts`), el cambio de `ProjectFacts` (sin cambiar `MODEL_VERSION`), `smol-toml` 1.9.1 y `yaml` 2.9.1, `fixtures/projects/facts` y dos textos en la web. Además, a petición de Unai, las especificaciones van en una carpeta por fase. Detalle en `docs/arquitectura.md`.
 - Comprobado: `pnpm check`, `typecheck`, `test` (2599 pruebas en el motor y 456 en la web), `build` y `e2e` (718 pasan y 146 se saltan) en Windows, con Playwright a 2 workers. La CI, en el pull request.
 - Medidas en el portátil: un proyecto normal, 9 ms en frío; el peor manifiesto suelto, unos 150 ms.
-- A mano: Navaja, market-scout, StepScope, finance-web y este repositorio; Project-PSWDDS, llamando a `extractFacts`.
+- A mano: Navaja, un proyecto privado, StepScope, finance-web y este repositorio; Project-PSWDDS, llamando a `extractFacts`.
 - Hallazgos corregidos, en una ronda y un retoque de la sesión principal:
   - Grave: trozos de un valor de `.env.example` salían como nombres de variable.
   - Grave: se atribuía una licencia por una mención.
@@ -493,7 +497,7 @@ Solo lo puede hacer él.
 - Comprobado: `pnpm check`, `typecheck`, `test` (2994 pruebas en el motor y 456 en la web), `build` y `e2e` (718 pasan y 146 se saltan) en Windows, con Playwright a 2 workers. La CI, en el pull request.
 - Medidas en el portátil: generar un proyecto real, de 0,3 a 4 ms; unir 1 MB hostil, 0,5 s como mucho.
 - `markdown-it` va en el trozo del motor de la web, que pesa 185 KB comprimido y se carga al necesitar el motor, no con la portada. Lo usará también la vista previa de la 2.3.
-- A mano: Navaja, market-scout, StepScope y este repositorio, unidos con lo generado: nada escrito cambia y unir dos veces da lo mismo. Project-PSWDDS no se puede: el análisis da `no-supported-files`.
+- A mano: Navaja, un proyecto privado, StepScope y este repositorio, unidos con lo generado: nada escrito cambia y unir dos veces da lo mismo. Project-PSWDDS no se puede: el análisis da `no-supported-files`.
 - Hallazgos corregidos, en dos rondas:
   - Grave: lo añadido caía dentro de un bloque de código escrito a mano. El lector propio de Markdown se cambió por `markdown-it`.
   - Medio: un comentario con una línea en blanco dentro de un `<div>`.
@@ -577,7 +581,7 @@ Solo lo puede hacer él.
 - Hecho: lectura de Prisma y SQL (`packages/engine/src/analysis/schemas`), `entities` en el modelo, diagrama `entities` en `buildDiagram`, `label` en las líneas, diagnóstico `schema-unsupported` y `fixtures/projects/db-basic`. En la web solo cambian textos; todavía no enseña las tablas. Detalle en `docs/arquitectura.md`.
 - Comprobado: `pnpm check`, `typecheck`, `test` (3388 pruebas en el motor y 531 en la web), `build` y `e2e` (828 pasan y 174 se saltan) en Windows, con Playwright a 2 workers. La CI, en el pull request.
 - Medidas: la peor entrada hostil de 1 MB, 130 ms (tope, 1 s).
-- A mano (`implementador-motor`), con el proyecto PIN: sus 52 migraciones dan lo mismo que su `schema.prisma`: 24 tablas, 181 campos y 43 claves ajenas, sin diferencias ni avisos. Solo cambian los tipos propios de la base de datos. SQL, 11 ms; Prisma, 5 ms.
+- A mano (`implementador-motor`), con un proyecto propio: sus 52 migraciones dan lo mismo que su `schema.prisma`: 24 tablas, 181 campos y 43 claves ajenas, sin diferencias ni avisos. Solo cambian los tipos propios de la base de datos. SQL, 11 ms; Prisma, 5 ms.
 - Hallazgos corregidos, en una ronda:
   - Grave (`guardian` y `probador`): la parte «down» dentro del mismo archivo (dbmate, goose, sql-migrate) borraba las tablas sin avisar.
   - Medio: columnas llamadas `owner`, `comment` o `engine` perdidas sin aviso en un `ALTER` con varias.
@@ -667,7 +671,7 @@ Solo lo puede hacer él.
 - Especificación: `docs/specs/fase-3/3.1-python-simbolos.md`, programada sin aprobar, con su permiso, y revisada por Unai el 2026-12-25 con sus cambios.
 - Hecho: adaptador de Python (`packages/engine/src/adapters/python`) con símbolos, docstrings y exportados; lo común en `adapters/shared`; tapado de claves al estilo de Python; una llamada solo se une a métodos de su lenguaje; `fixtures/projects/py-basic` y los archivos de Python de `fixtures/broken`. En la exportación cambia cómo salen los parámetros de resto, y la web enseña los parámetros del comentario de una clase. Abre la fase 3. Detalle en `docs/arquitectura.md`.
 - Comprobado: `pnpm check`, `typecheck`, `test` (3933 pruebas en el motor y 684 en la web), `build` y `e2e` (924 pasan y 240 se saltan) en Windows, con Playwright a 2 workers. Portada: 163,9 kB de JavaScript (tope, 200). La CI, en el pull request.
-- A mano, solo leyendo: Navaja, 79 archivos `.py`, 2.044 símbolos, 0,94 s el análisis completo; market-scout, 98 archivos, 2.018 símbolos, 0,60 s. Ningún error de sintaxis. La extracción de 505 archivos de TypeScript y JavaScript es idéntica a la de antes.
+- A mano, solo leyendo: Navaja, 79 archivos `.py`, 2.044 símbolos, 0,94 s el análisis completo; un proyecto privado, 98 archivos, 2.018 símbolos, 0,60 s. Ningún error de sintaxis. La extracción de 505 archivos de TypeScript y JavaScript es idéntica a la de antes.
 - A mano, en Brave, con `pallets/itsdangerous`, solo de Python: referencia, buscador, README con lenguaje, versión, instalación y herramientas, y diagramas. Sin errores en la consola.
 - Hallazgos corregidos, en una ronda:
   - Grave (`guardian`): claves al estilo de Python sin tapar en firmas y decoradores.
@@ -695,7 +699,7 @@ Solo lo puede hacer él.
 - Comprobado: `pnpm check`, `typecheck`, `test` (4286 pruebas en el motor y 684 en la web), `build` y `e2e` (924 pasan y 240 se saltan) en Windows, con Playwright a 2 workers. Portada: 163,9 kB de JavaScript (tope, 200). La CI, en el pull request.
 - A mano, solo leyendo:
   - Navaja: 2.363 llamadas e instancias seguras, 5 rutas y ningún import sin resolver.
-  - market-scout: 1.252 llamadas e instancias seguras (771 antes de la ronda), 43 rutas, todas con quien las atiende, y 9 imports sin resolver (158 antes).
+  - Un proyecto privado: 1.252 llamadas e instancias seguras (771 antes de la ronda), 43 rutas, todas con quien las atiende, y 9 imports sin resolver (158 antes).
   - Una muestra de 30 llamadas seguras, mirada antes de la ronda: las 30, ciertas.
   - TypeScript y JavaScript: el modelo de este repositorio, idéntico al de antes.
 - Hallazgos corregidos, en una ronda, ninguno grave:
@@ -835,3 +839,16 @@ Solo lo puede hacer él.
 - Pasa a la 3.9 (medio): con 1 MB que mezcla las dos peores formas tarda unos 1,0 s (la 3.6 sola, 0,87 s), y en textos de más de 100.000 caracteres no se vuelve a leer tras tapar. La prueba de esas parejas lleva un tope de 1,6 s.
 - Tras la segunda ronda no hubo otra pasada de `probador` ni de `guardian`: la hace la 3.9.
 - Sin comprobar: el tapado a mano en el navegador. Los proyectos medidos no usan las formas de R4 ni de R7 a R9.
+
+### 3.9 Repaso de todo lo hecho (2026-12-29)
+- Rama: `tarea/3.9-repaso`.
+- Especificación: `docs/specs/fase-3/3.9-repaso.md`, con las 24 rondas, los 230 fallos uno a uno, «Para Unai» y «Decisiones por revisar».
+- Hecho: R1 a R6, y R7 con el cierre que decidió Unai. Arreglados los 4 graves, 62 de los 63 medios y 118 leves. El otro medio, el 10, se queda así. Pendientes, 45 leves. Con «Para Unai» y «Decisiones por revisar», pasan a la 3.10.
+- Comprobado:
+  - `pnpm check`, `typecheck`, `test` (8.255 pruebas en el motor y 829 en la web), `build` y `e2e` (1.109 pasan y 262 se saltan) en Windows, con Vitest a 2 procesos y Playwright a 2. De las que se saltan, 144 son capturas a petición (`GLOSA_CAPTURES`) y las demás son de un solo navegador o dispositivo. La CI, en el pull request.
+  - Contra `main`: en unas 15.000 comparaciones, ninguna clave que tapaba queda a la vista. Buscándolo aparte, un caso sin uso real, `i<n|0>{} || "K"`, apuntado para la 3.10. Las rutas, los símbolos y las relaciones de eShopOnWeb, fastify, flask y nest solo cambian donde se ha arreglado algo.
+  - La web, en Brave, Chromium y WebKit.
+- Cierre: la ronda 23 encontró 2 medios y la 24, otros 2, los cuatro en el tapado de claves. Unai decidió arreglarlos, revisar solo ese cambio y no hacer otra ronda completa.
+- El análisis tarda un 30-36 % más que antes, casi todo por el tapado. Nest entero, 5,8 s en Node.
+- `test/csharp-limits.test.ts` pasa al grupo `tiempos` de Vitest, con el mismo tope: en paralelo con otras fallaba a veces.
+- Sin comprobar: un lector de pantalla, un iPhone y el despliegue con un repositorio enorme.

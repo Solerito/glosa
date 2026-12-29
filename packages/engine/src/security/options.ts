@@ -3,7 +3,7 @@
 // `commands.ts`, en un archivo entero la orden en una línea solo se mira en cadenas y comentarios.
 import { FULL, PASSWORD, trimmed } from "./commands";
 import type { Finding } from "./finding";
-import { isWritten } from "./judge";
+import { isDisplayed, isWritten } from "./judge";
 import { closingOf, stringAt } from "./literals";
 import { zonesOf } from "./zones";
 
@@ -33,7 +33,24 @@ const VARIABLE = /^\$\$?(?:env:|[{(]|[A-Za-z_]\w*$)/;
 const PORTS = /^\d{1,5}:\d{1,5}(?:\/[a-z]{2,5})?$/;
 /** Lo que sigue a la opción cuando se habla de ella en una frase o en una ayuda. */
 const PROSE =
-  /^(?:[a-z]{3,}ly|with|to|from|and|or|the|is|for|of|option|flag|argument|parameter|when|if|in|on|are|be|this|that|will|can|must|should|your|you|via|as|by|an|not|only|instead|also|which|has|have|its|use|used|set|value|here|then|than|but|into|over|para|con|que|la|el|los|las|una|uno|por|del|como|cuando|opción)$/i;
+  /^(?:[a-z]{3,}ly|before|after|above|below|switch|prompts?|options|flags|arguments|parameters|opciones|argumentos|parámetros|with|to|from|and|or|the|is|for|of|option|flag|argument|parameter|when|if|in|on|are|be|this|that|will|can|must|should|your|you|via|as|by|an|not|only|instead|also|which|has|have|its|use|used|set|value|here|then|than|but|into|over|para|con|que|la|el|los|las|una|uno|por|del|como|cuando|opción)$/i;
+
+/** Antes de una opción en una columna de ayuda solo van el margen y su forma corta. */
+// En un comentario el guion del margen ya no está: la forma corta puede llegar sin él.
+const HELP_HEAD = /^[ \t]{0,40}(?:-?[A-Za-z],[ \t]{1,4})?$/;
+/** El hueco de la columna y, tras la primera palabra de la descripción, otra en minúsculas. */
+const COLUMN = /^(?:\t|[ \t]{2})/;
+const DESCRIBED = /[ \t]{1,4}\p{Ll}+(?![\p{L}\p{N}_-])/uy;
+
+/** `--password    Database password`: lo que sigue describe la opción (fallo 218 de la 3.9). */
+function isHelp(text: string, at: number, sign: string, { start, value }: Written): boolean {
+  if (!COLUMN.test(sign) || !isDisplayed(value)) return false;
+  const line = text.slice(Math.max(0, at - 60), at);
+  const newline = line.lastIndexOf("\n");
+  if ((newline < 0 && at > 60) || !HELP_HEAD.test(line.slice(newline + 1))) return false;
+  DESCRIBED.lastIndex = start + value.length;
+  return DESCRIBED.test(text);
+}
 
 const MAX_COMMAND = 300;
 const MAX_WORDS = 30;
@@ -325,7 +342,9 @@ export function optionKeys(text: string, found: Finding[], isCode: boolean): voi
   for (const match of text.matchAll(PASSWORD_OPTION)) {
     const [whole, sign] = match;
     const value = written(text, match.index + whole.length);
-    if (isText(value.start)) take(found, value, sign !== "=");
+    if (isText(value.start) && !isHelp(text, match.index, sign ?? "", value)) {
+      take(found, value, sign !== "=");
+    }
   }
   isText = prose();
   for (const { at, isLoose } of commandValues(text)) {
