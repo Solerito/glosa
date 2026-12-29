@@ -1,7 +1,7 @@
 // Una caja por tipo con miembros y líneas de herencia (R14 y R15 de la 2.5).
 import type { DiagramGraph } from "../../model/output";
 import type { ProjectModel, SymbolKind, SymbolNode } from "../../model/project";
-import { symbolKeys } from "../identity";
+import { arityOf, nameKey, symbolKeys } from "../identity";
 import { assemble, type Box, Lines } from "./graph";
 import { KeyMap } from "./key-map";
 import { folderOf, modulesInScope } from "./scope";
@@ -34,6 +34,23 @@ function rows(members: SymbolNode[]): string[] {
   const shown = members.slice(0, MAX_MEMBERS).map(({ signature }) => cut(signature));
   const rest = members.length - shown.length;
   return rest > 0 ? [...shown, TEXTS.moreMembers(rest)] : shown;
+}
+
+/**
+ * Cómo se llama cada tipo: su nombre y, si hay otro que se llama igual con menos genéricos, los
+ * suyos, como en la referencia.
+ */
+function titles(found: readonly SymbolNode[]): string[] {
+  const least = new KeyMap<number>();
+  for (const symbol of found) {
+    const key = nameKey(symbol);
+    least.set(key, Math.min(least.get(key) ?? Number.POSITIVE_INFINITY, arityOf(symbol)));
+  }
+  return found.map((symbol) => {
+    const { qualifiedName, typeParameters } = symbol;
+    const hasSmaller = arityOf(symbol) > (least.get(nameKey(symbol)) as number);
+    return hasSmaller ? `${qualifiedName}<${typeParameters.join(", ")}>` : qualifiedName;
+  });
 }
 
 export function classesDiagram(
@@ -82,11 +99,12 @@ export function classesDiagram(
   }
 
   const boxes: Box[] = [];
+  const names = titles(found.map(({ symbol }) => symbol));
   /** La posición de cada tipo entre las cajas, si sale. */
   const boxOf = found.map(({ symbol, path, members }, i) => {
     if (related && !isRelated[i]) return -1;
-    const { id, kind, qualifiedName } = symbol;
-    const own = { id, label: qualifiedName, rows: rows(members), ref: id };
+    const { id, kind } = symbol;
+    const own = { id, label: names[i] as string, rows: rows(members), ref: id };
     boxes.push({ ...own, type: kind, path, folder: folderOf(path) });
     return boxes.length - 1;
   });

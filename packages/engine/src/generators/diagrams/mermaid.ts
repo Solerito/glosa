@@ -98,7 +98,12 @@ const word = (edge: Edge, level: Level) => {
   return escaped(level.cells < FULL ? shorten(text, level.cells) : text);
 };
 
-function flowchart(graph: DiagramGraph, level: Level, ids: KeyMap<string>): string[] {
+function flowchart(
+  graph: DiagramGraph,
+  level: Level,
+  ids: KeyMap<string>,
+  origin: string | undefined,
+): string[] {
   /** Las líneas de cada grupo abierto; `null`, fuera de todos. */
   const open = graph.groups.filter(({ collapsed }) => !collapsed);
   const inside = new KeyMap<string[]>();
@@ -108,7 +113,11 @@ function flowchart(graph: DiagramGraph, level: Level, ids: KeyMap<string>): stri
     // Solo las de arquitectura llevan filas aquí: van detrás del nombre.
     const text = [name, ...rows].join(" · ");
     const into = node.groupId === null ? undefined : inside.get(node.groupId);
-    (into ?? loose).push(`${ids.get(node.id)}["${escaped(text)}"]`);
+    // La función de partida lleva doble borde y lo dice.
+    const isOrigin = node.id === origin;
+    const written = `"${escaped(isOrigin ? `${text} · ${TEXTS.origin}` : text)}"`;
+    const shape = isOrigin ? `[[${written}]]` : `[${written}]`;
+    (into ?? loose).push(`${ids.get(node.id)}${shape}`);
   }
 
   // Cada grupo dentro del que lo contiene.
@@ -131,18 +140,21 @@ function flowchart(graph: DiagramGraph, level: Level, ids: KeyMap<string>): stri
   }
   closeDownTo(0);
 
-  return [
-    ...loose,
-    ...out,
-    ...graph.edges.flatMap((edge) => {
-      const from = ids.get(edge.from);
-      const to = ids.get(edge.to);
-      if (from === undefined || to === undefined) return [];
-      const arrow = edge.confidence === "ambiguous" ? "-.->" : edge.inCycle ? "==>" : "-->";
-      const text = word(edge, level);
-      return [`${from} ${arrow}${text === null ? "" : `|"${text}"|`} ${to}`];
-    }),
-  ];
+  const links: string[] = [];
+  /** No hay flecha gruesa y discontinua: el grosor se le pone aparte, por su posición. */
+  const thick: string[] = [];
+  for (const edge of graph.edges) {
+    const from = ids.get(edge.from);
+    const to = ids.get(edge.to);
+    if (from === undefined || to === undefined) continue;
+    const isDoubtful = edge.confidence !== "exact";
+    if (isDoubtful && edge.inCycle) thick.push(`linkStyle ${links.length} stroke-width:3px`);
+    const arrow = isDoubtful ? "-.->" : edge.inCycle ? "==>" : "-->";
+    const text = word(edge, level);
+    links.push(`${from} ${arrow}${text === null ? "" : `|"${text}"|`} ${to}`);
+  }
+
+  return [...loose, ...out, ...links, ...thick];
 }
 
 function classDiagram(graph: DiagramGraph, level: Level, ids: KeyMap<string>): string[] {
@@ -156,7 +168,7 @@ function classDiagram(graph: DiagramGraph, level: Level, ids: KeyMap<string>): s
     const from = ids.get(edge.from);
     const to = ids.get(edge.to);
     if (from === undefined || to === undefined) return [];
-    const isDoubtful = edge.confidence === "ambiguous";
+    const isDoubtful = edge.confidence !== "exact";
     // Como en UML, la punta va en la base y «implementa» es discontinua.
     const stroke = isDoubtful || edge.kind === "implements" ? ".." : "--";
     const text = [word(edge, level), isDoubtful ? TEXTS.possible : null].filter(Boolean).join(" ");
@@ -183,19 +195,25 @@ function erDiagram(graph: DiagramGraph, level: Level, ids: KeyMap<string>): stri
     const to = ids.get(edge.to);
     if (from === undefined || to === undefined) return [];
     const [left, right] = CARDINALITY[edge.kind] ?? ["}o", "o{"];
-    const stroke = edge.confidence === "ambiguous" ? ".." : "--";
+    const stroke = edge.confidence === "exact" ? "--" : "..";
     return [`${from} ${left}${stroke}${right} ${to} : "${word(edge, level) ?? ""}"`];
   });
   return [...boxes, ...lines];
 }
 
-function written(graph: DiagramGraph, level: Level, ids: KeyMap<string>, notes: string[]) {
+function written(
+  graph: DiagramGraph,
+  level: Level,
+  ids: KeyMap<string>,
+  notes: string[],
+  origin: string | undefined,
+) {
   const [header, body] =
     graph.kind === "classes"
       ? ["classDiagram", classDiagram(graph, level, ids)]
       : graph.kind === "entities"
         ? ["erDiagram", erDiagram(graph, level, ids)]
-        : ["flowchart LR", flowchart(graph, level, ids)];
+        : ["flowchart LR", flowchart(graph, level, ids, origin)];
   const isEmpty = graph.nodes.length === 0;
   return [
     // Un diagrama sin cajas no se ve: el título sí.
@@ -209,7 +227,8 @@ function written(graph: DiagramGraph, level: Level, ids: KeyMap<string>, notes: 
   ].join("\n");
 }
 
-export function renderMermaid(graph: DiagramGraph): string {
+/** `origin`: la caja de la función de partida de un diagrama de llamadas. */
+export function renderMermaid(graph: DiagramGraph, { origin }: { origin?: string } = {}): string {
   const ids = new KeyMap<string>();
   for (const [i, { id }] of graph.nodes.entries()) ids.set(id, `n${i + 1}`);
   const { nodes, edges } = graph.omitted;
@@ -230,10 +249,10 @@ export function renderMermaid(graph: DiagramGraph): string {
       ...(!level.rows && hasRows ? [TEXTS.withoutRows] : []),
       ...(level.cells < FULL ? [TEXTS.shortNames] : []),
     ];
-    text = written(graph, level, ids, notes);
+    text = written(graph, level, ids, notes, origin);
     if (text.length <= LIMIT) return text;
   }
   // Las cajas y las líneas no se quitan.
   const last = LEVELS.at(-1) as Level;
-  return written(graph, last, ids, [...notes, TEXTS.overLimit(LIMIT)]);
+  return written(graph, last, ids, [...notes, TEXTS.overLimit(LIMIT)], origin);
 }

@@ -18,6 +18,11 @@ export interface Claim<T> {
 /** Lo que un archivo dice del proyecto. */
 export type Claims = { [K in SingleKey]?: Claim<string>[] } & {
   [K in ListKey]?: Claim<ValueOf<K>>[];
+} & {
+  /** No es un dato: un `include` de Compose, que no se sigue y se dice. */
+  includes?: Claim<true>[];
+  /** Las de `Directory.Packages.props`, para quien referencia sin versión. */
+  packageVersions?: Claim<{ id: string; version: string | null }>[];
 };
 
 export interface ManifestSource {

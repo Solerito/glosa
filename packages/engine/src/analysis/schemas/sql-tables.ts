@@ -108,6 +108,8 @@ export class SqlSchema {
   private columns = 0;
   private cascades = 0;
   private readonly maxTables: number;
+  /** Se ha visto algo que solo escribe MySQL. */
+  mysql = false;
 
   constructor(maxTables: number) {
     this.maxTables = maxTables;

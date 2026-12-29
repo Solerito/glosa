@@ -103,6 +103,9 @@ const AUTOLINK = /<((?:https?:\/\/|mailto:)[^\s<>`\\]*)>/iy;
 const URL_AT = /(?:https?:\/\/|mailto:|www\.)[^\s<>`\\[\]|$*]*/iy;
 /** Lo que un visor leería como otro signo: `&copy;`, `&#35;`. */
 const ENTITY = /&(?=(?:#\d{1,7}|#[xX][0-9a-fA-F]{1,6}|[a-zA-Z][a-zA-Z0-9]{1,31});)/g;
+/** Lo que va entre el `&` y el `;` de una entidad. */
+const ENTITY_NAME = /^(?:#\d{1,7}|#[xX][0-9a-fA-F]{1,6}|[a-zA-Z][a-zA-Z0-9]{1,31})$/;
+const MAX_ENTITY = 34;
 /** Un `_` que no está entre letras o cifras puede abrir o cerrar cursiva. */
 const LOOSE_UNDERSCORE = /(?<![\p{L}\p{N}])_|_(?![\p{L}\p{N}])/u;
 /** Subrayado de título, raya o separador de tabla. */
@@ -269,13 +272,25 @@ function selfLink(url: string, context: TextContext): string | null {
   return `[${write(url, { ...context, isLabel: true }, null)}](${escaped})`;
 }
 
-/** Los signos del final de una frase no son de la dirección. */
+/** Dónde empieza la entidad que acaba en el `;` de `at`; `-1` si no acaba ninguna. */
+function entityStart(text: string, at: number): number {
+  let from = at - 1;
+  while (from > at - MAX_ENTITY && /[#0-9A-Za-z]/.test(text.charAt(from))) from -= 1;
+  return text.charAt(from) === "&" && ENTITY_NAME.test(text.slice(from + 1, at)) ? from : -1;
+}
+
+/** Los signos del final de una frase no son de la dirección, ni las entidades. */
 function urlEnd(url: string, isWrapped: boolean): string {
   let opened = 0;
   for (const char of url) opened += char === "(" ? 1 : char === ")" ? -1 : 0;
   let end = url.length;
   while (end > 0) {
     const char = url.charAt(end - 1);
+    const entity = char === ";" ? entityStart(url, end - 1) : -1;
+    if (entity >= 0) {
+      end = entity;
+      continue;
+    }
     if (char === ")" && opened < 0) opened += 1;
     else if (!".,;:!?'\"".includes(char) && !(char === "_" && isWrapped)) break;
     end -= 1;
@@ -321,6 +336,13 @@ function write(text: string, context: TextContext, prefixes: readonly string[] |
         continue;
       }
       if (source.startsWith("#")) parts.push("\\");
+      // Seguido de su párrafo, un `2)` detrás de una lista abre otra, y su `#` sería un título.
+      const marked = markerLength(source);
+      if (marked > 0 && source.charAt(marked) === "#") {
+        parts.push(`${source.slice(0, marked)}\\`);
+        at += marked;
+        continue;
+      }
     }
     if (char === "\n") {
       line += 1;
@@ -350,8 +372,8 @@ function write(text: string, context: TextContext, prefixes: readonly string[] |
       const isPath = (paths[path]?.start ?? Number.POSITIVE_INFINITY) <= at;
       const isGlob =
         isWord(charBefore(text, at)) && text.charAt(at + 2) === "." && isWord(charAt(text, at + 3));
-      // `\*` y `\_` son el signo, como en Markdown; en una ruta, la barra es de verdad.
-      if ((sign === "*" || sign === "_") && !isPath && !isGlob) {
+      // `\*` y `\_` son el signo, como en Markdown; en una ruta o en un ejemplo, la barra es de verdad.
+      if ((sign === "*" || sign === "_") && !isPath && !isGlob && !context.isLiteral) {
         parts.push(`\\${sign}`);
         at += 2;
         continue;
@@ -734,9 +756,28 @@ function render(found: readonly Block[], context: TextContext): string {
 export const blocks = (text: string, context: TextContext = {}, info = ""): string =>
   render(parse(text, info, context.isGlued), context);
 
-/** Si hay algo entre vallas. */
-export const hasFence = (text: string): boolean =>
-  parse(text).some((block) => block.kind === "code" && block.isFence);
+/** Un acento grave suelto, sin barra delante. */
+const LONE_BACKTICK = /(?<![\\`])`(?!`)/g;
+
+/**
+ * Si este código deja abierto un texto de varias líneas: comillas triples, `@"` de C# o una
+ * plantilla entre acentos graves.
+ */
+function leavesStringOpen(code: string): boolean {
+  const isOdd = (quote: string) => (code.split(quote).length - 1) % 2 === 1;
+  if (isOdd('"""') || isOdd("'''")) return true;
+  const verbatim = code.lastIndexOf('@"');
+  if (verbatim >= 0 && (code.slice(verbatim + 2).split('"').length - 1) % 2 === 0) return true;
+  return (code.match(LONE_BACKTICK)?.length ?? 0) % 2 === 1;
+}
+
+/** Si hay algo entre vallas. Una que va dentro de un texto del código de encima no lo es. */
+export function hasFence(text: string): boolean {
+  const lines = clean(text).split("\n");
+  const first = lines.findIndex((line) => /^(?:```|~~~)/.test(line.trim()));
+  if (first < 0 || leavesStringOpen(lines.slice(0, first).join("\n"))) return false;
+  return parse(text).some((block) => block.kind === "code" && block.isFence);
+}
 
 /**
  * El primer párrafo, en una línea para ir detrás de una etiqueta, y lo demás en sus bloques. Si no

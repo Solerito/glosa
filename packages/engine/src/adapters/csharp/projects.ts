@@ -25,6 +25,8 @@ interface Projects {
   units: Map<string, ProjectUnit & { packages: Set<string> }>;
   folders: Map<string, string>;
   items: Map<FilePath, Items>;
+  /** Los nombres que, por su ruta, declaran los archivos generados. Se calcula al pedirlo. */
+  generated?: Set<string>;
 }
 
 const known = new WeakMap<ProjectIndex, Projects>();
@@ -165,6 +167,74 @@ export function unitOf(path: FilePath, index: ProjectIndex): ProjectUnit {
 const isWithin = (name: string, root: string): boolean =>
   name === root || (name.startsWith(root) && name.charAt(root.length) === ".");
 
+/** De un archivo generado, el nombre del tipo que suele declarar va delante de esto. */
+const GENERATED = [".designer.cs", ".g.cs", ".generated.cs"];
+
+/** Un nombre de carpeta, como lo escribe .NET en un espacio de nombres. */
+const identifier = (name: string): string =>
+  name.replace(/[^\p{L}\p{M}\p{N}_.]/gu, "_").replace(/^(?=\p{N})/u, "_");
+
+/** El espacio de nombres raíz de un proyecto, o `null` si habría que calcularlo. */
+function rootNamespace(index: ProjectIndex, path: FilePath): string | null {
+  const text = withoutComments((index.readConfig(path) ?? "").slice(0, MAX_TEXT));
+  const open = "<RootNamespace>";
+  const at = text.indexOf(open);
+  if (at < 0) {
+    return path.slice(path.lastIndexOf("/") + 1, -".csproj".length).replaceAll(" ", "_");
+  }
+  const close = text.indexOf("<", at + open.length);
+  const value = close < 0 ? "" : text.slice(at + open.length, close).trim();
+  return value === "" || value.length > MAX_VALUE || /[&$@%]/.test(value) ? null : value;
+}
+
+/**
+ * Los archivos generados no se leen, así que lo que declaran se saca de dónde están, como lo nombra
+ * .NET: la raíz del proyecto más las carpetas. Solo sirve para no llamar paquete a algo propio.
+ */
+function generatedNames(projects: Projects, index: ProjectIndex): Set<string> {
+  if (projects.generated) return projects.generated;
+  const names = new Set<string>();
+  const roots = new Map<FilePath, string | null>();
+  const spaces = new Map<string, string[]>();
+  let seen = 0;
+  for (const path of index.paths()) {
+    const lower = path.toLowerCase();
+    const suffix = GENERATED.find((end) => lower.endsWith(end));
+    if (!suffix) continue;
+    seen += 1;
+    if (seen > MAX_ITEMS) break;
+    const project = folderFor(projects, path);
+    const folder = folderOf(path);
+    let own = spaces.get(folder);
+    if (!own) {
+      own = [];
+      const inside = folder.slice(project ? project.length + 1 : 0);
+      const parts = inside === "" ? [] : inside.split("/").slice(0, MAX_NAME_PARTS);
+      for (const file of projects.files.get(project) ?? []) {
+        let root = roots.get(file);
+        if (root === undefined) {
+          root = rootNamespace(index, file);
+          roots.set(file, root);
+        }
+        if (root === null) continue;
+        // También los que lo contienen, desde la raíz.
+        let space = root;
+        names.add(space);
+        for (const part of parts) {
+          space += `.${identifier(part)}`;
+          names.add(space);
+        }
+        own.push(space);
+      }
+      spaces.set(folder, own);
+    }
+    const type = path.slice(path.lastIndexOf("/") + 1, -suffix.length);
+    for (const space of own) names.add(`${space}.${type}`);
+  }
+  projects.generated = names;
+  return names;
+}
+
 /**
  * Lo que un `using` trae de fuera. Un espacio de nombres del proyecto no lleva a ningún archivo por
  * sí solo: las relaciones salen de los tipos que se nombran (R3). Si lo abierto es un tipo de uno
@@ -180,6 +250,7 @@ export function resolveImport(
   }
   if (isWithin(specifier, "System")) return { kind: "external", packageName: null };
   const projects = projectsOf(index);
+  if (generatedNames(projects, index).has(specifier)) return { kind: "modules", ids: [] };
   const { packages } = unitFor(projects, index, folderFor(projects, from));
   // Se prueban sus comienzos, del más largo al más corto, y no cada paquete: el coste es el del
   // nombre, que es lo que el enlazador ya gasta en `Steps` al pedirlo.

@@ -1,5 +1,6 @@
-// Docker Compose: sus servicios y los nombres de las variables `${…}` que pide. Nunca sus valores,
-// ni se sigue `extends` o `include`. El árbol no se convierte a objetos: se recorre.
+// Docker Compose: sus servicios y los nombres de las variables que pide. Nunca sus valores. `extends`
+// se sigue dentro del mismo archivo; `include` no, y se apunta. El árbol no se convierte a objetos:
+// se recorre.
 import {
   Composer,
   type Document,
@@ -17,7 +18,7 @@ import { composeRead } from "../../model/conventions";
 import type { FilePath } from "../../model/project";
 import type { Looked } from "./manifests";
 import { folderOf } from "./merge";
-import type { Claims, ManifestReader } from "./reader";
+import type { Claims, ManifestReader, ManifestSource } from "./reader";
 import { spansOf } from "./text";
 
 /**
@@ -50,7 +51,7 @@ function parse(text: string): Document.Parsed[] | null {
 
 /** De un mapa, lo que decide si `up` arranca un servicio, con lo que hereda con `<<`. */
 type Settings = Map<string, unknown>;
-const SETTINGS = new Set(["profiles", "scale", "deploy", "replicas"]);
+const SETTINGS = new Set(["profiles", "scale", "deploy", "replicas", "extends", "service", "file"]);
 
 interface Walked {
   /** Los escalares que son valores, en orden. */
@@ -149,20 +150,23 @@ const NAME = /[A-Za-z_]\w*/y;
 /** Lo que puede seguir al nombre dentro de las llaves. */
 const AFTER_NAME = /\}|:?[-?+]/y;
 
-/** Los `${NOMBRE}` de un trozo, incluidos los anidados. `$$` es un `$` escrito. */
+/** Los `$NOMBRE` y `${NOMBRE}` de un trozo, incluidos los anidados. `$$` es un `$` escrito. */
 function variables(raw: string): { name: string; start: number; end: number }[] {
   const found = [];
   for (let at = raw.indexOf("$"), next = 0; at >= 0; at = raw.indexOf("$", next)) {
     next = at + (raw.charAt(at + 1) === "$" ? 2 : 1);
-    if (raw.charAt(at + 1) !== "{") continue;
-    NAME.lastIndex = at + 2;
+    const isBraced = raw.charAt(at + 1) === "{";
+    NAME.lastIndex = at + (isBraced ? 2 : 1);
     const name = NAME.exec(raw)?.[0];
     if (name === undefined) continue;
-    const end = at + 2 + name.length;
-    AFTER_NAME.lastIndex = end;
-    if (!AFTER_NAME.test(raw)) continue;
-    // El trozo llega hasta la llave si va pegada: lo que sigue a `:-` es un valor.
-    found.push({ name, start: at, end: raw.charAt(end) === "}" ? end + 1 : end });
+    let end = at + (isBraced ? 2 : 1) + name.length;
+    if (isBraced) {
+      AFTER_NAME.lastIndex = end;
+      if (!AFTER_NAME.test(raw)) continue;
+      // El trozo llega hasta la llave si va pegada: lo que sigue a `:-` es un valor.
+      if (raw.charAt(end) === "}") end += 1;
+    }
+    found.push({ name, start: at, end });
   }
   return found;
 }
@@ -185,6 +189,8 @@ function servicesOf(root: unknown, anchors: Map<string, Node>): YAMLMap["items"]
 export interface Layer {
   /** `!reset` u `!override` sobre el servicio: lo anterior no cuenta. */
   fresh?: true;
+  /** `!reset` sobre el servicio: ya no está. */
+  gone?: true;
   /** Los perfiles se suman; con `replaces`, quitan los anteriores. */
   profiles?: { any: boolean; replaces: boolean };
   /** `zero`: cero copias. `some`: otra cosa, o no se sabe. `unset`: se quitan las anteriores. */
@@ -207,9 +213,10 @@ function copiesOf(node: unknown): Copies | undefined {
 function layerOf(service: unknown, walked: Walked): Layer {
   const resolve = (node: unknown) => walked.targets.get(node) ?? node;
   const node = resolve(service);
-  const layer: Layer = isReset(node) || isOverride(node) ? { fresh: true } : {};
+  if (isReset(node)) return { fresh: true, gone: true };
+  const layer: Layer = isOverride(node) ? { fresh: true } : {};
   const settings = walked.settings.get(node);
-  if (isReset(node) || !settings) return layer;
+  if (!settings) return layer;
 
   const profiles = resolve(settings.get("profiles"));
   if (profiles !== undefined) {
@@ -226,9 +233,58 @@ function layerOf(service: unknown, walked: Walked): Layer {
   return layer;
 }
 
+/**
+ * De qué servicio de este archivo hereda con `extends`. `null`: lo quita. `undefined`: no lo dice, o
+ * es de otro archivo y no se sigue.
+ */
+function baseOf(service: unknown, walked: Walked, file: string): string | null | undefined {
+  const resolve = (node: unknown) => walked.targets.get(node) ?? node;
+  const written = resolve(walked.settings.get(resolve(service))?.get("extends"));
+  if (isReset(written)) return null;
+  let name = written;
+  if (isMap(written)) {
+    const inside = walked.settings.get(written);
+    const from = resolve(inside?.get("file"));
+    const isOwn = isScalar(from) && (from.value === file || from.value === `./${file}`);
+    if (from !== undefined && !isOwn) return undefined;
+    name = resolve(inside?.get("service"));
+  }
+  return isScalar(name) && typeof name.value === "string" ? name.value.trim() : undefined;
+}
+
+/**
+ * Cada servicio con lo que hereda. Un nombre que no está no añade nada, y un ciclo se corta. Cada
+ * cadena se recorre una vez: lo ya resuelto no se vuelve a mirar.
+ */
+function extended(own: ReadonlyMap<string, Layer>, bases: ReadonlyMap<string, string>) {
+  const done = new Map<string, Layer>();
+  for (const first of own.keys()) {
+    const chain = new Set<string>();
+    let at: string | undefined = first;
+    while (at !== undefined && own.has(at) && !done.has(at) && !chain.has(at)) {
+      chain.add(at);
+      at = bases.get(at);
+    }
+    let base = at === undefined ? undefined : done.get(at);
+    for (const name of [...chain].reverse()) {
+      const layer = own.get(name) as Layer;
+      if (base && !base.gone && !layer.gone) {
+        // Lo que se hereda no quita lo de otros archivos: eso lo dice el propio servicio.
+        const { fresh: _, ...inherited } = base;
+        const { fresh, ...written } = layer;
+        base = { ...join(inherited, written), ...(fresh && { fresh }) };
+      } else base = layer;
+      done.set(name, base);
+    }
+  }
+  return done;
+}
+
 /** Como junta Compose dos documentos: `after` sobre `before`. */
 function join(before: Layer | undefined, after: Layer): Layer {
   if (!before || after.fresh) return after;
+  // Quitado antes y declarado otra vez: vuelve sin lo que tenía.
+  if (before.gone) return { ...after, fresh: true };
   const joined: Layer = { ...before, ...after };
   if (before.profiles && after.profiles && !after.profiles.replaces) {
     const { any, replaces } = before.profiles;
@@ -247,8 +303,8 @@ type Service = { kind: "service" | "dockerfile"; name: string; layer?: Layer; on
 
 /**
  * Pone `onDemand` en los servicios que `up` lee y no arranca solo, juntando en cada carpeta el
- * archivo principal y su ajuste. Lo de los demás archivos no cuenta. `present`: los que hay, se
- * hayan podido leer o no.
+ * archivo principal y su ajuste, y saca los que `!reset` quita. Lo de los demás archivos no cuenta.
+ * `present`: los que hay, se hayan podido leer o no.
  */
 export function withOnDemand(looked: readonly Looked[], present: ReadonlySet<FilePath>): Looked[] {
   const byPath = new Map(looked.map((one) => [one.path, one]));
@@ -273,33 +329,54 @@ export function withOnDemand(looked: readonly Looked[], present: ReadonlySet<Fil
     const { docker } = one.claims;
     if (!docker) return one;
     const joined = read.get(one.path);
-    const claims = docker.map(({ value, span }) => {
+    const claims = docker.flatMap(({ value, span }) => {
       const { layer, ...service } = value as Service;
       const layered = joined?.get(service.name);
+      if (layer?.gone || layered?.gone) return [];
       const onDemand = layered && isOnDemand(layered) ? { onDemand: true as const } : {};
-      return { value: { ...service, ...onDemand }, span };
+      return [{ value: { ...service, ...onDemand }, span }];
     });
     return { ...one, claims: { ...one.claims, docker: claims } };
   });
 }
 
-function read(text: string): Claims | null {
+/** La clave `include` de la raíz, si trae algo. */
+function includeKey(root: unknown, walked: Walked) {
+  if (!isMap(root)) return null;
+  for (const { key, value } of root.items) {
+    if (!isScalar(key) || key.value !== "include") continue;
+    const list = walked.targets.get(value) ?? value;
+    const isEmpty = isSeq(list) ? list.items.length === 0 : isScalar(list) && !list.value;
+    return isEmpty ? null : key;
+  }
+  return null;
+}
+
+function read({ path, text }: ManifestSource): Claims | null {
   const documents = parse(text);
   if (!documents) return null;
   const spans = spansOf(text);
   const claims: Claims = { docker: [], environment: [] };
   const services: { name: string; span: ReturnType<typeof spans> }[] = [];
   const layers = new Map<string, Layer>();
+  const bases = new Map<string, string>();
+  const file = path.slice(path.lastIndexOf("/") + 1);
   for (const { contents } of documents) {
     const walked = walk(contents);
     if (!walked) return null;
+    const include = includeKey(contents, walked)?.range;
+    if (include) claims.includes = [{ value: true, span: spans(include[0], include[1]) }];
     for (const { key, value } of servicesOf(contents, walked.anchors)) {
       // `<<` mezcla otro mapa: no es un servicio.
       if (!isScalar(key) || typeof key.value !== "string" || !key.range) continue;
       const name = key.value.trim();
       if (name === "" || name === "<<" || name.includes("$")) continue;
       services.push({ name, span: spans(key.range[0], key.range[1]) });
-      layers.set(name, join(layers.get(name), layerOf(value, walked)));
+      const layer = layerOf(value, walked);
+      layers.set(name, join(layers.get(name), layer));
+      const base = baseOf(value, walked, file);
+      if (layer.fresh || base === null) bases.delete(name);
+      if (base) bases.set(name, base);
     }
     for (const { range } of walked.values) {
       if (!range) continue;
@@ -313,8 +390,9 @@ function read(text: string): Claims | null {
     }
   }
   // La capa va con el servicio hasta que se juntan los archivos de la carpeta.
+  const resolved = extended(layers, bases);
   claims.docker = services.map(({ name, span }) => {
-    const value: Service = { kind: "service", name, layer: layers.get(name) as Layer };
+    const value: Service = { kind: "service", name, layer: resolved.get(name) as Layer };
     return { value, span };
   });
   return claims;
@@ -326,5 +404,5 @@ export const compose: ManifestReader = {
   names: ["compose.yaml", "docker-compose.yml"],
   matches: (name) => FILE.test(name),
   gives: ["docker", "environment"],
-  read: ({ text }) => read(text),
+  read,
 };

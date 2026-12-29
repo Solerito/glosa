@@ -49,6 +49,8 @@ const SHAPES = new Set([
   ...["GEOMETRY", "POINT", "LINESTRING", "POLYGON", "MULTIPOINT", "MULTILINESTRING"],
   ...["MULTIPOLYGON", "GEOMETRYCOLLECTION"],
 ]);
+/** Lo que sigue a `ENGINE =` en MySQL. */
+const ENGINES = new Set(FOLLOWERS.get("ENGINE"));
 /** Las que van entre la clase de un índice y su paréntesis, sin ser su nombre. */
 const INDEX_WORDS = ["KEY", "INDEX", "CLUSTERED", "NONCLUSTERED", "COLUMNSTORE"];
 /** Lo que sigue al nombre de una columna y no al de un índice: `key check (…)`. */
@@ -99,6 +101,7 @@ class Reader {
 
   apply({ tokens, tooLong }: Statement): void {
     this.locate(tokens);
+    this.schema.mysql ||= isMysql(tokens, this.report.text);
     if (tooLong) {
       this.problem("statement");
       return;
@@ -763,15 +766,23 @@ class Reader {
     }
   }
 
-  /** Solo con `CASCADE` se lleva sus tablas; sin él, un esquema con tablas no se puede borrar. */
+  /**
+   * Con `CASCADE` se lleva sus tablas. Sin él, un esquema con tablas no se puede borrar, salvo en
+   * MySQL, donde no existe esa palabra: allí se van las que se escriben con ese esquema.
+   */
   private dropSchemas(cursor: Cursor): void {
     cursor.take("IF", "EXISTS");
     const rest = cursor.rest();
-    if (!rest.some(({ upper }) => upper === "CASCADE")) return;
+    const has = (word: string) => rest.some(({ upper }) => upper === word);
+    const cascades = has("CASCADE");
+    if (!cascades && (has("RESTRICT") || !this.schema.mysql)) return;
     for (const item of commaItems(rest)) {
       const name = new Cursor(item).identifier();
+      if (name === null) continue;
       // Delante de un nombre cualquiera, `refOf` sabe cuál es el esquema por defecto.
-      if (name !== null) this.schema.dropSchema(refOf([name, ""], false).schema);
+      const { schema } = refOf([name, ""], false);
+      // En MySQL, una tabla sin esquema no se sabe de cuál es.
+      if (cascades || schema !== null) this.schema.dropSchema(schema);
     }
   }
 
@@ -817,6 +828,17 @@ class Reader {
   }
 }
 
+/** Un nombre entre comillas invertidas, `AUTO_INCREMENT` o `ENGINE=InnoDB`. */
+const isMysql = (tokens: readonly Token[], text: string): boolean =>
+  tokens.some(({ kind, upper, start }, at) =>
+    kind === "name"
+      ? text.charAt(start) === "`"
+      : upper === "AUTO_INCREMENT" ||
+        (upper === "ENGINE" &&
+          isSign(tokens[at + 1], "=") &&
+          ENGINES.has(tokens[at + 2]?.upper ?? "")),
+  );
+
 /** Si una cadena lleva dentro SQL que toca las tablas. */
 const hidesSql = (tokens: readonly Token[]): boolean =>
   tokens.some(({ kind, text }) => kind === "string" && TOUCHES_TABLES.test(text));
@@ -828,14 +850,18 @@ function keepSchema(from: Ref, to: Ref): Ref {
 }
 
 /**
- * `INDEX ix CLUSTERED …`, `INDEX ix UNIQUE NONCLUSTERED …` o `INDEX ix UNIQUE (…)`, de SQL Server.
- * Solo con `INDEX`: una columna sí puede llamarse `key`.
+ * `INDEX ix CLUSTERED …`, `INDEX ix UNIQUE NONCLUSTERED …`, `INDEX ix HASH (…)` o
+ * `INDEX ix UNIQUE (…)`, de SQL Server. Solo con `INDEX`: una columna sí puede llamarse `key`.
  */
 function isInlineIndex(cursor: Cursor): boolean {
   if (!cursor.is("INDEX") || !isNameToken(cursor.peek(1))) return false;
   const isUnique = cursor.is("UNIQUE", 2);
   const at = isUnique ? 3 : 2;
-  return CLUSTERING.some((word) => cursor.is(word, at)) || (isUnique && cursor.sign("(", at));
+  return (
+    CLUSTERING.some((word) => cursor.is(word, at)) ||
+    (cursor.is("HASH", at) && cursor.sign("(", at + 1)) ||
+    (isUnique && cursor.sign("(", at))
+  );
 }
 
 /** Si lo que empieza aquí es una restricción y no una columna. */

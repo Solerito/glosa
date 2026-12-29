@@ -116,6 +116,12 @@ function runs(draft: Draft, script: string, manager: ReturnType<ManagerOf>): str
   return `${manager.name} run ${script}`;
 }
 
+const isPyproject = ({ path }: SourceRef) =>
+  path.slice(path.lastIndexOf("/") + 1).toLowerCase() === "pyproject.toml";
+
+const pdmRuns = (script: string): string | null =>
+  SAFE_SCRIPT.test(script) ? `pdm run ${script}` : null;
+
 export function usage(model: ProjectModel, managerOf: ManagerOf): Draft {
   const { facts } = model;
   const draft = new Draft();
@@ -216,7 +222,10 @@ export function tests(model: ProjectModel, managerOf: ManagerOf): Draft {
       if (script === null) unknown.push(one);
       else {
         draft.datum(script, one.item.sources, one.item.conflict);
-        const command = runs(draft, script, manager);
+        // Los de un `pyproject.toml` son de PDM: el gestor de Node de encima no los lanza.
+        const command = one.sources.every(isPyproject)
+          ? pdmRuns(script)
+          : runs(draft, script, manager);
         how =
           command === null
             ? `${TEXTS.scriptNamed} ${codeSpan(script, true)}`

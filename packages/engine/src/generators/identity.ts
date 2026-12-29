@@ -27,6 +27,10 @@ export const nameKey = ({ qualifiedName, kind, modifiers }: SymbolNode): string 
     TYPES.has(kind) ? [qualifiedName] : [qualifiedName, kind, modifiers.includes("static")],
   );
 
+/** Una función decorada que se llama `_`: el nombre dice que no importa, así que no es sobrecarga. */
+export const isAnonymous = ({ name, decorators }: SymbolNode): boolean =>
+  name === "_" && decorators.length > 0;
+
 /**
  * La identidad de cada símbolo: las declaraciones con la misma son uno. Juntas van las sobrecargas y
  * los tipos declarados en partes; `Result` y `Result<T>` son dos, con sus miembros. Una función
@@ -59,10 +63,9 @@ export function symbolKeys(symbols: readonly SymbolNode[]): Map<SymbolId, string
   };
   return new Map(
     symbols.map((symbol) => {
-      const { id, moduleId, kind, name, decorators } = symbol;
-      const isAnonymous = name === "_" && decorators.length > 0;
+      const { id, moduleId, kind } = symbol;
       const key = [moduleId, nameKey(symbol), kind, nestingOf(symbol)];
-      return [id, JSON.stringify(isAnonymous ? [...key, id] : key)];
+      return [id, JSON.stringify(isAnonymous(symbol) ? [...key, id] : key)];
     }),
   );
 }

@@ -2,7 +2,7 @@
 import { isInExampleFolder } from "../../model/conventions";
 import type { Diagnostic, FilePath, FileRecord } from "../../model/project";
 import { compose } from "./compose";
-import { csproj } from "./csproj";
+import { centralPackages, csproj } from "./csproj";
 import { envExample } from "./env-example";
 import { licenseFile } from "./license";
 import { packageJson } from "./package-json";
@@ -17,6 +17,7 @@ export const READERS: readonly ManifestReader[] = [
   pyproject,
   requirements,
   csproj,
+  centralPackages,
   compose,
   dockerfile,
   envExample,

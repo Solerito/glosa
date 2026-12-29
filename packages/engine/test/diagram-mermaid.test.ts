@@ -41,7 +41,7 @@ function lineText(drawn: DiagramGraph, line: DiagramGraph["edges"][number]): str
   const words: Record<string, string> = { implements: "implementa", instantiates: "crea" };
   const own = line.label === null ? (words[line.kind] ?? "") : fitLabel(line.label);
   const text = [own, line.weight > 1 ? `×${line.weight}` : ""].filter(Boolean).join(" ");
-  const isDoubtful = drawn.kind === "classes" && line.confidence === "ambiguous";
+  const isDoubtful = drawn.kind === "classes" && line.confidence !== "exact";
   return [text, isDoubtful ? "posible" : ""].filter(Boolean).join(" ");
 }
 

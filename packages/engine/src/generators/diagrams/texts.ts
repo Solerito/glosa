@@ -41,6 +41,8 @@ export const DIAGRAM_TEXTS = {
   },
   possible: "posible",
   cycle: "en un ciclo",
+  origin: "función de partida",
+  originKey: "Doble borde: la función de partida.",
   weights: "×N: cuántas relaciones representa",
   withoutRows: "Sin las filas de las cajas: no caben en el límite de Mermaid.",
   shortNames: "Nombres acortados: no caben en el límite de Mermaid.",

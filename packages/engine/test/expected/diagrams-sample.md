@@ -33,8 +33,7 @@ Cajas
   m:src/services/appointments.ts en g:src/services
   m:src/services/inventory.ts en g:src/services
   m:src/services/invoices.ts en g:src/services
-  x:System.Collections.Concurrent
-  x:System.Globalization
+  x:System
   x:dataclasses
   x:express
   x:fastapi
@@ -47,10 +46,10 @@ Líneas
   m:services/estimates/app/main.py -> x:pydantic
   m:services/estimates/app/pricing.py -> m:services/estimates/app/catalog.py
   m:services/estimates/app/pricing.py -> x:dataclasses
-  m:services/notices/NoticeBoard.cs -> x:System.Collections.Concurrent
+  m:services/notices/NoticeBoard.cs -> x:System
   m:services/notices/NoticeEndpoints.cs -> m:services/notices/NoticeBoard.cs
   m:services/notices/NoticeEndpoints.cs -> m:services/notices/NoticeText.cs
-  m:services/notices/NoticeText.cs -> x:System.Globalization
+  m:services/notices/NoticeText.cs -> x:System
   m:services/notices/Program.cs -> m:services/notices/NoticeBoard.cs
   m:services/notices/Program.cs -> m:services/notices/NoticeEndpoints.cs
   m:src/app.ts -> m:src/domain/errors.ts

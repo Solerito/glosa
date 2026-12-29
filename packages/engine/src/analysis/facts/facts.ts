@@ -3,6 +3,7 @@
 import { LANGUAGE_NAMES } from "../../model/conventions";
 import type { Diagnostic, FilePath, FileRecord, ProjectFacts } from "../../model/project";
 import { withOnDemand } from "./compose";
+import { withCentralVersions } from "./csproj";
 import { languageClaim, MANAGERS } from "./known";
 import {
   byDepth,
@@ -59,6 +60,14 @@ function withoutBareVersions(stack: Sourced<ValueOf<"stack">>[]): Sourced<ValueO
   return stack.filter((claim) => claim.value.version !== null || !versioned.has(id(claim)));
 }
 
+/** Lo mismo con las pruebas: sin script no añade nada si en su carpeta se sabe cuál la lanza. */
+function withoutBareScripts(tests: Sourced<ValueOf<"tests">>[]): Sourced<ValueOf<"tests">>[] {
+  const id = ({ value, source }: Sourced<ValueOf<"tests">>) =>
+    JSON.stringify([value.framework, folderOf(source.path)]);
+  const launched = new Set(tests.flatMap((one) => (one.value.script === null ? [] : [id(one)])));
+  return tests.filter((one) => one.value.script !== null || !launched.has(id(one)));
+}
+
 /** Un archivo de bloqueo confirma el gestor que un `package.json` de su carpeta da con versión. */
 function withFolderVersions(
   managers: Sourced<ValueOf<"packageManager">>[],
@@ -107,7 +116,9 @@ export function extractFacts({ files, sources, redact }: FactsInput): {
   const counted = files.filter(counts).sort(byDepth);
   const entries = manifestEntries(counted);
   const { looked: read, diagnostics } = readAll(entries, sources);
-  const looked = withOnDemand(read, new Set(entries.map(({ file }) => file.path)));
+  const paths = files.map(({ path }) => path);
+  const versioned = withCentralVersions(read, paths);
+  const looked = withOnDemand(versioned, new Set(entries.map(({ file }) => file.path)));
   // Lo de prueba no habla del proyecto, salvo de con qué se prueba.
   const own = counted.filter((file) => !file.isTest);
   const ownLooked = looked.filter(({ isTest }) => !isTest);
@@ -222,8 +233,18 @@ export function extractFacts({ files, sources, redact }: FactsInput): {
         value.kind === "dockerfile" ? value : untouched(path, value),
       ),
     ),
-    tests: list("tests", all("tests", cleanFields)),
+    tests: list("tests", withoutBareScripts(all("tests", cleanFields))),
     structure: structureFact(contents, folderManifests),
   };
+  for (const { path, claims } of ownLooked) {
+    for (const { span } of claims.includes ?? []) {
+      diagnostics.push({
+        severity: "info",
+        code: "limit-reached",
+        params: { limit: "compose-include", path },
+        at: { path, span },
+      });
+    }
+  }
   return { facts, diagnostics };
 }

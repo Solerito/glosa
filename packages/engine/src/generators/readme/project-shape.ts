@@ -4,9 +4,10 @@ import type { Endpoint, ProjectModel, SourceRef } from "../../model/project";
 import { codeSpan, table } from "../markdown";
 import { CERTAINTY } from "../texts";
 import { unreadSources } from "../unread";
-import { cell, Draft, enumerate, lookedIn } from "./draft";
+import { cell, codes, Draft, enumerate, lookedIn } from "./draft";
 import {
   folderHeading,
+  folderOf,
   groupByFolder,
   type Item,
   itemsOf,
@@ -111,6 +112,29 @@ function split(folder: string, placed: readonly Service[], present: ReadonlySet<
   return { lifted, onDemand, rest };
 }
 
+/** Los archivos de Compose con un `include`, que no se sigue. */
+const withInclude = ({ diagnostics }: ProjectModel): SourceRef[] =>
+  diagnostics.flatMap(({ code, params, at }) =>
+    code === "limit-reached" && params.limit === "compose-include" && at?.span
+      ? [{ path: at.path, span: at.span }]
+      : [],
+  );
+
+/** Las carpetas en las que `up` lee un archivo con `include`: allí no se sabe qué más levanta. */
+function unknownFolders(included: readonly SourceRef[], present: ReadonlySet<string>): Set<string> {
+  const found = new Set<string>();
+  for (const { path } of included) {
+    const folder = folderOf(path);
+    const inFolder = (name: string) => (folder === "" ? name : `${folder}/${name}`);
+    if (
+      composeRead((name) => present.has(inFolder(name))).some((name) => inFolder(name) === path)
+    ) {
+      found.add(folder);
+    }
+  }
+  return found;
+}
+
 /**
  * `all`: todos, que son los que deciden si hay orden. `shown`: los que caben, que son las filas.
  */
@@ -119,6 +143,7 @@ function services(
   all: readonly Service[],
   shown: readonly Service[],
   present: ReadonlySet<string>,
+  unknown: ReadonlySet<string>,
 ): void {
   const groups = groupByFolder(shown);
   const whole = groupByFolder(all);
@@ -139,7 +164,13 @@ function services(
   for (const [folder, own] of groups) {
     folderHeading(draft, folder, groups);
     const { lifted, onDemand, rest } = split(folder, whole.get(folder) ?? [], present);
+    const isUnknown = unknown.has(folder);
     if (lifted.length === 0 && onDemand.length === 0) {
+      // Lo puede traer el `include`: no se dice que la orden no lo encuentre.
+      if (isUnknown) {
+        write(rest);
+        continue;
+      }
       lost.push(folder);
       for (const { sources } of own) lostFiles.push(...pathsOf(sources));
       write(rest);
@@ -151,7 +182,7 @@ function services(
       write(lifted);
     }
     write(onDemand, TEXTS.onDemand);
-    write(rest, TEXTS.notLifted);
+    write(rest, isUnknown ? TEXTS.otherFiles : TEXTS.notLifted);
   }
   if (lost.length === 0) return;
   const [before, after] = TEXTS.noCompose;
@@ -182,8 +213,15 @@ export function docker(model: ProjectModel): Draft {
   // Detrás de un `###`, los Dockerfiles parecerían de esa carpeta.
   const hasHeadings = shown.some(({ folder }) => folder !== "");
   if (hasHeadings) dockerfiles(draft, shownFiles);
-  services(draft, placed, shown, presentFiles(model));
+  const present = presentFiles(model);
+  const included = withInclude(model);
+  services(draft, placed, shown, present, unknownFolders(included, present));
   if (!hasHeadings) dockerfiles(draft, shownFiles);
+  if (included.length > 0) {
+    for (const source of included) draft.datum(source.path, [source]);
+    const [before, after] = TEXTS.includeNotFollowed;
+    draft.ask(before, ...codes(pathsOf(included)), after);
+  }
   return draft;
 }
 

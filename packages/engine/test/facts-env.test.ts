@@ -63,6 +63,7 @@ describe("R18: variables", () => {
       [{ name: "OUTER", hasExample: false }, "compose.yaml:7"],
       [{ name: "INNER", hasExample: false }, "compose.yaml:7"],
       [{ name: "ALT", hasExample: false }, "compose.yaml:9"],
+      [{ name: "SIN_LLAVES", hasExample: false }, "compose.yaml:9"],
       [{ name: "IN_BLOCK", hasExample: false }, "compose.yaml:11"],
     ]);
     expect(published(model)).not.toContain("SENTINELA");

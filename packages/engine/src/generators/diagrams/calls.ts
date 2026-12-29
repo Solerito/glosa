@@ -2,6 +2,7 @@
 // Las cajas son las que se alcanzan; las líneas, todas las llamadas que hay entre ellas.
 import type { DiagramGraph } from "../../model/output";
 import type { ProjectModel, SymbolKind, SymbolNode } from "../../model/project";
+import { isAnonymous } from "../identity";
 import { assemble, type Box, emptyGraph, type Line, Lines } from "./graph";
 import { KeyMap } from "./key-map";
 import { folderOf, modulesInScope } from "./scope";
@@ -11,7 +12,8 @@ const CALLABLE: ReadonlySet<SymbolKind> = new Set(["function", "method", "constr
 
 /**
  * Las que se llaman igual en el mismo sitio son sobrecargas: una sola, la primera escrita, que es a
- * la que apunta el análisis. Devuelve cada una con los identificadores de todas.
+ * la que apunta el análisis. Las `_` decoradas son cada una la suya. Devuelve cada una con los
+ * identificadores de todas.
  */
 function overloads(symbols: readonly SymbolNode[]): { first: SymbolNode; ids: string[] }[] {
   const places = new KeyMap<{ first: SymbolNode; ids: string[] }>();
@@ -21,7 +23,8 @@ function overloads(symbols: readonly SymbolNode[]): { first: SymbolNode; ids: st
     const isStatic = modifiers.includes("static");
     // Con la longitud del nombre por delante no se confunden dos sitios. Sin `JSON.stringify`: son
     // decenas de miles.
-    const key = `${kind} ${isStatic} ${name.length} ${name}${parentId ?? moduleId}`;
+    const own = isAnonymous(symbol) ? id : (parentId ?? moduleId);
+    const key = `${kind} ${isStatic} ${name.length} ${name}${own}`;
     let place = places.get(key);
     if (!place) {
       place = { first: symbol, ids: [] };

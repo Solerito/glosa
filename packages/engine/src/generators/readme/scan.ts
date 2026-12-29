@@ -78,27 +78,41 @@ function withoutCode(text: string): string {
   return kept.join(" ");
 }
 
-/** Sin los comentarios que se cierran. */
-function withoutComments(text: string): string {
+/** Con una barra delante que no es de otra barra: en un párrafo es un signo, no HTML. */
+function isEscaped(text: string, at: number): boolean {
+  let from = at;
+  while (text.charAt(from - 1) === "\\") from -= 1;
+  return (at - from) % 2 === 1;
+}
+
+/** Sin los comentarios que se cierran. `isProse`: ahí las barras escapan. */
+function withoutComments(text: string, isProse = false): string {
   const kept: string[] = [];
   let at = 0;
+  let from = 0;
   for (;;) {
-    const open = text.indexOf("<!--", at);
+    const open = text.indexOf("<!--", from);
+    if (open >= 0 && isProse && isEscaped(text, open)) {
+      from = open + 1;
+      continue;
+    }
     // `<!-->` ya es un comentario entero.
     const close = open < 0 ? -1 : text.indexOf("-->", open + 2);
     if (close < 0) break;
     kept.push(text.slice(at, open));
     at = close + 3;
+    from = at;
   }
   kept.push(text.slice(at));
   return kept.join(" ");
 }
 
 /** Cuántos `<details>` quedan abiertos tras este texto. */
-function detailsDepth(text: string, before: number): number {
+function detailsDepth(text: string, before: number, isProse = false): number {
   let depth = before;
   for (const match of text.matchAll(DETAILS)) {
-    if (text.charAt(match.index - 1) === "\\") continue;
+    const isText = isProse ? isEscaped(text, match.index) : text.charAt(match.index - 1) === "\\";
+    if (isText) continue;
     depth = match[1] === "/" ? Math.max(depth - 1, 0) : depth + 1;
   }
   return depth;
@@ -170,7 +184,7 @@ export function scanMarkdown(source: string): Scan {
     } else if (quotes > 0 || !content.includes("<")) {
       // Lo de una cita se cierra con ella.
     } else if (type === "inline") {
-      details = detailsDepth(withoutComments(withoutCode(content)), details);
+      details = detailsDepth(withoutComments(withoutCode(content), true), details, true);
     } else if (type === "html_block" && !PREFORMATTED.test(content)) {
       const visible = withoutComments(content);
       const open = visible.indexOf("<!--");

@@ -26,6 +26,8 @@ const BASE_TYPES = new Set([
   ...["DECIMAL", "DEC", "NUMERIC", "FIXED", "FLOAT", "DOUBLE", "REAL", "CHAR", "CHARACTER"],
   ...["VARCHAR", "VARBINARY", "BINARY"],
 ]);
+/** Las que además siguen a `LONG`: `long raw`, `long text`, `long blob`. */
+const LONG_TYPES = new Set(["RAW", "TEXT", "BLOB"]);
 const OPERATORS = new Set(["+", "-", "*", "/", "%", ".", "|", "<", ">", "=", "!", "&", "^", "~"]);
 
 export const isSign = (token: Token | undefined, sign: string): boolean =>
@@ -166,7 +168,9 @@ export class Cursor {
         suffix += "[]";
       } else if (
         token.kind === "word" &&
-        (this.continuesType(token) || (isPrefixed && BASE_TYPES.has(token.upper)))
+        (this.continuesType(token) ||
+          (isPrefixed && BASE_TYPES.has(token.upper)) ||
+          (suffix === "" && first.upper === "LONG" && LONG_TYPES.has(token.upper)))
       ) {
         suffix += ` ${token.text}`;
         this.at += 1;

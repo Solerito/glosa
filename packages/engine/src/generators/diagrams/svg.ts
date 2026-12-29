@@ -76,7 +76,10 @@ function line(edge: DiagramSceneEdge, colors: Palette): string {
   ].join("");
 }
 
-function box(node: DiagramSceneBox, colors: Palette): string {
+/** Entre el borde de la función de partida y el segundo que lleva dentro. */
+const INNER = 3;
+
+function box(node: DiagramSceneBox, colors: Palette, isOrigin: boolean): string {
   const { x, y, width, height, divider } = node;
   const rect = { x, y, width, height, rx: 4, fill: colors.leaf, stroke: colors.faded };
   const inside = node.texts.map((one) => {
@@ -99,6 +102,21 @@ function box(node: DiagramSceneBox, colors: Palette): string {
     [
       tag("title", {}, node.full.map(xml).join("\n")),
       tag("rect", rect),
+      // Doble borde: se distingue sin depender del color.
+      ...(isOrigin
+        ? [
+            tag("rect", {
+              ...rect,
+              x: x + INNER,
+              y: y + INNER,
+              width: width - 2 * INNER,
+              height: height - 2 * INNER,
+              rx: 2,
+              fill: "none",
+              stroke: colors.ink,
+            }),
+          ]
+        : []),
       tag("svg", { x, y, width, height, viewBox: view }, inside.join("")),
     ].join(""),
   );
@@ -121,10 +139,12 @@ const key = ({ sample, text: words }: DiagramSceneKey, colors: Palette): string 
 export function renderSvg(
   graph: DiagramGraph,
   layout: DiagramLayout,
-  options: { theme: "light" | "dark"; title: string },
+  /** `origin`: la caja de la función de partida de un diagrama de llamadas. */
+  options: { theme: "light" | "dark"; title: string; origin?: string },
 ): string {
   const colors = PALETTES[options.theme];
-  const scene = diagramScene(graph, layout);
+  const { origin } = options;
+  const scene = diagramScene(graph, layout, origin);
   const { x, width, height } = scene;
   const { title } = DIAGRAM_KINDS[graph.kind];
   const description = [
@@ -142,7 +162,7 @@ export function renderSvg(
     tag("rect", { x, y: 0, width, height, fill: colors.paper }),
     ...scene.groups.map((group) => frame(group, colors)),
     ...scene.edges.map((edge) => line(edge, colors)),
-    ...scene.nodes.map((node) => box(node, colors)),
+    ...scene.nodes.map((node) => box(node, colors, node.id === origin)),
     ...scene.edges.flatMap((edge) => labelled(edge, colors)),
     scene.legend.map((entry) => key(entry, colors)).join(""),
   ].join("\n");

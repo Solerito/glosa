@@ -160,7 +160,7 @@ function sceneBox(node: Node, { lines }: BoxContent, rect: Rect): DiagramSceneBo
 }
 
 /** Lo que explica cada señal de lo que se pinta, y cuánto falta. */
-function entries(graph: DiagramGraph, painted: readonly Edge[]) {
+function entries(graph: DiagramGraph, painted: readonly Edge[], origin: string | undefined) {
   const { nodes, omitted } = graph;
   type Entry = { text: string; sample?: { possible: boolean; inCycle: boolean } };
   const found: Entry[] = [];
@@ -169,20 +169,26 @@ function entries(graph: DiagramGraph, painted: readonly Edge[]) {
   if (painted.length > 0) {
     found.push({ text: DIAGRAM_KINDS[graph.kind].relation, sample: normal });
   }
-  if (painted.some(({ confidence }) => confidence === "ambiguous")) {
+  if (painted.some(({ confidence }) => confidence !== "exact")) {
     found.push({ text: TEXTS.possible, sample: { ...normal, possible: true } });
   }
   if (painted.some(({ inCycle }) => inCycle)) {
     found.push({ text: TEXTS.cycle, sample: { ...normal, inCycle: true } });
   }
   if (painted.some(({ weight }) => weight > 1)) found.push({ text: TEXTS.weights });
+  if (nodes.some(({ id }) => id === origin)) found.push({ text: TEXTS.originKey });
   if (omitted.nodes > 0 || omitted.edges > 0) {
     found.push({ text: TEXTS.omitted(omitted.nodes, omitted.edges) });
   }
   return found;
 }
 
-export function diagramScene(graph: DiagramGraph, layout: DiagramLayout): DiagramScene {
+/** `origin`: la caja de la función de partida, si la leyenda tiene que explicar su señal. */
+export function diagramScene(
+  graph: DiagramGraph,
+  layout: DiagramLayout,
+  origin?: string,
+): DiagramScene {
   const contents = boxContents(graph);
   const byId = new KeyMap<Edge>();
   for (const edge of graph.edges) byId.set(edge.id, edge);
@@ -224,7 +230,7 @@ export function diagramScene(graph: DiagramGraph, layout: DiagramLayout): Diagra
       d: way(points),
       start: start ? head(start, [...points].reverse()) : null,
       end: head(end, points),
-      possible: edge.confidence === "ambiguous",
+      possible: edge.confidence !== "exact",
       inCycle: edge.inCycle,
       label,
     });
@@ -238,7 +244,7 @@ export function diagramScene(graph: DiagramGraph, layout: DiagramLayout): Diagra
 
   const { size } = FONT.row;
   let keyWidth = 0;
-  const legend = entries(graph, painted).map(({ text, sample }, i): DiagramSceneKey => {
+  const legend = entries(graph, painted, origin).map(({ text, sample }, i): DiagramSceneKey => {
     const y = layout.height + i * LEGEND_ROW + LEGEND_ROW / 2;
     keyWidth = Math.max(keyWidth, LEGEND_TEXT_X + textWidth(text, size) + LEGEND_X);
     const x = sample ? LEGEND_TEXT_X : LEGEND_X;
