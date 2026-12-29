@@ -109,20 +109,39 @@ function readCentral({ text }: ManifestSource): Claims | null {
     if (!id) continue;
     const version = removed ? null : versionValue(literal(written(element, "Version")));
     claims.packageVersions?.push({
-      value: { id: id.toLowerCase(), version },
+      value: {
+        id: id.toLowerCase(),
+        version,
+        ...(isConditional(element) && { conditional: true }),
+      },
       span: spans(element.start, element.end),
     });
   }
   return claims;
 }
 
-/** De cada paquete, su versión; `null` si el archivo dice más de una cosa. */
+/** ¿Puede no aplicarse? Por un `Condition` suyo o de algo que lo envuelve, o por ir en un `Choose`. */
+function isConditional(element: XmlElement): boolean {
+  for (let at: XmlElement | null = element; at; at = at.parent) {
+    if (at.attributes.has("Condition") || at.name === "When" || at.name === "Otherwise")
+      return true;
+  }
+  return false;
+}
+
+/**
+ * De cada paquete, su versión; `null` si el archivo dice más de una cosa o si solo la dice con
+ * condiciones, que puede que no se cumplan.
+ */
 function versionsOf(claims: Claims): Map<string, string | null> {
   const found = new Map<string, string | null>();
+  const sure = new Set<string>();
   for (const { value } of claims.packageVersions ?? []) {
     const isSame = !found.has(value.id) || found.get(value.id) === value.version;
     found.set(value.id, isSame ? value.version : null);
+    if (!value.conditional) sure.add(value.id);
   }
+  for (const id of found.keys()) if (!sure.has(id)) found.set(id, null);
   return found;
 }
 

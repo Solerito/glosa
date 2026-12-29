@@ -77,6 +77,8 @@ export function readSql(
     const report = new Report(path, text, found);
     const unclosed = (offset: number) => report.add("unclosed", offset, offset + 1);
     schema.forgetTemporaries();
+    // De qué motor es cada archivo se decide por él solo: ante la duda, no se borra.
+    schema.mysql = false;
     for (const statement of statements(text, { unclosed })) {
       new Reader(schema, report).apply(statement);
     }
@@ -748,6 +750,11 @@ class Reader {
     }
     if (cursor.take("SCHEMA")) {
       this.dropSchemas(cursor);
+      return;
+    }
+    // En MySQL es lo mismo que un esquema; en los demás, otra base de datos, con otras tablas.
+    if (cursor.take("DATABASE")) {
+      if (this.schema.mysql) this.dropSchemas(cursor);
       return;
     }
     const temporary = cursor.take("TEMPORARY");

@@ -1,5 +1,6 @@
 // Compose (`extends`, `include`, `$VAR` y `!reset`), versiones centralizadas de NuGet, pruebas de
 // PDM y las órdenes que lanzan los scripts.
+import * as fc from "fast-check";
 import MarkdownIt from "markdown-it";
 import { describe, expect, it } from "vitest";
 import { buildReadme, type ProjectModel, renderReadme } from "../src";
@@ -142,9 +143,9 @@ describe("R16: `$VAR` sin llaves", () => {
   it.each([
     ["sola", "$TAG", ["TAG"]],
     ["pegada a texto", "app:$TAG-alpine", ["TAG"]],
-    ["dos seguidas", "$A$B", ["A", "B"]],
+    ["dos pegadas no se leen", "$A$B", []],
     ["entre comillas", '"$A:$B"', ["A", "B"]],
-    ["tras un dólar escrito", "$$$TAG", ["TAG"]],
+    ["pegada a un dólar escrito tampoco", "$$$TAG", []],
     ["un dólar escrito no es una variable", "$$TAG", []],
     ["ni con llaves", "$${TAG}", []],
     ["ni seguido de una cifra", "a$1", []],
@@ -399,5 +400,125 @@ describe("R17: órdenes entre comillas y `nyc -c`", () => {
     ["nyc -r lcov mocha", "mocha"],
   ])("%s lanza Mocha", (script, command) => {
     expect(found(script)).toContain(command);
+  });
+});
+
+describe("R16: ante la duda, un `$` sin llaves no se lee", () => {
+  const read = async (lines: string) =>
+    values((await factsOf({ "compose.yaml": `services:\n  web:\n${lines}\n` })).facts.environment)
+      .map(({ name }) => name)
+      .sort();
+  const env = (line: string) => read(`    environment:\n      ${line}`);
+  const command = (text: string) => read(`    command: ${text}`);
+
+  it.each([
+    ["el valor entero", "POSTGRES_PASSWORD: $DB_PASSWORD", ["DB_PASSWORD"]],
+    ["entre comillas", 'POSTGRES_PASSWORD: "$DB_PASSWORD"', ["DB_PASSWORD"]],
+    ["en una lista", "- POSTGRES_PASSWORD=$DB_PASSWORD", ["DB_PASSWORD"]],
+    ["la contraseña de una dirección", "DATABASE_URL: postgres://u:$DB_PASS@db", ["DB_PASS"]],
+    ["en un nombre de clave", "REDIS_PASSWORD: redis://u:$REDIS_PW@cache", ["REDIS_PW"]],
+    ["todas las partes de una dirección", "DB: pg://$U:$P@$H/$N", ["H", "N", "P", "U"]],
+    ["un servidor y un puerto", "CACHE: redis://$HOST:$PORT/0", ["HOST", "PORT"]],
+    ["en una cadena de conexión", 'DB: "Server=db;Password=$SA_PASSWORD;"', ["SA_PASSWORD"]],
+    ["una dirección con consulta", "DB: pg://u:$DB_PASS@db/app?sslmode=$SSL", ["DB_PASS", "SSL"]],
+    ["una contraseña en la consulta", "DB: pg://db/app?user=$U&password=$P", ["P", "U"]],
+    ["el valor entero de un respaldo", `A: \${B:-$C}`, ["B", "C"]],
+  ])("se lee %s", async (_, line, expected) => {
+    expect(await env(line)).toEqual(expected);
+  });
+
+  it.each([
+    ["en minúsculas", "A: $name"],
+    ["con alguna minúscula", "A: $Name"],
+    ["pegada por delante", "A: ab$CDEF"],
+    ["pegada a otra", "A: $AB$CDEF"],
+    ["tras un signo raro", "A: ab!$CDEF"],
+    ["junto a texto que no se entiende", "A: Zx9q-$CDEF"],
+    ["parte de una clave", "POSTGRES_PASSWORD: ab-$CDEF"],
+    ["parte de una clave en una lista", "- POSTGRES_PASSWORD=ab.$CDEF"],
+    ["parte de una clave con espacios", "POSTGRES_PASSWORD: ab $CDEF"],
+    ["parte de la contraseña de una dirección", "A: postgres://u:ab-$CDEF@db"],
+    ["parte del usuario de una dirección", "A: postgres://ab.$CDEF:x@db"],
+    ["parte de una clave de una cadena de conexión", 'A: "Server=db;Password=ab-$CDEF;"'],
+    ["parte de una clave en un bloque", "API_KEY: |\n        ab-$CDEF"],
+    ["parte de una clave de una opción con dos `=`", "A: --set=db.password=ab-$CDEF"],
+    ["parte de una clave que repite un alias", "A: &a ab $CDEF\n      API_KEY: *a"],
+  ])("no se lee %s", async (_, line) => {
+    expect(await env(line)).toEqual([]);
+  });
+
+  it.each([
+    ["como opción", '"app --password=ab-$CDEF"'],
+    ["tras la opción", '"app --password ab-$CDEF"'],
+    ["en la opción siguiente de una lista", '["redis", "--requirepass", "ab-$CDEF"]'],
+  ])("no se lee parte de una clave escrita %s", async (_, text) => {
+    expect(await command(text)).toEqual([]);
+  });
+
+  it("una opción con la variable entera sí", async () => {
+    expect(await command('["app", "--password", "$APP_PASSWORD"]')).toEqual(["APP_PASSWORD"]);
+    expect(await command('"app --token=$APP_TOKEN"')).toEqual(["APP_TOKEN"]);
+  });
+
+  it("de una clave inventada no sale ningún trozo", async () => {
+    const piece = fc.constantFrom(..."aZq9XK0_-.!+^~%=", "$", "$", "$", "$$");
+    const key = fc
+      .array(piece, { minLength: 4, maxLength: 24 })
+      .map((pieces) => `q${pieces.join("")}`);
+    const places: ((value: string) => string)[] = [
+      (value) => `    environment:\n      POSTGRES_PASSWORD: "${value}"`,
+      (value) => `    environment:\n      API_KEY: ${value}`,
+      (value) => `    environment:\n      - JWT_SECRET=${value}`,
+      (value) => `    environment:\n      DATABASE_URL: postgres://admin:${value}@db/app`,
+      (value) => `    environment:\n      DB: "Server=db;User Id=sa;Password=${value};"`,
+      (value) => `    command: "app --password=${value}"`,
+      (value) => `    command: ["redis-server", "--requirepass", "${value}"]`,
+    ];
+    await fc.assert(
+      fc.asyncProperty(key, fc.constantFrom(...places), async (value, place) => {
+        const found = await read(place(value));
+        expect(found.filter((name) => name.length >= 4 && value.includes(name))).toEqual([]);
+      }),
+      { numRuns: 300 },
+    );
+  });
+});
+
+describe("R17: `PackageVersion` con condición", () => {
+  const xml = (items: string) => `<Project><ItemGroup>${items}</ItemGroup></Project>`;
+  const version = (value: string, rest = "") =>
+    `<PackageVersion Include="Serilog" Version="${value}" ${rest}/>`;
+  const WHEN = "Condition=\"'$(TargetFramework)'=='net8.0'\"";
+  const found = async (central: string) =>
+    values(
+      (
+        await factsOf({
+          "Directory.Packages.props": central,
+          "A.csproj": xml('<PackageReference Include="Serilog"/>'),
+        })
+      ).facts.stack,
+    ).find(({ name }) => name === "Serilog")?.version;
+
+  it.each([
+    ["en ella", xml(version("3.1.1", WHEN))],
+    ["en su grupo", `<Project><ItemGroup ${WHEN}>${version("3.1.1")}</ItemGroup></Project>`],
+    [
+      "en un `Otherwise`",
+      `<Project><Choose><Otherwise><ItemGroup>${version("3.1.1")}</ItemGroup></Otherwise></Choose></Project>`,
+    ],
+    ["y otra distinta sin ella", xml(version("2.0.0") + version("3.1.1", WHEN))],
+  ])("con la condición %s no se sabe", async (_, central) => {
+    expect(await found(central)).toBeNull();
+  });
+
+  it("si solo se dice con condiciones, no se sabe aunque coincidan", async () => {
+    expect(await found(xml(version("3.1.1", WHEN) + version("3.1.1", WHEN)))).toBeNull();
+  });
+
+  it.each([
+    ["la de sin condición coincide", xml(version("3.1.1") + version("3.1.1", WHEN))],
+    ["no hay condición", xml(version("3.1.1"))],
+  ])("si %s, sale", async (_, central) => {
+    expect(await found(central)).toBe("3.1.1");
   });
 });

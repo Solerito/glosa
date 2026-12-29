@@ -343,3 +343,67 @@ record R(int X, int X);`;
     expect(find(await cs(source), "A.x").doc).toBeNull();
   });
 });
+
+describe("JSDoc: lo alineado bajo una etiqueta de texto es texto", () => {
+  it.each(["description", "desc", "summary", "classdesc"])(
+    "el segundo párrafo de `@%s`",
+    async (tag) => {
+      const pad = " ".repeat(tag.length + 2);
+      const said = await prose(`@${tag} Primero.`, "", `${pad}Segundo, alineado.`);
+      expect([said.summary, said.description].filter(Boolean).join("\n\n")).toBe(
+        "Primero.\n\nSegundo, alineado.",
+      );
+    },
+  );
+
+  const PAD = " ".repeat("@description ".length);
+  const written = async (...lines: string[]) => {
+    const { summary, description } = await prose(...lines);
+    return [summary, description].filter(Boolean).join("\n\n");
+  };
+
+  it("una lista alineada", async () => {
+    const said = await written(
+      "@description Pasos:",
+      "",
+      `${PAD}- uno`,
+      `${PAD}  sigue`,
+      `${PAD}- dos`,
+    );
+    expect(said).toBe("Pasos:\n\n- uno\n  sigue\n- dos");
+  });
+
+  it("el código sangrado cuatro más que el texto alineado sigue siendo código", async () => {
+    const said = await written("@description Texto.", "", `${PAD}Así:`, "", `${PAD}    a();`);
+    expect(said).toBe("Texto.\n\nAsí:\n\n    a();");
+  });
+
+  it("el código sangrado sin llegar a la alineación no se toca", async () => {
+    expect(await written("@description Texto.", "", "    a();")).toBe("Texto.\n\n    a();");
+  });
+
+  it("lo de dentro de una valla sin alinear conserva su sangría", async () => {
+    const deep = `${" ".repeat(20)}b();`;
+    const said = await written("@description Texto.", "", "```js", deep, "```");
+    expect(said).toBe(`Texto.\n\n\`\`\`js\n${deep}\n\`\`\``);
+  });
+
+  it("un `@example` se queda como está", async () => {
+    const doc = await jsdoc("@example", "if (a) {", "               b();", "}");
+    expect(doc.examples).toEqual(["if (a) {\n               b();\n}"]);
+  });
+});
+
+describe("JSDoc: dos puntos tras una etiqueta de texto", () => {
+  it.each(["description", "desc", "summary", "classdesc"])("`@%s:`", async (tag) => {
+    expect((await prose(`@${tag}: Lee un archivo.`)).summary).toBe("Lee un archivo.");
+  });
+
+  it("con el texto debajo", async () => {
+    expect((await prose("@description:", "Lee.")).summary).toBe("Lee.");
+  });
+
+  it("pegados a una palabra son parte del texto", async () => {
+    expect((await prose("@description :root y sus colores.")).summary).toBe(":root y sus colores.");
+  });
+});

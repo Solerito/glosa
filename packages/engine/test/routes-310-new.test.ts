@@ -327,3 +327,82 @@ setup(app);`;
     expect(diagnostics.filter(({ params }) => params.limit === "endpoints")).toEqual([]);
   });
 });
+
+describe("Flask: la función que registra sobre lo que recibe, sin importar Flask", () => {
+  const MAIN = "from flask import Flask\nfrom views import register\napp = Flask(__name__)\n";
+  const run = async (views: string, call = "register(app)") => {
+    const result = await link({ "views.py": views, "main.py": `${MAIN}${call}\n` });
+    return {
+      found: result.endpoints.length,
+      isSaid: result.diagnostics.some(({ params }) => params.limit === "unread-routes"),
+    };
+  };
+  const BODY = "    @app.route('/y')\n    def y():\n        return 1\n";
+
+  it.each([
+    ["con nombre", `def register(app):\n${BODY}`, "register(app=app)"],
+    ["de segundo argumento", `def register(cfg, app):\n${BODY}`, "register(1, app)"],
+    [
+      "con `add_url_rule`",
+      "def register(app):\n    app.add_url_rule('/y', view_func=y)\n",
+      "register(app)",
+    ],
+    ["sin que nadie la llame", `def register(app):\n${BODY}`, ""],
+  ])("%s, sale o se avisa", async (_, views, call) => {
+    const { found, isSaid } = await run(views, call);
+    expect(found > 0 || isSaid).toBe(true);
+  });
+
+  it.each([
+    [
+      "llama a otra cosa del parámetro",
+      "def register(app):\n    app.run()\n    app.get('clave')\n",
+    ],
+    ["pide a un diccionario", "def read(cfg):\n    return cfg.get('/a')\n"],
+    [
+      "decora con algo que no es una ruta",
+      "def register(app):\n    @app.task('x')\n    def t():\n        pass\n",
+    ],
+    ["no recibe nada", "def helper():\n    return 1\n"],
+  ])("un archivo que %s no avisa", async (_, views) => {
+    expect(await run(views)).toEqual({ found: 0, isSaid: false });
+  });
+});
+
+describe("Flask: la vista dada con otro nombre", () => {
+  const APP = "from flask import Flask\napp = Flask(__name__)\n";
+  const INDEX = "def index():\n    return 1\n";
+
+  it.each([
+    ["con `view_func`", `home = index\napp.add_url_rule("/", view_func=home)`],
+    ["en su posición", `home = index\napp.add_url_rule("/", "home", home)`],
+    ["con dos saltos", `a = index\nhome = a\napp.add_url_rule("/", view_func=home)`],
+  ])("la función del archivo sigue segura %s", async (_, body) => {
+    expect(await routes({ "a.py": `${APP}${INDEX}${body}\n` })).toEqual(["GET / -"]);
+  });
+
+  it.each([
+    ["puede ser otra", `home = index\nif X:\n    home = other\n`],
+    ["viene de otro archivo", `from x import vista\nhome = vista\n`],
+    ["da vueltas", `home = other\nother = home\n`],
+  ])("si el nombre %s, no", async (_, body) => {
+    const source = `${APP}${INDEX}${body}app.add_url_rule("/", view_func=home)\n`;
+    expect((await routes({ "a.py": source }))[0]).toMatch(/\?$/);
+  });
+});
+
+describe("NestJS: un método `static` de la hija", () => {
+  const NEST = 'import { Controller, Get } from "@nestjs/common";\n';
+  const BASE = 'export class Base { @Get("b") b() {} }\n';
+
+  it("tampoco tapa la heredada a través de otra clase", async () => {
+    const source = `${NEST}${BASE}export class Mid extends Base { static b() {} }
+@Controller("c") export class C extends Mid {}`;
+    expect(await routes({ "a.ts": source })).toEqual(["GET /c/b a.ts#Base.b"]);
+  });
+
+  it.each(["b() {}", "b = 1;"])("uno de instancia, `%s`, sí", async (member) => {
+    const source = `${NEST}${BASE}@Controller("c") export class C extends Base { ${member} }`;
+    expect(await routes({ "a.ts": source })).toEqual([]);
+  });
+});

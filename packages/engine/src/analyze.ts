@@ -30,6 +30,7 @@ import { RuntimeCrashedError, RuntimeLoadError } from "./parsing/runtime";
 import type { EngineErrorCode, EngineEvent } from "./protocol";
 import { DEFAULT_MARKS, type Finding, marksFor } from "./security/finding";
 import { knownFormats } from "./security/formats";
+import { holdsKey } from "./security/names";
 import { hideSecrets, maskHidden, redactSecrets } from "./security/redact";
 import { redactDoc, redactSymbol } from "./security/symbols";
 
@@ -637,6 +638,7 @@ class Analysis {
       files,
       sources: new Map(this.sources),
       redact: (path, text) => redaction.text(path, text),
+      isKeyName: holdsKey,
     });
     const found = uniqueDiagnostics([
       ...this.diagnostics,

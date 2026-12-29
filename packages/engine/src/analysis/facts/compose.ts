@@ -16,9 +16,10 @@ import {
 } from "yaml";
 import { composeRead } from "../../model/conventions";
 import type { FilePath } from "../../model/project";
+import { isKeyContext, readableBare, variables } from "./interpolation";
 import type { Looked } from "./manifests";
 import { folderOf } from "./merge";
-import type { Claims, ManifestReader, ManifestSource } from "./reader";
+import type { Claims, KeyJudge, ManifestReader, ManifestSource } from "./reader";
 import { spansOf } from "./text";
 
 /**
@@ -53,9 +54,20 @@ function parse(text: string): Document.Parsed[] | null {
 type Settings = Map<string, unknown>;
 const SETTINGS = new Set(["profiles", "scale", "deploy", "replicas", "extends", "service", "file"]);
 
+/** Un escalar que es un valor, con bajo qué nombre está. */
+interface Value {
+  node: Node;
+  /** La clave más cercana. */
+  key: string;
+  /** La entrada de delante, en una lista. */
+  before: string;
+}
+
 interface Walked {
   /** Los escalares que son valores, en orden. */
-  values: Node[];
+  values: Value[];
+  /** Los que un alias repite bajo un nombre de clave. */
+  keyed: Set<unknown>;
   anchors: Map<string, Node>;
   /** A qué apuntaba cada alias donde está escrito: un ancla se puede volver a definir. */
   targets: Map<unknown, Node>;
@@ -89,14 +101,15 @@ function settingsOf(map: YAMLMap, walked: Walked): Settings {
  * Recorre el árbol sin recursión y suma cuánto ocuparía con los alias expandidos. `null` si pasa
  * del tope o un alias apunta a algo sin acabar.
  */
-function walk(root: unknown): Walked | null {
+function walk(root: unknown, holdsKey: KeyJudge): Walked | null {
   const walked: Walked = {
     values: [],
+    keyed: new Set(),
     anchors: new Map(),
     targets: new Map(),
     settings: new Map(),
   };
-  const { values, anchors, targets } = walked;
+  const { values, keyed, anchors, targets } = walked;
   const sizes = new Map<string, number>();
   /** El tamaño de cada nodo abierto; el primero es el total. */
   const open = [0];
@@ -105,8 +118,8 @@ function walk(root: unknown): Walked | null {
     open[last] = (open[last] as number) + size;
     return (open[last] as number) <= MAX_NODES;
   };
-  type Step = { node: unknown; isKey: boolean } | { close: Node | null };
-  const pending: Step[] = [{ node: root, isKey: false }];
+  type Step = ({ node: unknown; isKey: boolean } & Omit<Value, "node">) | { close: Node | null };
+  const pending: Step[] = [{ node: root, isKey: false, key: "", before: "" }];
 
   for (let step = pending.pop(); step; step = pending.pop()) {
     if ("close" in step) {
@@ -117,17 +130,18 @@ function walk(root: unknown): Walked | null {
       if (!add(size)) return null;
       continue;
     }
-    const { node, isKey } = step;
+    const { node, isKey, key, before } = step;
     if (isAlias(node)) {
       const size = sizes.get(node.source);
       if (size === undefined || !add(size)) return null;
       targets.set(node, anchors.get(node.source) as Node);
+      if (isKeyContext(holdsKey, key, before)) keyed.add(anchors.get(node.source));
     } else if (isScalar(node)) {
       if (node.anchor) {
         anchors.set(node.anchor, node);
         sizes.set(node.anchor, 1);
       }
-      if (!isKey) values.push(node);
+      if (!isKey) values.push({ node, key, before });
       if (!add(1)) return null;
     } else if (isMap(node) || isSeq(node)) {
       if (node.anchor) {
@@ -137,38 +151,19 @@ function walk(root: unknown): Walked | null {
       open.push(1);
       pending.push({ close: node });
       for (let i = node.items.length - 1; i >= 0; i -= 1) {
-        pending.push({ node: node.items[i], isKey });
+        const previous = node.items[i - 1];
+        const word = isScalar(previous) ? String(previous.value) : "";
+        pending.push({ node: node.items[i], isKey, key, before: word });
       }
     } else if (isPair(node)) {
-      pending.push({ node: node.value, isKey }, { node: node.key, isKey: true });
+      const name = isScalar(node.key) ? String(node.key.value) : key;
+      pending.push(
+        { node: node.value, isKey, key: name, before: "" },
+        { node: node.key, isKey: true, key, before: "" },
+      );
     }
   }
   return walked;
-}
-
-const NAME = /[A-Za-z_]\w*/y;
-/** Lo que puede seguir al nombre dentro de las llaves. */
-const AFTER_NAME = /\}|:?[-?+]/y;
-
-/** Los `$NOMBRE` y `${NOMBRE}` de un trozo, incluidos los anidados. `$$` es un `$` escrito. */
-function variables(raw: string): { name: string; start: number; end: number }[] {
-  const found = [];
-  for (let at = raw.indexOf("$"), next = 0; at >= 0; at = raw.indexOf("$", next)) {
-    next = at + (raw.charAt(at + 1) === "$" ? 2 : 1);
-    const isBraced = raw.charAt(at + 1) === "{";
-    NAME.lastIndex = at + (isBraced ? 2 : 1);
-    const name = NAME.exec(raw)?.[0];
-    if (name === undefined) continue;
-    let end = at + (isBraced ? 2 : 1) + name.length;
-    if (isBraced) {
-      AFTER_NAME.lastIndex = end;
-      if (!AFTER_NAME.test(raw)) continue;
-      // El trozo llega hasta la llave si va pegada: lo que sigue a `:-` es un valor.
-      if (raw.charAt(end) === "}") end += 1;
-    }
-    found.push({ name, start: at, end });
-  }
-  return found;
 }
 
 /** Los de `services`, que puede ser un alias. */
@@ -352,7 +347,7 @@ function includeKey(root: unknown, walked: Walked) {
   return null;
 }
 
-function read({ path, text }: ManifestSource): Claims | null {
+function read({ path, text, isKeyName = () => true }: ManifestSource): Claims | null {
   const documents = parse(text);
   if (!documents) return null;
   const spans = spansOf(text);
@@ -362,7 +357,7 @@ function read({ path, text }: ManifestSource): Claims | null {
   const bases = new Map<string, string>();
   const file = path.slice(path.lastIndexOf("/") + 1);
   for (const { contents } of documents) {
-    const walked = walk(contents);
+    const walked = walk(contents, isKeyName);
     if (!walked) return null;
     const include = includeKey(contents, walked)?.range;
     if (include) claims.includes = [{ value: true, span: spans(include[0], include[1]) }];
@@ -378,10 +373,15 @@ function read({ path, text }: ManifestSource): Claims | null {
       if (layer.fresh || base === null) bases.delete(name);
       if (base) bases.set(name, base);
     }
-    for (const { range } of walked.values) {
-      if (!range) continue;
-      const [start, end] = range;
-      for (const variable of variables(text.slice(start, end))) {
+    for (const { node, key, before } of walked.values) {
+      if (!node.range || !isScalar(node)) continue;
+      const [start, end] = node.range;
+      const written = variables(text.slice(start, end));
+      if (written.length === 0) continue;
+      const isKeyed = walked.keyed.has(node);
+      const bare = readableBare(isKeyName, String(node.value), key, before, isKeyed);
+      for (const variable of written) {
+        if (!variable.isBraced && !bare.has(variable.name)) continue;
         claims.environment?.push({
           value: { name: variable.name, hasExample: false },
           span: spans(start + variable.start, start + variable.end),

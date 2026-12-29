@@ -1,6 +1,6 @@
 // Tipos `long …`, `DROP SCHEMA` de MySQL e índices `HASH` de SQL Server.
 import { describe, expect, it } from "vitest";
-import { sql } from "./schema-helpers";
+import { read, sql } from "./schema-helpers";
 
 describe("tipos que empiezan por `long`", () => {
   it.each(["long raw", "long text", "long blob", "long varbinary", "long varchar"])(
@@ -98,4 +98,44 @@ describe("índices `HASH` de SQL Server", () => {
   it("una columna llamada `index` con un tipo `hash` sigue siendo una columna", () => {
     expect(sql("CREATE TABLE t (index hash NOT NULL);").tables).toEqual(["t", "  index hash"]);
   });
+});
+
+describe("`DROP SCHEMA` y `DROP DATABASE` se deciden por archivo", () => {
+  const tables = (files: Record<string, string>) =>
+    read(files)
+      .entities.map(({ name }) => name)
+      .sort();
+  const MYSQL = "CREATE TABLE `shop`.`a` (id int);\n";
+
+  it("un archivo suelto con la orden no borra lo de uno de MySQL", () => {
+    expect(tables({ "db/1.sql": MYSQL, "db/2.sql": "DROP SCHEMA shop;\n" })).toEqual(["shop.a"]);
+  });
+
+  it("lo de un archivo de MySQL no vale para el siguiente", () => {
+    const files = {
+      "db/1.sql": MYSQL,
+      "db/2.sql": "CREATE TABLE app.b (id int);\nDROP SCHEMA app;\n",
+    };
+    expect(tables(files)).toEqual(["app.b", "shop.a"]);
+  });
+
+  it("el archivo de MySQL sí borra lo que creó uno anterior", () => {
+    const files = {
+      "db/1.sql": "CREATE TABLE shop.a (id int);\n",
+      "db/2.sql": "DROP SCHEMA IF EXISTS `shop`;\n",
+    };
+    expect(tables(files)).toEqual([]);
+  });
+
+  it.each(["DROP DATABASE `shop`;", "DROP DATABASE IF EXISTS shop;"])("`%s` en MySQL", (order) => {
+    expect(tables({ "db/1.sql": `${MYSQL}${order}\n` })).toEqual([]);
+  });
+
+  it.each(["DROP DATABASE shop;", "DROP DATABASE shop CASCADE;"])(
+    "`%s` sin nada de MySQL no borra",
+    (order) => {
+      const text = `CREATE TABLE shop.a (id int);\n${order}\n`;
+      expect(tables({ "db/1.sql": text })).toEqual(["shop.a"]);
+    },
+  );
 });

@@ -491,6 +491,8 @@ export type ExtractedEndpoint = Omit<Endpoint, "framework"> & {
 export type HintedEndpoint = ExtractedEndpoint & {
   /** Se declara en lo que recibe una función: sin saber de qué es, se avisa de que puede faltar. */
   isReceived?: boolean;
+  /** Y el archivo no importa su marco: solo se avisa si el proyecto tiene alguna aplicación. */
+  isBare?: boolean;
 };
 
 /** `export`: lo que el propio módulo exporta con ese nombre, como `export { GET } from "./x"`. */

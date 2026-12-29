@@ -16,7 +16,7 @@ import {
   readAll,
 } from "./manifests";
 import { folderOf, type LookedIn, listFact, type Sourced, singleFact } from "./merge";
-import type { Claim, Claims, ListKey, SingleKey, ValueOf } from "./reader";
+import type { Claim, Claims, KeyJudge, ListKey, SingleKey, ValueOf } from "./reader";
 import { hideScriptValues } from "./script-values";
 import { coversLicense } from "./spdx";
 import { structureFact } from "./structure";
@@ -29,6 +29,7 @@ export interface FactsInput {
   sources: ReadonlyMap<FilePath, string>;
   /** Tapa las claves de un texto de ese archivo y las cuenta. */
   redact: (path: FilePath, text: string) => string;
+  isKeyName?: KeyJudge;
 }
 
 /** Lo que dicen de un dato los archivos, con las claves tapadas. */
@@ -109,13 +110,13 @@ function analyzedLanguages(files: readonly FileRecord[]): Sourced<ValueOf<"stack
   }));
 }
 
-export function extractFacts({ files, sources, redact }: FactsInput): {
+export function extractFacts({ files, sources, redact, isKeyName }: FactsInput): {
   facts: ProjectFacts;
   diagnostics: Diagnostic[];
 } {
   const counted = files.filter(counts).sort(byDepth);
   const entries = manifestEntries(counted);
-  const { looked: read, diagnostics } = readAll(entries, sources);
+  const { looked: read, diagnostics } = readAll(entries, sources, isKeyName);
   const paths = files.map(({ path }) => path);
   const versioned = withCentralVersions(read, paths);
   const looked = withOnDemand(versioned, new Set(entries.map(({ file }) => file.path)));

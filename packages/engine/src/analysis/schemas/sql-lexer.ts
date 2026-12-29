@@ -373,7 +373,7 @@ function concerns(head: string, { upper }: Token): "yes" | "no" | "maybe" | "nam
   if (head === "ALTER" && ALTER_MODIFIERS.has(upper)) return "maybe";
   if (head === "CREATE" && TABLE_MODIFIERS.has(upper)) return "maybe";
   if (head === "CREATE" && (upper === "VIEW" || upper === "SEQUENCE")) return "name";
-  if (head === "DROP" && upper === "SCHEMA") return "yes";
+  if (head === "DROP" && (upper === "SCHEMA" || upper === "DATABASE")) return "yes";
   return head === "DROP" && upper === "TEMPORARY" ? "maybe" : "no";
 }
 

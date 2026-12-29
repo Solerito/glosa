@@ -22,12 +22,17 @@ export type Claims = { [K in SingleKey]?: Claim<string>[] } & {
   /** No es un dato: un `include` de Compose, que no se sigue y se dice. */
   includes?: Claim<true>[];
   /** Las de `Directory.Packages.props`, para quien referencia sin versión. */
-  packageVersions?: Claim<{ id: string; version: string | null }>[];
+  packageVersions?: Claim<{ id: string; version: string | null; conditional?: true }>[];
 };
+
+/** ¿Lleva dentro el nombre de una clave? El juez es de `security`: lo pone quien une las piezas. */
+export type KeyJudge = (name: string) => boolean;
 
 export interface ManifestSource {
   path: FilePath;
   text: string;
+  /** Sin él, todo nombre puede ser de una clave. */
+  isKeyName?: KeyJudge;
 }
 
 interface BaseReader {

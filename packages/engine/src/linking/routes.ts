@@ -628,7 +628,11 @@ export class Routes {
       const { router, bases } = child;
       const own = router === null ? null : this.tables.groupOf(child.symbol);
       if (router === null || !own) continue;
-      const taken = new Set(own.members.keys());
+      if (!this.steps.spend(own.members.size)) return found;
+      // Uno solo `static` no redefine el que atiende la ruta, que es de instancia.
+      const instanceNames = ({ members }: Group) =>
+        [...members].filter(([, member]) => member.hasInstance).map(([name]) => name);
+      const taken = new Set(instanceNames(own));
       const seen = new Set<Group>([own]);
       let level: Group[] = [own];
       for (let depth = 0; level.length > 0 && depth < MAX_ALIASES; depth += 1) {
@@ -683,7 +687,7 @@ export class Routes {
         }
         for (const group of next) {
           if (!this.steps.spend(group.members.size)) return found;
-          for (const name of group.members.keys()) taken.add(name);
+          for (const name of instanceNames(group)) taken.add(name);
         }
         level = next;
       }
@@ -794,6 +798,13 @@ export class Routes {
       return true;
     };
     const inherited = this.inherited();
+    /** Los lenguajes en los que hay alguna aplicación o enrutador de un marco. */
+    const served = new Set<string>();
+    for (const [{ extraction }, names] of this.routers) {
+      if ([...names.values()].some(({ framework }) => framework !== null)) {
+        served.add(extraction.module.language);
+      }
+    }
     for (const table of this.tables.modules) {
       if (scoped && table.extraction.scoped) {
         this.scopedEndpoints(table, scoped, add);
@@ -811,8 +822,9 @@ export class Routes {
         const framework = extracted.framework ?? router?.framework ?? null;
         const { requiredFramework = framework } = extracted;
         // Nada dice qué recibe la función: la ruta no sale, y se avisa.
-        const { isReceived }: HintedEndpoint = extracted;
-        this.unread ||= framework === null && isReceived === true;
+        const { isReceived, isBare }: HintedEndpoint = extracted;
+        const isHeard = !isBare || served.has(table.extraction.module.language);
+        this.unread ||= framework === null && isReceived === true && isHeard;
         if (framework === null || framework !== requiredFramework) continue;
         const global = this.global(framework);
         let handlerId: SymbolId | null | undefined;

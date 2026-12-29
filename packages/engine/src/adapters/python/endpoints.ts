@@ -46,6 +46,8 @@ const MAX_WRAPPERS = 3;
 const MAX_NAME = 500;
 /** Funciones distintas cuyo resultado puede devolver otra. */
 const MAX_FORWARDS = 4;
+/** Nombres que se siguen en `a = b`, `b = c`… */
+const MAX_HOPS = 8;
 
 /** Los marcos en los que una función puede declarar rutas sobre lo que recibe. */
 const WEB_IMPORT = /^(?:flask|fastapi)(?:\.|$)/;
@@ -67,6 +69,15 @@ const VERBS: ReadonlyMap<string, Method> = new Map(
 const ADDING: ReadonlySet<string> = new Set(["add_api_route", "add_api_websocket_route"]);
 /** Las que declaran una ruta de `websocket`. No es un verbo: no vale en una lista de `methods`. */
 const WEBSOCKET: ReadonlySet<string> = new Set(["websocket", "add_api_websocket_route"]);
+/** Con las que se declara una ruta, en cualquiera de los dos marcos. */
+const ROUTING: ReadonlySet<string> = new Set([
+  ...VERBS.keys(),
+  ...ADDING,
+  "websocket",
+  "route",
+  "api_route",
+  "add_url_rule",
+]);
 
 /** Qué crea cada nombre completo de los marcos. `isRoot`: es la aplicación. */
 const ROUTERS: ReadonlyMap<string, RouterKind> = new Map(
@@ -198,7 +209,7 @@ interface Declared {
 }
 
 /** El enrutador al que se refiere una expresión. */
-type Referred = Target & { isDoubtful: boolean; isReceived?: boolean };
+type Referred = Target & { isDoubtful: boolean; isReceived?: boolean; isBare?: boolean };
 
 export interface Routes {
   routers: RawRouter[];
@@ -272,6 +283,7 @@ class Builder {
   /** El archivo importa Flask o FastAPI. */
   private isWeb: boolean | undefined;
   private functionNames: Set<string> | undefined;
+  private aliased: Map<Scope, Map<string, Usage["aliases"][number]>> | undefined;
   /** Lo que guarda una vista ya hecha, por ámbito y nombre, en orden. */
   private views: Map<Scope, Map<string, Made[]>> | undefined;
   private wrappers: Map<Scope, Map<string, SyntaxNode>> | undefined;
@@ -1139,9 +1151,34 @@ class Builder {
     if (!held || handler.receiver.kind === "self") return false;
     const node = this.unwrapped(held.node)?.node;
     if (node?.type !== "identifier") return true;
-    const name = this.text(node);
-    const bound = find(held.scope, name)?.names.get(name);
-    return !bound?.isDefinition || bound.writes > 0 || bound.imports.length > 0;
+    let name = this.text(node);
+    let scope = find(held.scope, name);
+    // `home = index`: con un solo valor, es lo que sea el otro nombre.
+    for (let hops = 0; scope && hops < MAX_HOPS; hops += 1) {
+      const bound = scope.names.get(name);
+      if (!bound || bound.imports.length > 0) return true;
+      if (bound.writes === 0) return !bound.isDefinition;
+      const alias = bound.writes === 1 ? this.aliasOf(scope, name) : undefined;
+      if (bound.isDefinition || !alias || alias.isConditional) return true;
+      name = alias.of;
+      scope = find(alias.from, name);
+    }
+    return true;
+  }
+
+  private aliasOf(scope: Scope, name: string): Usage["aliases"][number] | undefined {
+    if (!this.aliased) {
+      this.aliased = new Map();
+      for (const alias of this.usage.aliases) {
+        let names = this.aliased.get(alias.scope);
+        if (!names) {
+          names = new Map();
+          this.aliased.set(alias.scope, names);
+        }
+        names.set(alias.name, alias);
+      }
+    }
+    return this.aliased.get(scope)?.get(name);
   }
 
   /**
@@ -1149,18 +1186,20 @@ class Builder {
    * nivel lleva el nombre de la función, que es por donde se llega a él; los demás no se siguen, y de
    * ellos solo queda el aviso.
    */
-  private received(scope: Scope, node: SyntaxNode | null): Referred | null {
+  private received(scope: Scope, node: SyntaxNode | null, method: string): Referred | null {
     if (node?.type !== "identifier" || scope.kind !== "function") return null;
     const name = this.text(node);
     const bound = scope.names.get(name);
     const at = this.usage.params.get(scope)?.indexOf(name) ?? -1;
     if (at < 0 || name === scope.self) return null;
     if (!bound || bound.writes > 0 || bound.annotation !== undefined) return null;
-    if (!this.importsWeb()) return null;
+    // Sin importar un marco, solo lo que tiene la forma de una ruta.
+    if (!this.importsWeb() && !ROUTING.has(method)) return null;
     // La función ya da su nombre a un enrutador suyo.
     const isReached = scope.parent === this.module && at === 0 && !this.routers.has(scope.fn);
     const router = isReached ? scope.fn : `${scope.fn}/${name}`;
-    return { framework: null, router, isRoot: false, isDoubtful: false, isReceived: true };
+    const found = { framework: null, router, isRoot: false, isDoubtful: false, isReceived: true };
+    return this.importsWeb() ? found : { ...found, isBare: true };
   }
 
   /** `register(app)`: lo que `register` declare en lo que recibe puede quedar en `app`. */
@@ -1263,6 +1302,7 @@ class Builder {
         handler,
         ...((byClass || isBlind) && { methodsFromHandler: true }),
         ...(target.isReceived && { isReceived: true }),
+        ...(target.isBare && { isBare: true }),
         ...(isFastapi && target.framework === null && { requiredFramework: "fastapi" }),
       };
       const draft = isRule || isAdded || applied ? null : (decorates?.draft ?? null);
@@ -1422,9 +1462,9 @@ class Builder {
       // El de `self` solo declara rutas: dónde se monta el de cada objeto no se sigue.
       const saved = this.savedTarget(scope, object);
       const known = saved ?? this.target(scope, object);
-      const target = known ?? this.received(scope, object);
-      if (!target) continue;
       const method = this.text(attribute);
+      const target = known ?? this.received(scope, object, method);
+      if (!target) continue;
       const { framework } = target;
       const isRoute =
         (decorates !== null || site.applied !== undefined) &&

@@ -19,6 +19,8 @@ interface Block {
   /** Lleva `(`, `.` o `/` detrás: puede ser otra cosa, como un paquete. */
   isCall: boolean;
   lines: string[];
+  /** En qué columna empieza lo escrito tras la etiqueta. */
+  column: number;
 }
 
 /**
@@ -83,16 +85,7 @@ function dedented(lines: string[]): string[] {
   const margin = indentOf(first);
   if (margin === 0) return lines;
   const margins = exampleMargins(lines, margin);
-  return lines.map((line, row) => {
-    const most = margins.get(row) ?? margin;
-    let at = 0;
-    let columns = 0;
-    while (columns < most && (line.charAt(at) === " " || line.charAt(at) === "\t")) {
-      columns += line.charAt(at) === " " ? 1 : 4 - (columns % 4);
-      at += 1;
-    }
-    return line.slice(at);
-  });
+  return lines.map((line, row) => line.slice(leading(line, margins.get(row) ?? margin)));
 }
 
 /**
@@ -189,7 +182,8 @@ function split(lines: string[]): { text: string[]; blocks: Block[] } {
         (!KNOWN_TAGS.has(tag.name) &&
           !(isLower(tag.name) && hasText && onlyTags[at] && (hasCode || tag.rest === ""))));
     if (tag && !isCode) {
-      blocks.push({ name: tag.name, isCall: tag.isCall, lines: [tag.rest] });
+      const column = line.length - tag.rest.length;
+      blocks.push({ name: tag.name, isCall: tag.isCall, lines: [tag.rest], column });
       hasCode = false;
       hasText = tag.rest !== "";
     } else {
@@ -247,12 +241,54 @@ function example(lines: string[]): string {
 
 const isProse = ({ name, isCall }: Block) => !isCall && PROSE_TAGS.has(name);
 
+/** Los dos puntos de `@description: texto` no son del texto. */
+const COLON = /^:(?=\s|$)[ \t]*/;
+
+/**
+ * Sin la sangría de lo que se alinea bajo el texto de la línea de la etiqueta, si alguna línea lo
+ * hace justo en su columna: lo sangrado cuatro más sigue siendo código. Lo de dentro de una valla
+ * sin alinear se queda como está.
+ */
+function aligned(lines: readonly string[], column: number): readonly string[] {
+  const blocks = fences(lines);
+  const moved = new Array<boolean>(lines.length).fill(true);
+  let isAligned = false;
+  for (let at = 0; at < lines.length; at += 1) {
+    const line = lines[at] as string;
+    const margin = indentOf(line);
+    const close = blocks.get(at);
+    if (line !== "" && margin === column) isAligned = true;
+    if (close === undefined || margin >= column) continue;
+    moved.fill(false, at, close + 1);
+    at = close;
+  }
+  if (!isAligned) return lines;
+  return lines.map((line, at) =>
+    moved[at] && indentOf(line) >= column ? line.slice(leading(line, column)) : line,
+  );
+}
+
+/** Cuántos blancos del principio ocupan esas columnas. */
+function leading(line: string, columns: number): number {
+  let at = 0;
+  for (let column = 0; column < columns; at += 1) {
+    if (line.charAt(at) === " ") column += 1;
+    else if (line.charAt(at) === "\t") column += 4 - (column % 4);
+    else break;
+  }
+  return at;
+}
+
 /** Sin la sangría con la que se alinea bajo su etiqueta, ni las líneas en blanco de los extremos. */
-function prosePiece({ lines }: Block): string[] {
-  const [first = "", ...more] = lines;
-  let piece = lines;
+function prosePiece({ lines, column }: Block): string[] {
+  const [written = "", ...more] = lines;
+  const first = written.replace(COLON, "");
+  let piece: readonly string[] = [first, ...more];
   if (first === "") piece = dedented(more);
-  else if (more[0] !== "") piece = [first, ...dedented(more)];
+  else {
+    const under = aligned(more, column + written.length - first.length);
+    piece = [first, ...(more[0] === "" ? under : dedented([...under]))];
+  }
   const from = piece.findIndex((line) => line !== "");
   let to = piece.length;
   while (to > from && piece[to - 1] === "") to -= 1;

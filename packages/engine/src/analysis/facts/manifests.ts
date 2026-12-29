@@ -8,7 +8,7 @@ import { licenseFile } from "./license";
 import { packageJson } from "./package-json";
 import { dockerfile, lockFile, readme } from "./presence";
 import { pyproject } from "./pyproject";
-import type { Claim, Claims, ManifestReader } from "./reader";
+import type { Claim, Claims, KeyJudge, ManifestReader } from "./reader";
 import { requirements } from "./requirements";
 
 /** El orden solo se ve en los nombres de `lookedIn`. */
@@ -100,10 +100,14 @@ const invalid = (path: FilePath): Diagnostic => ({
 });
 
 /** `null` si está roto. */
-function claimsOf({ file, reader }: Entry, text: string): Claims | null {
+function claimsOf(
+  { file, reader }: Entry,
+  text: string,
+  isKeyName: KeyJudge | undefined,
+): Claims | null {
   if (!reader.read) return reader.exists(file.path);
   try {
-    return reader.read({ path: file.path, text });
+    return reader.read({ path: file.path, text, ...(isKeyName && { isKeyName }) });
   } catch {
     // Un manifiesto hostil puede desbordar una biblioteca. Su mensaje cita el archivo: no sale.
     return null;
@@ -133,7 +137,11 @@ function trimmed(claims: Claims, used: Map<string, number>) {
 }
 
 /** Lee lo que entra en los topes y apunta lo que está roto o se queda fuera. */
-export function readAll(entries: Entry[], sources: ReadonlyMap<FilePath, string>) {
+export function readAll(
+  entries: Entry[],
+  sources: ReadonlyMap<FilePath, string>,
+  isKeyName?: KeyJudge,
+) {
   const looked: Looked[] = [];
   const diagnostics: Diagnostic[] = [];
   const used = new Map<string, number>();
@@ -160,7 +168,7 @@ export function readAll(entries: Entry[], sources: ReadonlyMap<FilePath, string>
       }
       text = source;
     }
-    const found = claimsOf(entry, text);
+    const found = claimsOf(entry, text, isKeyName);
     if (!found) diagnostics.push(invalid(path));
     const wanted = isTest ? { tests: found?.tests ?? [] } : (found ?? {});
     const { claims, isCut } = trimmed(wanted, used);
