@@ -397,10 +397,15 @@ export function DiagramsScreen({ project }: { project: StoredProject }) {
           {!isEmpty && (
             <div className="diagram-column space-y-6">
               {graph.kind !== "entities" &&
-                graph.edges.some((edge) => edge.confidence === "ambiguous") && (
+                graph.edges.some((edge) => edge.confidence !== "exact") && (
                   <p className="max-w-prose">{texts.ambiguous[graph.kind]}</p>
                 )}
-              <ExportPanel graph={graph} layout={layout} name={project.model.name} />
+              <ExportPanel
+                graph={graph}
+                layout={layout}
+                name={project.model.name}
+                origin={originId}
+              />
               {(chosen.groups.size > 0 || graph.groups.length > 0) && (
                 <div className="space-y-2">
                   <FolderList graph={graph} onToggle={toggleGroup} />

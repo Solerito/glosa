@@ -149,21 +149,25 @@ export const diagramTexts = {
   noCyclesInFolder: (count: number, tests: boolean) =>
     `Ningún ciclo pasa por esta carpeta; en el proyecto hay ${count.toLocaleString("es")}${tests ? ", sin contar las pruebas" : ""}.`,
   possibleNotCounted: "Los imports posibles no cuentan para los ciclos.",
+  /** Cuando además hay imports deducidos: van discontinuos y sí cuentan. */
+  severalNotCounted:
+    "Los imports con varios destinos posibles no cuentan para los ciclos; los deducidos, sí.",
   cyclesNote: (count: number, folder: boolean) =>
     `${counted(count, "ciclo")}${folder ? ` ${count === 1 ? "pasa" : "pasan"} por esta carpeta` : ""}, de mayor a menor. Elige uno para destacarlo en el dibujo.`,
   cycleOf: (count: number) => `Ciclo de ${counted(count, "módulo")}:`,
   andMore: (count: string) => `y ${count} más`,
   showAll: "Dejar de destacar",
 
+  /** De las líneas discontinuas: las deducidas y las que tienen varios destinos posibles. */
   ambiguous: {
     dependencies:
-      "Las líneas discontinuas son posibles: un import puede apuntar a más de un archivo y el análisis no sabe a cuál.",
+      "Las líneas discontinuas son posibles, no seguras: el análisis ha deducido a qué archivo apunta el import, o hay más de uno posible.",
     classes:
-      "Las líneas discontinuas son posibles: hay varios tipos con ese nombre y el análisis no sabe de cuál se hereda.",
+      "Las líneas discontinuas son posibles, no seguras: el análisis ha deducido de qué tipo se hereda, o hay varios con ese nombre.",
     calls:
-      "Las líneas discontinuas son llamadas posibles: el análisis no ha podido saber a cuál van, como en obj.save() cuando varias clases tienen save.",
+      "Las líneas discontinuas son llamadas posibles, no seguras: el análisis ha deducido a cuál van, o hay varias posibles, como en obj.save() cuando varias clases tienen save.",
     architecture:
-      "Las líneas discontinuas son posibles: el análisis no sabe con seguridad a qué archivo apunta el import.",
+      "Las líneas discontinuas son posibles, no seguras: el análisis ha deducido a qué archivo apunta el import, o hay más de uno posible.",
   } satisfies Record<Exclude<Kind, "entities">, string>,
 
   takeAway: "Llevarse el diagrama",

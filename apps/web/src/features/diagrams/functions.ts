@@ -14,12 +14,14 @@ export const isStatic = ({ modifiers }: SymbolNode) => modifiers.includes("stati
 
 /**
  * Las que son una sola caja en el diagrama: las sobrecargas, con el mismo criterio que el motor. Una
- * estática y otra de instancia que se llamen igual son dos.
+ * estática y otra de instancia que se llamen igual son dos, y cada función `_` decorada es la suya.
  */
 export const overloadKey = (symbol: SymbolNode) => {
-  const { kind, name, parentId, moduleId } = symbol;
+  const { id, kind, name, parentId, moduleId, decorators } = symbol;
+  // `isAnonymous` del motor, que no lo exporta.
+  const own = name === "_" && decorators.length > 0 ? id : (parentId ?? moduleId);
   // Con la longitud del nombre por delante no se confunden dos sitios.
-  return `${kind} ${isStatic(symbol)} ${name.length} ${name}${parentId ?? moduleId}`;
+  return `${kind} ${isStatic(symbol)} ${name.length} ${name}${own}`;
 };
 
 export interface Functions {

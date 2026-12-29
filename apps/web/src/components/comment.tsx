@@ -1,3 +1,4 @@
+import type { DocComment } from "@glosa/engine";
 import type { ReactNode } from "react";
 import { type Inline, parseComment, parseInline } from "../project/comment";
 
@@ -15,10 +16,30 @@ function parts(list: Inline[], resolve?: Resolve): ReactNode[] {
         </code>
       );
     }
+    if (part.kind === "block") return <CodeSample key={index} text={part.text} />;
+    if (part.kind === "sublist") {
+      return (
+        <ul key={index} className="list-disc pl-5">
+          {part.items.map((item, at) => (
+            <li key={at} className="whitespace-pre-line">
+              {parts(item, resolve)}
+            </li>
+          ))}
+        </ul>
+      );
+    }
     const label = <span translate="no">{part.label}</span>;
     return <span key={index}>{resolve?.(part.target, label) ?? label}</span>;
     // biome-ignore-end lint/suspicious/noArrayIndexKey: salen de un texto que no cambia.
   });
+}
+
+function CodeSample({ text }: { text: string }) {
+  return (
+    <pre className="code-sample" translate="no">
+      {text}
+    </pre>
+  );
 }
 
 /** Una sola línea: la descripción de un parámetro o de un error. */
@@ -26,18 +47,23 @@ export function InlineText({ text, resolve }: { text: string; resolve?: Resolve 
   return <>{parts(parseInline(text), resolve)}</>;
 }
 
-export function Comment({ text, resolve }: { text: string; resolve?: Resolve }) {
+export function Comment({
+  text,
+  resolve,
+  format,
+}: {
+  text: string;
+  resolve?: Resolve;
+  /** El del comentario: en los XML, el código pegado a un elemento de lista es suyo. */
+  format?: DocComment["format"];
+}) {
   return (
     <div className="space-y-3 [overflow-wrap:anywhere]">
-      {parseComment(text).map((block, index) => {
+      {parseComment(text, format === "xml").map((block, index) => {
         // biome-ignore-start lint/suspicious/noArrayIndexKey: salen de un texto que no cambia.
         if (block.kind === "paragraph") return <p key={index}>{parts(block.parts, resolve)}</p>;
         if (block.kind === "code") {
-          return (
-            <pre key={index} className="code-sample" translate="no">
-              {block.text}
-            </pre>
-          );
+          return <CodeSample key={index} text={block.text} />;
         }
         const List = block.ordered ? "ol" : "ul";
         return (

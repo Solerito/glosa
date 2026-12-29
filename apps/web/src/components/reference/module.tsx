@@ -145,7 +145,7 @@ export function ModuleView({
         }
       >
         {overview ? (
-          <Comment text={overview} resolve={resolve} />
+          <Comment text={overview} resolve={resolve} format={module?.doc?.format} />
         ) : (
           <p className="text-faded">{texts.undocumented}</p>
         )}

@@ -81,6 +81,10 @@ export function CycleList({
       possible: model.relations.some(
         ({ kind, confidence }) => kind === "imports" && confidence === "ambiguous",
       ),
+      // Se dibujan discontinuos, como los posibles, pero sí cuentan.
+      inferred: model.relations.some(
+        ({ kind, confidence }) => kind === "imports" && confidence === "inferred",
+      ),
     }),
     [model],
   );
@@ -123,7 +127,11 @@ export function CycleList({
           {chosen && <Button onClick={() => onChoose(null)}>{texts.showAll}</Button>}
         </>
       )}
-      {unseen.possible && <p className="text-faded text-sm">{texts.possibleNotCounted}</p>}
+      {unseen.possible && (
+        <p className="text-faded text-sm">
+          {unseen.inferred ? texts.severalNotCounted : texts.possibleNotCounted}
+        </p>
+      )}
     </section>
   );
 }

@@ -8,7 +8,11 @@ export type Inline =
   | { kind: "text"; text: string }
   | { kind: "code"; text: string }
   /** `{@link target label}`. */
-  | { kind: "link"; target: string; label: string };
+  | { kind: "link"; target: string; label: string }
+  /** Solo en un elemento de lista: su bloque de código y la lista que va dentro. */
+  | { kind: "block"; text: string }
+  /** Sin texto propio: está en sus elementos. */
+  | { kind: "sublist"; text: ""; items: Inline[][] };
 
 export type Block =
   | { kind: "paragraph"; parts: Inline[] }
@@ -58,8 +62,16 @@ const NUMBER = /^\d{1,4}[.)]\s/;
 const indentOf = (line: string): number =>
   line.slice(0, line.length - line.trimStart().length).replaceAll("\t", "    ").length;
 
-/** Un trozo de un elemento de lista: sus líneas seguidas y lo que lo separa del trozo anterior. */
-type Piece = { gap: "\n" | "\n\n"; lines: string[] };
+/**
+ * Un trozo de un elemento de lista: sus líneas seguidas y lo que lo separa del trozo anterior, o un
+ * bloque de código o una lista, que van aparte.
+ */
+type Piece = {
+  gap: "\n" | "\n\n";
+  lines: string[];
+  code?: string;
+  items?: Piece[][];
+};
 
 type List = { ordered: boolean; start: number; indent: number; items: Piece[][] };
 
@@ -69,23 +81,43 @@ const isNestedNumber = (list: List | null, line: string): boolean =>
 
 // Cada trozo se lee por separado: un acento suelto no se empareja con el de otra línea propia.
 const itemParts = (pieces: Piece[]): Inline[] =>
-  pieces.flatMap(({ gap, lines }, at): Inline[] => {
+  pieces.flatMap(({ gap, lines, code, items }, at): Inline[] => {
+    if (code !== undefined) return [{ kind: "block", text: code }];
+    if (items) return [{ kind: "sublist", text: "", items: items.map(itemParts) }];
     const parts = parseInline(lines.join(" "));
-    return at === 0 ? parts : [{ kind: "text", text: gap }, ...parts];
+    const before = pieces[at - 1];
+    // Detrás de un bloque ya se empieza en otra línea.
+    const isBelow = !before || before.code !== undefined || before.items !== undefined;
+    return isBelow ? parts : [{ kind: "text", text: gap }, ...parts];
   });
 
 /**
  * Las listas siguen la regla de Markdown, simplificada: una línea pegada, o sangrada tras una en
  * blanco, es del último elemento. Dentro de una numerada, un número más sangrado no cuenta: se queda
  * en ese elemento, en su línea.
+ *
+ * `isGlued`, como en el zip, es para los comentarios XML: un bloque de código pegado a un elemento es
+ * suyo, y una lista más sangrada detrás de él, también.
  */
-export function parseComment(text: string): Block[] {
+export function parseComment(text: string, isGlued = false): Block[] {
   const blocks: Block[] = [];
   let paragraph: string[] = [];
   let list: List | null = null;
   /** Una línea en blanco dentro de una lista: aún puede seguir. */
   let isLoose = false;
-  let fence: { mark: string; lines: string[] } | null = null;
+  let fence: { mark: string; lines: string[]; item: Piece[] | undefined } | null = null;
+
+  /** Los elementos con código. Se apuntan: buscarlo en sus trozos a cada línea sería cuadrático. */
+  const withCode = new WeakSet<Piece[]>();
+
+  function endFence({ lines, item }: NonNullable<typeof fence>) {
+    const code = lines.join("\n");
+    if (item) {
+      item.push({ gap: "\n", lines: [], code });
+      withCode.add(item);
+    } else blocks.push({ kind: "code", text: code });
+    fence = null;
+  }
 
   function close() {
     if (paragraph.length > 0) {
@@ -107,22 +139,35 @@ export function parseComment(text: string): Block[] {
   for (const line of text.split("\n")) {
     const trimmed = line.trim();
     if (fence) {
-      if (closesFence(trimmed, fence.mark)) {
-        blocks.push({ kind: "code", text: fence.lines.join("\n") });
-        fence = null;
-      } else fence.lines.push(line);
+      if (closesFence(trimmed, fence.mark)) endFence(fence);
+      // Dentro de un elemento, sin su sangría de fuera: la del código se conserva.
+      else fence.lines.push(line);
       continue;
     }
     const mark = openingFence(trimmed);
     if (mark !== null) {
-      close();
-      fence = { mark, lines: [] };
+      const item = isGlued && !isLoose ? list?.items.at(-1) : undefined;
+      if (!item) close();
+      fence = { mark, lines: [], item };
       continue;
     }
     if (trimmed === "") {
       if (list) isLoose = true;
       else close();
       continue;
+    }
+    const last = list?.items.at(-1);
+    // Una viñeta más sangrada, en un elemento con código: va dentro de él y no al nivel del resto.
+    if (list && last && withCode.has(last) && indentOf(line) >= list.indent + 2) {
+      const nested = BULLET.exec(line);
+      if (nested && nested[1] !== undefined) {
+        const tail = last.at(-1);
+        const sublist = tail?.items ? tail : { gap: "\n" as const, lines: [], items: [] };
+        if (sublist !== tail) last.push(sublist);
+        sublist.items?.push([{ gap: "\n", lines: [(nested[3] ?? "").trim()] }]);
+        isLoose = false;
+        continue;
+      }
     }
     const isNested = isNestedNumber(list, line);
     const bullet = isNested ? null : BULLET.exec(line);
@@ -138,16 +183,17 @@ export function parseComment(text: string): Block[] {
       list.items.push(said ? [{ gap: "\n", lines: [said] }] : []);
     } else if (list && (!wasLoose || /^\s/.test(line))) {
       const item = list.items.at(-1) as Piece[];
-      const last = item.at(-1);
+      const tail = item.at(-1);
       const gap = wasLoose ? "\n\n" : "\n";
-      if (last && !wasLoose && !isNested) last.lines.push(trimmed);
+      const isText = tail && tail.code === undefined && !tail.items;
+      if (isText && !wasLoose && !isNested) tail.lines.push(trimmed);
       else item.push({ gap, lines: [trimmed] });
     } else {
       if (list) close();
       paragraph.push(trimmed);
     }
   }
-  if (fence) blocks.push({ kind: "code", text: fence.lines.join("\n") });
+  if (fence) endFence(fence);
   close();
   return blocks;
 }

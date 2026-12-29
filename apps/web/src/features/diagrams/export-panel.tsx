@@ -1,6 +1,6 @@
 "use client";
 
-import type { DiagramGraph, DiagramLayout } from "@glosa/engine";
+import type { DiagramGraph, DiagramLayout, renderMermaid as RenderMermaid } from "@glosa/engine";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "../../components/button";
 import { useKeepFocus } from "../../components/keep-focus";
@@ -39,17 +39,21 @@ export function ExportPanel({
   graph,
   layout,
   name,
+  origin,
 }: {
   graph: DiagramGraph;
   /** `null`: sin colocar, y no hay imagen. */
   layout: DiagramLayout | null;
   /** El del proyecto. */
   name: string;
+  /** La caja de la función de partida de un diagrama de llamadas, o `null`. */
+  origin: string | null;
 }) {
+  const from = origin ?? undefined;
   const keep = useKeepFocus();
   const [theme, setTheme] = useState<Theme>("light");
   const [status, setStatus] = useState<Status | null>(null);
-  const [render, setRender] = useState<((graph: DiagramGraph) => string) | null>(null);
+  const [render, setRender] = useState<typeof RenderMermaid | null>(null);
   const [noRender, setNoRender] = useState(false);
   /** Lo que se está preparando y cuándo acabó lo último de cada cosa. */
   const busy = useRef(new Set<string>());
@@ -108,7 +112,11 @@ export function ExportPanel({
 
   async function writeSvg(placed: DiagramLayout) {
     const { renderSvg } = await import("@glosa/engine");
-    return renderSvg(graph, placed, { theme, title: `${texts.labels[graph.kind]}: ${name}` });
+    return renderSvg(graph, placed, {
+      theme,
+      title: `${texts.labels[graph.kind]}: ${name}`,
+      origin: from,
+    });
   }
 
   function svg() {
@@ -150,7 +158,7 @@ export function ExportPanel({
       "mmd",
       async (say) => {
         const { renderMermaid } = await import("@glosa/engine");
-        const bytes = new TextEncoder().encode(renderMermaid(graph));
+        const bytes = new TextEncoder().encode(renderMermaid(graph, { origin: from }));
         say({ text: texts.saved(save("mmd", "text/plain", bytes)) });
       },
       { text: texts.mermaidFailed },
@@ -190,7 +198,7 @@ export function ExportPanel({
         {/* Con otro dibujo, «copiado» ya no es verdad. */}
         <CopyMarkdown
           key={serial(graph)}
-          write={() => render?.(graph) ?? null}
+          write={() => render?.(graph, { origin: from }) ?? null}
           label={texts.copyMermaid}
           done={texts.copiedMermaid}
         />

@@ -377,6 +377,8 @@ export function SymbolView({
   const documentedReturns = [...new Set(comments.flatMap((comment) => comment.returns || []))];
   const resolve = resolver(data);
   const { path } = module;
+  // Todos los comentarios de un símbolo son del mismo formato.
+  const format = declarations.find(({ doc }) => doc)?.doc?.format;
   const found = stretches(declarations);
   const total = lineTotal(declarations);
   const described = ({ doc }: (typeof written)[number]) =>
@@ -492,7 +494,11 @@ export function SymbolView({
               {described(each) && (
                 <div className="text-lg leading-7">
                   {descriptionOf(comment) ? (
-                    <Comment text={descriptionOf(comment)} resolve={resolve} />
+                    <Comment
+                      text={descriptionOf(comment)}
+                      resolve={resolve}
+                      format={comment.format}
+                    />
                   ) : (
                     <p>
                       <InheritedDoc format={comment.format} />
@@ -529,7 +535,11 @@ export function SymbolView({
                     <p className="text-faded">{texts.noType}</p>
                   )}
                   {declaration.doc?.returns && (
-                    <Comment text={declaration.doc.returns} resolve={resolve} />
+                    <Comment
+                      text={declaration.doc.returns}
+                      resolve={resolve}
+                      format={declaration.doc.format}
+                    />
                   )}
                 </div>
               ))}
@@ -551,7 +561,7 @@ export function SymbolView({
       {documentedReturns.length > 0 && (
         <Passage title={texts.returns}>
           {documentedReturns.map((text) => (
-            <Comment key={text} text={text} resolve={resolve} />
+            <Comment key={text} text={text} resolve={resolve} format={format} />
           ))}
         </Passage>
       )}
@@ -601,7 +611,7 @@ export function SymbolView({
           {examples.map((example) =>
             // Con vallas dentro, lo de fuera es un título o una explicación.
             hasFence(example) ? (
-              <Comment key={example} text={example} resolve={resolve} />
+              <Comment key={example} text={example} resolve={resolve} format={format} />
             ) : (
               <pre key={example} className="code-sample" translate="no">
                 {example}

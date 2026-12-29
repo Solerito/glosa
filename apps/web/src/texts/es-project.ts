@@ -235,4 +235,6 @@ export const limitTexts = {
   "link-steps": "El proyecto es demasiado enrevesado para seguir todas sus relaciones.",
   "call-targets": "Hay llamadas con demasiados destinos posibles: no se lista ninguno.",
   manifests: "Demasiados manifiestos o demasiado grandes: faltan datos del proyecto.",
+  "compose-include":
+    "Un Compose trae otros archivos con «include», que no se ha seguido: pueden faltar servicios y variables.",
 } as Record<string, string>;
