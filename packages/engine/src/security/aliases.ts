@@ -91,6 +91,8 @@ const SLACK = 2000;
 /** Una línea que acaba así, o que empieza así la siguiente, sigue la expresión. */
 const GOES_ON = /[\\+=?:|&,.(-]/;
 const GOES_ON_AHEAD = /[ \t\r\n]{0,80}[+|&?:.]/y;
+/** Un elemento de una lista de YAML, que puede ir sin sangrar bajo su nombre. */
+const LIST_ITEM = /[ \t]{0,200}-[ \t]/y;
 
 function indentOf(text: string, at: number): number {
   let end = at;
@@ -124,7 +126,10 @@ function windowAt(text: string, at: number): [number, number] {
     else if (char === ")" || char === "]" || char === "}") depth -= 1;
     else if (char === "\n") {
       lines += 1;
-      if (lines < LINES_AFTER || depth > 0 || indentOf(text, end + 1) > base) continue;
+      const indent = indentOf(text, end + 1);
+      if (lines < LINES_AFTER || depth > 0 || indent > base) continue;
+      LIST_ITEM.lastIndex = end + 1;
+      if (indent >= base && LIST_ITEM.test(text)) continue;
       GOES_ON_AHEAD.lastIndex = end + 1;
       if (!GOES_ON.test(tail) && !GOES_ON_AHEAD.test(text)) return [start, end];
     }

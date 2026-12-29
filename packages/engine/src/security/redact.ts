@@ -442,7 +442,7 @@ function laterKeys(text: string, reading: Reading): Finding[] {
     }
   }
   orderKeys(seen, found, reading.isCode);
-  if (reading.isLoose) labelKeys(seen, found);
+  if (reading.isLoose) labelKeys(seen, found, reading.isComment);
   const allowed = found.filter((finding) => !isAllowed(seen, finding, reading.isLoose));
   if (!view) return merged(allowed);
   return merged(

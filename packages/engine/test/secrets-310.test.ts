@@ -1,5 +1,6 @@
 // biome-ignore-all lint/suspicious/noTemplateCurlyInString: son plantillas del código analizado
 // La 3.10, bloque A. Las claves son falsas: `K` se cambia por una montada por trozos.
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { redactSecrets } from "../src";
 import { hideSecrets, redactCode, redactComment } from "../src/security/redact";
@@ -361,5 +362,137 @@ describe("Ronda 1: el valor de un nombre nuevo, muchas líneas más abajo", () =
       expect(redact(written).text).not.toContain(K);
     }
     expect(hideSecrets(written)).not.toContain(K);
+  });
+});
+
+/** La clave, por trozos. */
+const made = (...parts: string[]) => `«${parts.join("")}»`;
+
+describe("Ronda 2, M1: la posición de un tipo no libra a una contraseña", () => {
+  it.each([
+    `user: admin, password: ${made("Verano", "24")}, host: db.local`,
+    `# Contraseña: ${made("Verano", "24zz")}, usuario: admin`,
+    `user: admin, password: ${made("Welcome", "1")}; port: 5432`,
+    `# Database password: ${made("Secret", "12")};`,
+    `# Admin password: ${made("Password", "1")},`,
+    `# Database password: ${made("hunter2", "zz9")}; host: db`,
+    `# password: ${made("Secret", "12")}, user: a`,
+    `password: ${made("Verano24", "Segura")},`,
+    `password: ${made("Secret", "12")};`,
+    `# password: ${made("user", "Password1")},`,
+    `# password = ${made("secret", "12345x")};`,
+    `# DB password = ${made("pass", "word12")}`,
+  ])("R1: %s", (text) => loose(text));
+
+  it("R1: en un comentario ya separado de sus marcas", () => {
+    expectDoor(redactComment, `password: ${made("user", "Password1")},`);
+  });
+
+  it.each([
+    "interface A {\n  password: Secret2Value;\n}",
+    "const a = {\n  password: userPassword1,\n};",
+    "{ password: oauth2Token, user: a }",
+    "  db_password: Base64String;",
+  ])("R1: en el código, se queda %s", (text) => kept(text));
+});
+
+describe("Ronda 2, M2: tras `=`, una variable lleva pocas cifras", () => {
+  it.each([
+    `# Database password = ${made("veranoAzul", "2024")}`,
+    `# DB password = ${made("superSecret", "123")} (dev)`,
+    `default password = ${made("adminPassword", "123")}`,
+    `# DB_PASSWORD = ${made("adminPassword", "123")}`,
+  ])("R1: %s", (text) => loose(text));
+
+  it("R1: se queda la variable", () => kept("the password = hashedPassword1;"));
+});
+
+describe("Ronda 2, M3: el valor de `vercel env add`", () => {
+  it.each([
+    "vercel env add API_TOKEN --environment production --value K",
+    "vercel env add API_TOKEN production --value=K",
+    'vercel env add API_TOKEN production <<< "K"',
+    'echo "K" | vercel env add API_TOKEN production',
+    "echo K | vercel env add API_TOKEN production",
+    'echo -n "K" | npx vercel env add API_TOKEN production',
+    'printf "K" | vercel env add API_TOKEN production',
+    "printf '%s' 'K' | vercel env add DB_PASSWORD",
+  ])("R4: %s", (text) => loose(key(text)));
+
+  it.each([
+    "echo $TOKEN | vercel env add API_TOKEN production",
+    'echo "$API_TOKEN" | vercel env add API_TOKEN production',
+    "vercel env add API_TOKEN production --value $TOKEN",
+    'vercel env add API_TOKEN production <<< "$TOKEN"',
+    `echo ${K} | vercel env add PUBLIC_URL production`,
+    `vercel env add PUBLIC_URL --value ${K}`,
+  ])("R4: se queda %s", (text) => kept(text));
+});
+
+describe("Ronda 2, leves", () => {
+  it("L1: una clave que empieza por `@` y lleva cifras", () => {
+    loose(`Database password: ${made("@Passw", "0rd123")}`);
+  });
+
+  it("L1: se queda un parámetro", () => kept("Database password: @userPassword"));
+
+  it("L3: lo que empieza por `my` y lleva cifras, en una dirección", () => {
+    hidden(`postgres://admin:${made("MyPass", "word123")}@db:5432/x`);
+  });
+
+  it.each(["contraseña", "DB_PASS"])("L4: una lista sin sangrar bajo %s", (name) => {
+    const text = `${name}:\n${"- a\n".repeat(8)}- "${K}"\nother: 1\n`;
+    for (const redact of [redactSecrets, redactComment]) {
+      expect(redact(text).text).not.toContain(K);
+    }
+    expect(hideSecrets(text)).not.toContain(K);
+  });
+
+  it.each([
+    `x = 1  # password: ${made("hunter", "zorro")}`,
+    `connect(); // Database password: ${made("hunter", "zorro")}`,
+    `def f(a):  # Admin password: ${made("hunter", "zorro")}\n    pass`,
+  ])("L6: %s", (text) => expectDoor(redactSecrets, text));
+
+  it.each([
+    "x = 1  # password: required",
+    "connect(); // password: string",
+    'log("a # password: hunterzorro")',
+  ])("L6: se queda %s", (text) => kept(text));
+});
+
+describe("Ronda 2, L7: R1 con de una a cuatro cifras y texto detrás", () => {
+  it("R1: una palabra y cifras tras una contraseña o un secreto", async () => {
+    await fc.assert(
+      fc.property(
+        fc.constantFrom(
+          "password: ",
+          "# Database password: ",
+          "user: admin, password: ",
+          "Client secret: ",
+          "// Admin password: ",
+        ),
+        fc.constantFrom("Password", "Welcome", "Contrasena", "Summertime", "Secretos"),
+        fc.integer({ min: 1, max: 9999 }),
+        fc.constantFrom(
+          "",
+          ", usuario: admin",
+          ", host: db.local",
+          ";",
+          "; port: 5432",
+          ",",
+          " (dev)",
+          ". Fin",
+        ),
+        (lead, word, digits, tail) => {
+          const value = `${word}${digits}`;
+          const text = `${lead}${value}${tail}`;
+          for (const redact of [redactSecrets, redactComment]) {
+            expect(redact(text).text).not.toContain(value);
+          }
+        },
+      ),
+      { numRuns: 300 },
+    );
   });
 });

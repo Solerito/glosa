@@ -63,6 +63,12 @@ const LISTED_OPTION = new RegExp(
 /** `--requirepass x`, de `redis-server`, también en una lista. */
 const REQUIRE_PASS =
   /(?<![\w-])--requirepass(?:["'][ \t]{0,4},[ \t\r\n]{0,40}|[ \t]{1,4}|=)(?=\S)/g;
+/** `vercel env add NOMBRE`: el valor va en `--value` o llega por la entrada. */
+const VERCEL_GIVEN =
+  /(?<![\w-])vercel[ \t]{1,4}env[ \t]{1,4}add[ \t]{1,4}([A-Za-z_]\w{0,80})(?![\w=])[^\n;&|]{0,200}?(?:[ \t]--value(?:[ \t]{1,4}|=)|<<<[ \t]{0,4})/g;
+/** `echo x | vercel env add NOMBRE`, y con `printf`. */
+const VERCEL_PIPED =
+  /(?<![\w-])(?:echo|printf)[ \t]{1,4}(?:-[neE]{1,3}[ \t]{1,4}){0,3}(?:(["'])%s(?:\\n)?\1[ \t]{1,4})?(?=(?:"[^"\n]{0,300}"|'[^'\n]{0,300}'|[^\s"'|;&<>]{1,300})[ \t]{0,4}\|[ \t]{0,4}(?:(?:npx|pnpm|yarn|bunx)[ \t]{1,4}(?:(?:exec|dlx)[ \t]{1,4})?)?vercel[ \t]{1,4}env[ \t]{1,4}add[ \t]{1,4}([A-Za-z_]\w{0,80}))/g;
 /** La opción y su valor, cada uno en un elemento de una lista de YAML. */
 const YAML_OPTION =
   /^[ \t]{0,40}-[ \t]{1,4}(["']?)--(requirepass|token|api-key|password|db-password)\1[ \t]{0,20}(?:#[^\n]{0,200})?\r?\n[ \t]{0,40}-[ \t]{1,4}(?=\S)/gm;
@@ -139,6 +145,12 @@ function commands(text: string, found: Candidate[]): void {
     each(text, pattern, found, ([, name = ""]) => (endsAsKey(name) ? [name, "spaced"] : null));
   }
   for (const pattern of [GH, REDIS]) each(text, pattern, found, () => ["password", "plain"]);
+  if (text.includes("vercel")) {
+    each(text, VERCEL_GIVEN, found, ([, name = ""]) => (endsAsKey(name) ? [name, "given"] : null));
+    each(text, VERCEL_PIPED, found, ([, , name = ""]) =>
+      endsAsKey(name) ? [name, "given"] : null,
+    );
+  }
 }
 
 function pairs(text: string, found: Candidate[]): void {

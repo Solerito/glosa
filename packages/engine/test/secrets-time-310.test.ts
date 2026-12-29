@@ -43,6 +43,12 @@ const HOSTILE: [string, string][] = [
   ["pass con línea de user", `user: a ${fill("pass ")}`],
   ["opciones en lista", fill("- --token\n  - x\n")],
   ["cierres de comentario", fill("password: x*/ ")],
+  ["vercel env add", fill("vercel env add A_TOKEN ")],
+  ["echo sin fin", fill("echo ")],
+  ["echo con tubería", fill('echo -n "a" | ')],
+  ["printf con formato", fill("printf '%s' ")],
+  ["comentarios al final sin fin", fill("x # password: a ")],
+  ["lista sin sangrar", `contraseña:\n${fill("- a\n")}`],
 ];
 
 describe("3.10: 1 MB en menos de 1 s", () => {

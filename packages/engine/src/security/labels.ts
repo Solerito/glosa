@@ -35,14 +35,24 @@ const CODE_BEFORE =
   /[\p{L}\p{N}_]\(|[\p{L}\p{N}_)\]]\.[\p{L}\p{N}_]*$|[\p{L}\p{N}_]\[|,(?![ \t])|^[ \t]*(?:for|with|async)[ \t]|(?<![\p{L}\p{N}_-])(?:if|elif|while|lambda|def|fn|func|function|class|interface|type|const|let|var|val|public|private|protected|internal|readonly|static|final|abstract|override|declare|export|case|return)(?![\p{L}\p{N}_-])/u;
 /** `#password:` al principio de una línea: un comentario, no el parámetro de una dirección. */
 const HASH_LINE = /^[ \t]{0,40}#{1,6}[\w.-]{0,60}$/;
+/** Delante del nombre, solo margen, `{` o `(`: un campo, no una frase. */
+const MARGIN = /^[ \t{(]*$/;
+/** `userPassword1`: camelCase que empieza en minúscula y acaba como mucho en una cifra. */
+const CAMEL = /^[a-z]+(?:\d?[A-Z][a-z]*)+\d?$/;
+/** Una línea de comentario, o lo que va detrás de una marca suya. */
+const COMMENTED = /^[ \t]*(?:#|\/\/|\/\*|\*|<!--|--|;)|[ \t](?:#|\/\/)[ \t]/;
+/** Lo de antes de un comentario que va detrás del código, como en `x = 1  # password: y`. */
+const TRAILING = /^.*[ \t](?=(?:#|\/\/)[ \t])/;
+/** Lo que describe un campo en un comentario tras el código, no lo que vale. */
+const DESCRIBES = /^(?:required|optional|string|empty|hidden|secret|hashed|encrypted|plaintext)$/i;
 const BEHIND = 100;
 
 /** `$X`, `${X}`, `$env:X` o `@param`: lo que se rellena al ejecutar. */
-const FILLED = /^\$(?:[A-Za-z_{(]|env:)|\$[({]|^@[A-Za-z_]\w*$/;
+const FILLED = /^\$(?:[A-Za-z_{(]|env:)|\$[({]|^@[A-Za-z_]+\d{0,2}$/;
 const CONSTANT = /^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$/;
 const CONSTANT_KEY = /PASS|PWD|SECRET|TOKEN|KEY/;
 /** `hashedPassword1` o `user_input2`: tras `=` con espacios, una variable. */
-const VARIABLE_NAME = /^(?:[a-z]+(?:[A-Z][a-z]+)+|[a-z]+(?:_[a-z]+)+)\d{0,4}$|^[a-z]+Token\d{1,4}$/;
+const VARIABLE_NAME = /^(?:[a-z]+(?:[A-Z][a-z]+)+|[a-z]+(?:_[a-z]+)+)\d{0,2}$|^[a-z]+Token\d{1,4}$/;
 
 /**
  * Los términos técnicos que pueden seguir a un nombre de contraseña o de secreto sin ser una. Es una
@@ -61,34 +71,50 @@ const CALLED = /^[A-Za-z_$][\w$.]{0,80}\((?!\d{1,6}\)$)/;
 /** Tras el paréntesis que cierra sigue una letra, como en `Xk9q(Lm2v)Rt8w`: no es una llamada. */
 const GLUED = /\)\w/;
 const isCalled = (value: string): boolean => CALLED.test(value) && !GLUED.test(value);
-/** El valor va en la posición de un tipo, y no tiene las cifras de una clave. */
-const isTypePosition = (value: string, rest: string): boolean =>
-  !/\d{3}/.test(value) && TYPED.test(rest);
+/** Lo que se sabe del nombre que precede al valor. */
+interface Named {
+  isToken: boolean;
+  /** Un campo al principio de su línea, fuera de un comentario. Se mira solo si hace falta. */
+  isField: () => boolean;
+  isCommented: () => boolean;
+}
+
+/**
+ * El valor va en la posición de un tipo, y no tiene las cifras de una clave. Tras una contraseña o
+ * un secreto, además, en un campo y con forma de variable, o de tipo si cierra un `;`.
+ */
+function isTypePosition(value: string, rest: string, { isToken, isField }: Named): boolean {
+  if (/\d{3}/.test(value) || !TYPED.test(rest)) return false;
+  if (isToken) return true;
+  const isShaped = CAMEL.test(value) || (rest.startsWith(";") && TYPE_NAME.test(value));
+  return isShaped && isField();
+}
 
 /** `base64-encoded`: palabras unidas sin ningún número suelto, como `Verano-2024`. */
 const isTerm = (value: string): boolean =>
   isCompound(value) && !value.split(/[-_./:]/).some((part) => /^\d+$/.test(part));
 
 /** Un tipo, un término técnico o el principio de una llamada: no es lo que se ha escrito. */
-function isNotWritten(value: string, rest: string, isToken: boolean): boolean {
+function isNotWritten(value: string, rest: string, named: Named): boolean {
   if (value.includes(MASK) || NOT_A_VALUE.test(value) || TERMS.test(value)) return true;
   if (isCalled(value)) return true;
-  if (isToken && (TYPE_NAME.test(value) || isTechnical(value) || isTerm(value))) return true;
+  if (named.isToken && (TYPE_NAME.test(value) || isTechnical(value) || isTerm(value))) return true;
   // `token: Interceptor1,` o `password: Base64String;`.
-  return isTypePosition(value, rest) && isCodeShaped(value);
+  return isTypePosition(value, rest, named) && isCodeShaped(value);
 }
 
 /** El valor es código o nombra otra cosa. */
-function isNameOfSomething(value: string, sign: string, rest: string, isToken: boolean): boolean {
+function isNameOfSomething(value: string, sign: string, rest: string, named: Named): boolean {
   if (FILLED.test(value) || isReference(value) || isSignedReference(value, true)) return true;
   if (CONSTANT.test(value) && CONSTANT_KEY.test(value)) return true;
   // `x<y>{}` o `crear()`.
   if (/[\w>](?:\{\}|\(\))$/.test(value)) return true;
   // `userToken2`; tras una contraseña, solo en el código: `Password123` es una clave.
   if (/^[A-Za-z_]+\d{1,4}$/.test(value) && endsAsKey(value)) {
-    if (isToken || isTypePosition(value, rest.slice(value.length))) return true;
+    if (named.isToken || isTypePosition(value, rest.slice(value.length), named)) return true;
     // `password = old_password2`: tras `=`, en minúscula y con pocas cifras, una variable.
-    if (sign.includes("=") && /^[a-z]/.test(value) && !/\d{3}/.test(value)) return true;
+    const isAssigned = sign.includes("=") && /^[a-z]/.test(value) && !/\d{3}/.test(value);
+    if (isAssigned && !named.isCommented()) return true;
   }
   if (/[ \t]=[ \t]$/.test(sign) && VARIABLE_NAME.test(value)) return true;
   if (!/[(){}[\]<>,;|]/.test(value)) return false;
@@ -119,7 +145,8 @@ function bare(written: string, before: string): { from: number; value: string } 
   return { from, value };
 }
 
-export function labelKeys(text: string, found: Finding[]): void {
+/** `isComment`: el texto es entero un comentario, ya sin sus marcas. */
+export function labelKeys(text: string, found: Finding[], isComment = false): void {
   /** El primer corte tras el último mirado: se busca una vez, que un valor sin fin es caro. */
   let stop = -1;
   for (const match of text.matchAll(NAMES)) {
@@ -157,9 +184,15 @@ export function labelKeys(text: string, found: Finding[]): void {
     const start = at + from;
     const isPassword = namesPassword(name);
     const sign = tail.slice(tail.search(/[:=]/) - 1);
-    const isToken = TOKEN.test(name);
+    const named: Named = {
+      isToken: TOKEN.test(name),
+      // Lo que va delante del identificador entero, como en `db_password`: con una marca de
+      // comentario ya no es solo margen.
+      isField: () => isWholeLine && !isComment && MARGIN.test(line.replace(/[\w.-]{0,60}$/, "")),
+      isCommented: () => COMMENTED.test(line),
+    };
     const around = text.slice(start, start + 200);
-    if (value === "" || isNameOfSomething(value, sign, around, isToken)) continue;
+    if (value === "" || isNameOfSomething(value, sign, around, named)) continue;
     // `--set auth.existingSecret=x` y `secretref:x` nombran dónde está el secreto.
     const isNamed = /^secret/i.test(name) && /existing[_-]?$/i.test(line);
     if (isNamed || /^secretref:/i.test(value)) continue;
@@ -171,13 +204,15 @@ export function labelKeys(text: string, found: Finding[]): void {
     const isShaped =
       looksLikeKey(value) &&
       isSecret(value, isPassword) &&
-      !isNotWritten(value, text.slice(after, after + 50), isToken);
+      !isNotWritten(value, text.slice(after, after + 50), named);
     if (!isShaped) {
       // R2: solo hasta el final de la línea, con las reglas de `password: valor`.
       // Lo que va delante del identificador entero: sin nada, ya lo leen las reglas de siempre.
       const isLabel = line.replace(/[\w.-]{0,60}$/, "").trim() !== "" || tail.trimEnd() !== ":";
       if (!isWholeLine || !isLabel || !tail.includes(":") || tail.includes("=")) continue;
-      const plain = line.replace(OPENER, "");
+      const trailed = line.replace(TRAILING, "");
+      if (trailed !== line && DESCRIBES.test(value)) continue;
+      const plain = trailed.replace(OPENER, "");
       if (/^[([{<]/.test(value) || !BEFORE.test(plain) || CODE_BEFORE.test(plain)) continue;
       if (value.includes(MASK) || isCalled(value)) continue;
       if (!ALONE.test(text.slice(after, after + 60))) continue;
