@@ -228,6 +228,13 @@ describe("R21", () => {
   );
   const comment = fc.array(piece, { maxLength: 40 }).map((p) => p.join(""));
 
+  it.each(["<http://e.test![>", "[x](http://e.test/![a)", "<http://e.test/_![a]_>"])(
+    "una dirección no deja el principio de una imagen: %j",
+    (text) => {
+      expect(unsafe(blocks(text))).toEqual([]);
+    },
+  );
+
   it("propiedad: nada activo, ni títulos, ni vallas abiertas", async () => {
     await fc.assert(
       fc.asyncProperty(comment, async (text) => {

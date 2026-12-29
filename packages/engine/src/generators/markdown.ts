@@ -122,7 +122,8 @@ function safeUrl(url: string, anchors: ReadonlySet<string> | undefined): string 
   const isSafe = /^(?:https?:\/\/|mailto:)/i.test(url)
     ? true
     : url.startsWith("#") && anchors?.has(url.slice(1)) === true;
-  return isSafe ? url.replace(/[<>\\"'`|]/g, encodeChar) : null;
+  // Un `!` ante `[` se leería como el principio de una imagen.
+  return isSafe ? url.replace(/[<>\\"'`|]|!(?=\[)/g, encodeChar) : null;
 }
 
 /** Dónde se cierra cada tira de acentos graves: en la siguiente de la misma longitud. */
